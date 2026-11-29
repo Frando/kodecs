@@ -1,0 +1,2 @@
+ci:
+	quest check
