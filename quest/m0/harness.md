@@ -1,0 +1,46 @@
+# [M] A harness checks every frame bit for bit and benchmarks decoding against OpenH264 and ffmpeg
+
+## Goal
+
+`just test` decodes the ITU-T H.264.1 conformance streams in the
+[root goal's](/quest/README.md) scope and fails on the first frame that
+differs from the stream's reference output. A fuzz target feeds the same
+bytes to k264 and a reference decoder and fails on a panic, or on any
+output difference on streams the reference decodes cleanly. `just bench`
+reports decode speed and latency against OpenH264's decoder and ffmpeg's
+`h264` on the same streams, and fails when k264 regresses against its own last
+run.
+
+Before the decoder exists, the harness proves itself by running OpenH264
+through it.
+
+## Plan
+
+- H.264 decoding is deterministic: every conforming decoder outputs the same
+  pixels, so a conformance stream's reference YUV (or its MD5) is the oracle.
+  Fetch the streams by URL and sha256 instead of committing them; a stream
+  that is missing or has a different sha256 fails the run.
+- For the differential fuzz, decoders may legitimately differ on corrupt
+  streams, where error concealment is unspecified. Compare output only where
+  the reference decodes without error; otherwise require only that k264
+  returns an error or frames without panicking, within its work bound.
+- Benchmark clips: conformance streams plus real camera and screen captures
+  encoded by x264 and by hardware encoders (NVENC, VideoToolbox, VA-API) at
+  Baseline, Main, and High, 720p and 1080p, including single-slice and
+  many-slice live streams. Use clips that are free to redistribute; the
+  [encoder harness](/quest/m2/encoder/harness.md) reuses them.
+- Measure latency as well as throughput: per frame, the time from its last
+  input byte to its decoded picture, which frame threading and output
+  reordering inflate.
+- Single core first, as CPU time. Use executed-instruction counts (stable
+  across runs) as the regression signal and wall time as the reported
+  number. Measure run-to-run noise before deciding what counts as a
+  regression; set no threshold up front.
+- Recommended: call OpenH264 and ffmpeg in process (the `openh264` crate,
+  and libavcodec through a binding) rather than by subprocess, so process
+  startup doesn't skew the numbers. Linking LGPL ffmpeg into the benchmark
+  binary is fine; k264's library never depends on it.
+- Fuzzing runs locally and asynchronously, not in `just ci`: CI runs only the
+  checked-in corpus as tests.
+- Once code lands, remove the `## Skipped audits` entries from the
+  [root README](/quest/README.md) and run `quest init` so the audit stubs plant.

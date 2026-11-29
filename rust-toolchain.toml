@@ -1,0 +1,8 @@
+[toolchain]
+# Pinned to the build toolchain, not the 1.91 library floor in Cargo.toml, and to
+# the toolchain nix/verus.nix's Verus release links against. flake.nix reads this file.
+channel = "1.100.0"
+# Minimal, not default: the default profile adds rust-docs, hundreds of MB that every
+# dev shell would download.
+profile = "minimal"
+components = ["rustfmt", "clippy", "rust-src"]

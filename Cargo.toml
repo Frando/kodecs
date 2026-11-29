@@ -1,0 +1,29 @@
+[package]
+name = "k264"
+description = "A fast H.264 decoder and real-time encoder in Rust and assembly."
+authors = ["Luke Curley"]
+repository = "https://github.com/kixelated/k264"
+license = "MIT OR Apache-2.0"
+version = "0.0.0"
+edition = "2024"
+# moq's library floor, so moq-video can depend on k264.
+rust-version = "1.91"
+publish = false
+include = ["/src", "/README.md", "/LICENSE-*"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+# Kani and Verus compile proof code under these.
+unexpected_cfgs = { level = "warn", check-cfg = [
+    "cfg(kani)",
+    "cfg(verus_only)",
+    "cfg(verus_keep_ghost)",
+    "cfg(verus_keep_ghost_body)",
+] }
+
+[lints.clippy]
+# Every suppression says why, so the next lint audit can judge it.
+allow_attributes_without_reason = "warn"
+# `#[expect]` fails once its lint stops firing, so a stale suppression can't linger.
+allow_attributes = "warn"
+undocumented_unsafe_blocks = "warn"

@@ -1,0 +1,20 @@
+# [L] Encode Constrained Baseline I frames
+
+## Goal
+
+k264 writes valid Constrained Baseline streams of I frames: NAL units,
+SPS, PPS, slice headers, CAVLC, 16x16 and 4x4 intra prediction chosen by SATD,
+forward transform and quantization, and reconstruction. Every stream passes the
+[encoder harness's](/quest/m2/encoder/harness.md) decode check, and its
+compression is reported against x264 and OpenH264 on intra-only settings.
+
+## Plan
+
+- Reuse the decoder's intra prediction, inverse transforms, and bitstream
+  reader types; the writer mirrors the reader so each syntax element exists once.
+- Scalar kernels first, through the same dispatch table and scalar-twin tests
+  as the decoder; [encoder speed](/quest/m2/encoder/speed.md) adds SIMD.
+
+## Required
+
+- [Encoder harness](/quest/m2/encoder/harness.md) - the decode check and benchmarks this must pass

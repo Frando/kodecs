@@ -1,0 +1,31 @@
+# [L] Decode with no added latency: frames out at their last macroblock, slices decoded as their bytes arrive
+
+## Goal
+
+k264's decoder adds no latency beyond what the stream requires. A frame is
+returned as soon as its last macroblock is reconstructed and deblocked, without
+waiting on output reordering, whenever the stream says no reordering is needed
+(`max_num_reorder_frames` of 0 in the VUI, or picture order type 2). The
+`Decoder` accepts part of an access unit (whole slices, or a slice's bytes so
+far) and decodes every macroblock those bytes complete, so decoding overlaps
+the network transfer instead of starting after it. The
+[harness](/quest/m0/harness.md) reports last-byte-to-picture latency against
+OpenH264 and ffmpeg, on single-slice and many-slice live streams.
+
+## Plan
+
+- Parsing a partial slice must never read past the received bytes or guess:
+  recommended, decode the next macroblock only when the bytes received cover the
+  largest a macroblock can be coded in, or the slice is known to have ended, so
+  the entropy decoders need no suspend points mid-macroblock. Emulation
+  prevention bytes are removed incrementally.
+- Bit-exact either way: feeding a stream in arbitrary byte-sized pieces must
+  give the same frames as feeding whole access units, which the fuzz target
+  checks by splitting its input at random.
+- Paired with the encoder's [sub-frame pipeline](/quest/m2/encoder/pipeline.md),
+  this lets a frame's first rows be decoded before its last rows are
+  encoded; the end-to-end number belongs in the decoder epic's final report.
+
+## Required
+
+- [Main](/quest/m1/decoder/main.md) - CABAC, which a resumable decode loop must handle as well as CAVLC

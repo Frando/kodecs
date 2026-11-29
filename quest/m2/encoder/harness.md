@@ -1,0 +1,33 @@
+# [M] An encoder harness checks every stream and benchmarks latency, speed, and compression against x264 and OpenH264
+
+## Goal
+
+`just test` checks that every stream k264 encodes decodes to the encoder's own
+reconstruction, bit for bit, in k264's decoder, ffmpeg, and OpenH264 (where it
+supports the profile). `just bench` reports, per clip and preset, against x264
+(`ultrafast`, `veryfast`, and `medium`, each with `--tune zerolatency`) and
+OpenH264's encoder:
+
+- latency: per frame, from input to first encoded byte and to last;
+- speed: frames per second on one core and on all;
+- compression: BD-rate by PSNR, SSIM, and VMAF.
+
+It fails only when k264 regresses against its own last run. Before k264
+encodes anything, it proves itself by running x264 and OpenH264 through it.
+
+## Plan
+
+- Clips: the [decoder harness's](/quest/m0/harness.md) camera and screen
+  captures as raw input, plus screen content that stresses the
+  [screen child](/quest/m2/encoder/screen.md): scrolling text, slide changes,
+  an IDE, a game. Free to redistribute, fetched by URL and sha256.
+- Compare at matched settings: no B-frames, no lookahead, one-frame VBV, same
+  bitrate ladder. Report x264's sliced-threads mode separately, since it trades
+  compression for latency.
+- VMAF through libvmaf (BSD-2-Clause-Patent) in process, like the decoders.
+- Use executed-instruction counts as the regression signal for speed, as the
+  decoder harness does; BD-rate is deterministic per build.
+
+## Required
+
+- [Harness](/quest/m0/harness.md) - the clip set and benchmark plumbing this extends
