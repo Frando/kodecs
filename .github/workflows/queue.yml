@@ -1,0 +1,29 @@
+name: Queue
+
+# GitHub's merge queue tests each picked PR on top of main, one at a time, on
+# moq-dev's self-hosted `public` runners, and merges exactly the tree it
+# tested. When the queue drops a PR, kixel-ai/quest's queue watcher runs the
+# land fixer and re-enqueues it.
+#
+# `main`'s ruleset requires the `Merge queue / CI` context, the build below. On
+# a pull request, queue-pr.yml reports it as skipped; only the merge group build
+# runs code, and only a maintainer's pick enters the queue.
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+# No concurrency group: each merge group has its own ref, so its run never has
+# another to replace, and cancelling one would report `Merge queue / CI`
+# cancelled.
+
+jobs:
+  # The build runs in queue-build.yml so the `public` runner group can admit
+  # that workflow alone; see that file. It calls main's copy, not the merge
+  # group's, since the group admits that workflow only at refs/heads/main: a
+  # PR's edit to queue-build.yml runs only after it lands.
+  build:
+    name: Merge queue
+    uses: moq-dev/kodecs/.github/workflows/queue-build.yml@main # zizmor: ignore[unpinned-uses] this repository's own main, the one ref its runner group admits
