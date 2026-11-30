@@ -2,8 +2,8 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use bytes::Bytes;
 use std::io::Cursor;
 
-use crate::rml::messages::{MessageDeserializationError, MessageSerializationError};
-use crate::rml::messages::{PeerBandwidthLimitType, RtmpMessage};
+use crate::messages::{MessageDeserializationError, MessageSerializationError};
+use crate::messages::{PeerBandwidthLimitType, RtmpMessage};
 
 pub fn serialize(limit_type: PeerBandwidthLimitType, size: u32) -> Result<Bytes, MessageSerializationError> {
 	let type_id = match limit_type {
@@ -42,7 +42,7 @@ mod tests {
 	use bytes::Bytes;
 	use std::io::Cursor;
 
-	use crate::rml::messages::{PeerBandwidthLimitType, RtmpMessage};
+	use crate::messages::{PeerBandwidthLimitType, RtmpMessage};
 
 	#[test]
 	fn can_serialize_message_with_soft_limit_type() {

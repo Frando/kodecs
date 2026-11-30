@@ -1,0 +1,13 @@
+# Sessions read time only through their configured `time::Clock`, so a caller can drive them
+# on a simulated one; `time::HostClock` alone reads the host clock.
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "read the session's time::Clock" },
+    { path = "std::time::Instant::elapsed", reason = "read the session's time::Clock" },
+    { path = "std::time::SystemTime::now", reason = "read the session's time::Clock" },
+    { path = "std::thread::sleep", reason = "sessions never block" },
+]
+
+disallowed-types = [
+    { path = "std::time::SystemTime", reason = "read the session's time::Clock" },
+    { path = "std::time::Instant", reason = "read the session's time::Clock" },
+]

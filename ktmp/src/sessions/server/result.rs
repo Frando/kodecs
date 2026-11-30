@@ -1,6 +1,6 @@
 use super::events::ServerSessionEvent;
-use crate::rml::chunk_io::Packet;
-use crate::rml::messages::MessagePayload;
+use crate::chunk_io::Packet;
+use crate::messages::MessagePayload;
 
 /// A single result that is returned when a server session processes some bytes
 #[derive(PartialEq, Debug)]

@@ -394,7 +394,7 @@ mod tests {
 #[cfg(test)]
 mod bounds {
 	use super::*;
-	use crate::rml::amf0::allocation::measure;
+	use crate::amf0::allocation::measure;
 
 	#[test]
 	fn views_allocate_nothing_for_dense_values_and_properties() {

@@ -66,8 +66,8 @@ pub use self::serializer::{ChunkSerializer, Packet};
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::rml::messages::MessagePayload;
-	use crate::rml::time::RtmpTimestamp;
+	use crate::messages::MessagePayload;
+	use crate::time::RtmpTimestamp;
 	use bytes::Bytes;
 
 	#[test]

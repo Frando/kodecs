@@ -1,4 +1,4 @@
-use crate::rml::messages::MessageSerializationError;
+use crate::messages::MessageSerializationError;
 use thiserror::Error;
 
 use std::io;

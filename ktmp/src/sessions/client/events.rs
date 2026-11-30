@@ -1,5 +1,5 @@
-use crate::rml::sessions::StreamMetadata;
-use crate::rml::time::RtmpTimestamp;
+use crate::sessions::StreamMetadata;
+use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 
 /// Events that can be raised by the client session so that custom business logic can be written

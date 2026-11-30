@@ -52,9 +52,9 @@ pub fn measure<T>(run: impl FnOnce() -> T) -> (T, usize) {
 
 #[test]
 fn sessions_discard_dense_script_data_without_materializing_values() {
-	use crate::rml::chunk_io::ChunkSerializer;
-	use crate::rml::messages::MessagePayload;
-	use crate::rml::sessions::{ClientSession, ClientSessionConfig, ServerSession, ServerSessionConfig};
+	use crate::chunk_io::ChunkSerializer;
+	use crate::messages::MessagePayload;
+	use crate::sessions::{ClientSession, ClientSessionConfig, ServerSession, ServerSessionConfig};
 	for length in [65536, 1048576] {
 		for type_id in [15, 18] {
 			let payload = MessagePayload {

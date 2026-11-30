@@ -1,4 +1,4 @@
-use crate::rml::time::RtmpTimestamp;
+use crate::time::RtmpTimestamp;
 
 #[derive(PartialEq, Debug)]
 pub enum ChunkHeaderFormat {

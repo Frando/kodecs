@@ -14,8 +14,8 @@ mod types;
 pub use self::deserialization_errors::MessageDeserializationError;
 pub use self::message_payload::MessagePayload;
 pub use self::serialization_errors::MessageSerializationError;
-use crate::rml::amf0::Amf0Value;
-use crate::rml::time::RtmpTimestamp;
+use crate::amf0::Amf0Value;
+use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 
 /// The type of bandwidth limiting that is being requested

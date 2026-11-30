@@ -1,10 +1,10 @@
-use crate::rml::amf0;
-use crate::rml::amf0::Amf0Value;
+use crate::amf0;
+use crate::amf0::Amf0Value;
 use bytes::Bytes;
 use std::io::Cursor;
 
-use crate::rml::messages::RtmpMessage;
-use crate::rml::messages::{MessageDeserializationError, MessageSerializationError};
+use crate::messages::RtmpMessage;
+use crate::messages::{MessageDeserializationError, MessageSerializationError};
 
 pub fn serialize(
 	command_name: String,
@@ -72,13 +72,13 @@ pub fn deserialize(data: Bytes) -> Result<RtmpMessage, MessageDeserializationErr
 #[cfg(test)]
 mod tests {
 	use super::{deserialize, serialize};
-	use crate::rml::amf0;
-	use crate::rml::amf0::Amf0Value;
+	use crate::amf0;
+	use crate::amf0::Amf0Value;
 	use bytes::Bytes;
 	use std::collections::HashMap;
 	use std::io::Cursor;
 
-	use crate::rml::messages::RtmpMessage;
+	use crate::messages::RtmpMessage;
 
 	#[test]
 	fn short_command_is_rejected_not_panicked() {

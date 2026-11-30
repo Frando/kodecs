@@ -2,8 +2,8 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use bytes::Bytes;
 use std::io::Cursor;
 
-use crate::rml::messages::RtmpMessage;
-use crate::rml::messages::{MessageDeserializationError, MessageSerializationError};
+use crate::messages::RtmpMessage;
+use crate::messages::{MessageDeserializationError, MessageSerializationError};
 
 pub fn serialize(size: u32) -> Result<Bytes, MessageSerializationError> {
 	let mut cursor = Cursor::new(Vec::new());
@@ -27,7 +27,7 @@ mod tests {
 	use bytes::Bytes;
 	use std::io::Cursor;
 
-	use crate::rml::messages::RtmpMessage;
+	use crate::messages::RtmpMessage;
 
 	#[test]
 	fn can_serialize_message() {

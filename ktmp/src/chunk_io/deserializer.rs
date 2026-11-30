@@ -1,6 +1,6 @@
 use super::chunk_header::{ChunkHeader, ChunkHeaderFormat};
-use crate::rml::chunk_io::ChunkDeserializationError;
-use crate::rml::messages::MessagePayload;
+use crate::chunk_io::ChunkDeserializationError;
+use crate::messages::MessagePayload;
 use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 use bytes::BytesMut;
 use std::cmp::min;
@@ -510,7 +510,7 @@ fn get_csid(buffer: &[u8]) -> ParsedValue<u32> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::rml::time::RtmpTimestamp;
+	use crate::time::RtmpTimestamp;
 	use byteorder::{BigEndian, LittleEndian, WriteBytesExt};
 	use std::io::{Cursor, Write};
 
@@ -807,7 +807,7 @@ mod tests {
 
 	#[test]
 	fn abort_releases_only_the_target_assembly_in_both_session_roles() {
-		use crate::rml::sessions::{
+		use crate::sessions::{
 			ClientSession, ClientSessionConfig, ClientSessionResult, ServerSession, ServerSessionConfig,
 			ServerSessionResult,
 		};

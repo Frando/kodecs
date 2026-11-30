@@ -1,5 +1,5 @@
-use crate::rml::messages::RtmpMessage;
-use crate::rml::messages::{MessageDeserializationError, MessageSerializationError};
+use crate::messages::RtmpMessage;
+use crate::messages::{MessageDeserializationError, MessageSerializationError};
 use bytes::Bytes;
 
 pub fn serialize(bytes: Bytes) -> Result<Bytes, MessageSerializationError> {

@@ -1,6 +1,6 @@
 use super::PublishMode;
-use crate::rml::sessions::StreamMetadata;
-use crate::rml::time::RtmpTimestamp;
+use crate::sessions::StreamMetadata;
+use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 
 /// The enhanced-RTMP FourCCs a peer advertised for one media kind.

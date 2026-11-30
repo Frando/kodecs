@@ -278,3 +278,48 @@ mod tests {
 		assert_eq!(time1, 50, "time1 was not equal to 50");
 	}
 }
+
+/// The monotonic time a session stamps the messages it originates with: protocol control
+/// messages, status replies, and pings. Media messages carry the caller's own timestamps.
+pub trait Clock: Send + Sync {
+	/// Time since an arbitrary origin; it never moves backwards.
+	fn now(&self) -> std::time::Duration;
+}
+
+/// The host's monotonic clock, the sessions' default [`Clock`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HostClock;
+
+impl Clock for HostClock {
+	#[allow(
+		clippy::disallowed_types,
+		clippy::disallowed_methods,
+		reason = "reading the host clock is this type's job"
+	)]
+	fn now(&self) -> std::time::Duration {
+		static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+		ORIGIN.get_or_init(std::time::Instant::now).elapsed()
+	}
+}
+
+/// A clock only the test moves.
+#[cfg(test)]
+pub(crate) mod manual {
+	use std::sync::atomic::{AtomicU64, Ordering};
+	use std::time::Duration;
+
+	#[derive(Default)]
+	pub struct ManualClock(AtomicU64);
+
+	impl ManualClock {
+		pub fn advance(&self, by: Duration) {
+			self.0.fetch_add(by.as_millis() as u64, Ordering::Relaxed);
+		}
+	}
+
+	impl super::Clock for ManualClock {
+		fn now(&self) -> Duration {
+			Duration::from_millis(self.0.load(Ordering::Relaxed))
+		}
+	}
+}

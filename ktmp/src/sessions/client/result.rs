@@ -1,6 +1,6 @@
-use crate::rml::chunk_io::Packet;
-use crate::rml::messages::MessagePayload;
-use crate::rml::sessions::client::ClientSessionEvent;
+use crate::chunk_io::Packet;
+use crate::messages::MessagePayload;
+use crate::sessions::client::ClientSessionEvent;
 
 /// A single result that is returned when the client session performs an action
 /// or receives messages from the server.

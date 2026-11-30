@@ -1,7 +1,7 @@
 use super::types;
-use crate::rml::messages::RtmpMessage;
-use crate::rml::messages::{MessageDeserializationError, MessageSerializationError};
-use crate::rml::time::RtmpTimestamp;
+use crate::messages::RtmpMessage;
+use crate::messages::{MessageDeserializationError, MessageSerializationError};
+use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 use std::fmt;
 
@@ -29,16 +29,16 @@ pub enum Amf0Message<'a> {
 	Command {
 		name: &'a str,
 		transaction_id: f64,
-		object: crate::rml::amf0::Value<'a>,
-		arguments: crate::rml::amf0::Values<'a>,
+		object: crate::amf0::Value<'a>,
+		arguments: crate::amf0::Values<'a>,
 	},
-	Data(crate::rml::amf0::Values<'a>),
+	Data(crate::amf0::Values<'a>),
 }
 
 impl MessagePayload {
 	/// Validate AMF0 without allocating a tree of values.
 	pub fn amf0(&self) -> Result<Option<Amf0Message<'_>>, MessageDeserializationError> {
-		use crate::rml::amf0::{Value, Values};
+		use crate::amf0::{Value, Values};
 		if !matches!(self.type_id, 15 | 17 | 18 | 20) {
 			return Ok(None);
 		}
@@ -180,14 +180,14 @@ impl MessagePayload {
 #[cfg(test)]
 mod tests {
 	use super::{MessagePayload, RtmpMessage};
-	use crate::rml::amf0::Amf0Value;
-	use crate::rml::messages::{PeerBandwidthLimitType, UserControlEventType};
-	use crate::rml::time::RtmpTimestamp;
+	use crate::amf0::Amf0Value;
+	use crate::messages::{PeerBandwidthLimitType, UserControlEventType};
+	use crate::time::RtmpTimestamp;
 	use bytes::{BufMut, Bytes, BytesMut};
 
 	#[test]
 	fn all_amf_message_types_borrow_the_payload() {
-		use crate::rml::amf0::allocation::measure;
+		use crate::amf0::allocation::measure;
 		for type_id in [15, 17, 18, 20] {
 			let mut data = Vec::new();
 			if type_id == 17 {
@@ -195,7 +195,7 @@ mod tests {
 			}
 			if matches!(type_id, 17 | 20) {
 				data.extend(
-					crate::rml::amf0::serialize(&vec![
+					crate::amf0::serialize(&vec![
 						Amf0Value::Utf8String("connect".into()),
 						Amf0Value::Number(1.0),
 						Amf0Value::Null,

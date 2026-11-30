@@ -1,18 +1,22 @@
-//! Networking-agnostic RTMP: handshake, the chunk/message codec, and the
-//! high-level `ServerSession`/`ClientSession` state machines. RTMP carries FLV,
-//! which moq-mux demuxes into MoQ.
+//! Networking-agnostic RTMP: the handshake, the chunk/message codec, AMF0, and the
+//! high-level [`sessions::ServerSession`]/[`sessions::ClientSession`] state machines.
+//! Feed them the bytes read from a socket and write back the bytes they return; RTMP
+//! carries FLV audio, video, and script data, which this crate hands back unparsed.
 //!
-//! Vendored from the unmaintained `rml_rtmp` 0.8.0
+//! Forked from the unmaintained `rml_rtmp` 0.8.0
 //! (github.com/KallDrexx/rust-media-libs, MIT, Copyright (c) Matthew Shapiro;
-//! see LICENSE in this directory). The `amf0` module vendors rml_amf0 0.3.0
-//! from the same project and license. Local patches include:
+//! see LICENSE). The `amf0` module forks rml_amf0 0.3.0 from the same project and
+//! license. It was vendored in moq-dev/moq's `moq-rtmp` before moving here, and
+//! carries that crate's hardening for untrusted input:
 //! - borrowed AMF0 receive views, bounded nesting, and a nonzero incoming chunk size.
 //! - independent per-CSID message assembly with bounded connection state.
-//! - `sessions::ServerSession::set_connect_response_properties`, so the gateway
+//! - `sessions::ServerSession::set_connect_response_properties`, so a server
 //!   can advertise enhanced-RTMP capabilities in the connect `_result`.
 //! - guards against two reachable panics on malformed untrusted input (short
 //!   AMF0 command in `messages::types::amf0_command`, empty `onMetaData` array in
 //!   `sessions::server`).
+//! - sessions stamp the messages they originate from a [`time::Clock`] their config
+//!   names (the host clock by default), so a caller can drive them on a simulated one.
 //!
 //! # Upstream
 //!
@@ -38,14 +42,14 @@
 //! published advisories for rml_rtmp or rml_amf0 on that date. Upstream has had
 //! no commits since the checked head.
 //!
-//! Kept close to upstream (its own tests included), so the whole module opts out
-//! of the workspace's `-D warnings` clippy/rustdoc gate rather than churning the
-//! vendor to satisfy our lints.
-#![allow(warnings, reason = "vendored rml code")]
-#![allow(clippy::all, reason = "vendored rml code")]
-#![allow(clippy::pedantic, reason = "vendored rml code")]
-#![allow(clippy::nursery, reason = "vendored rml code")]
-#![allow(rustdoc::all, reason = "vendored rml code")]
+//! Kept close to upstream (its own tests included), so the crate opts out of the
+//! workspace's `-D warnings` clippy/rustdoc gate rather than churning the fork to
+//! satisfy our lints.
+#![allow(warnings, reason = "forked rml code")]
+#![allow(clippy::all, reason = "forked rml code")]
+#![allow(clippy::pedantic, reason = "forked rml code")]
+#![allow(clippy::nursery, reason = "forked rml code")]
+#![allow(rustdoc::all, reason = "forked rml code")]
 #![deny(clippy::disallowed_methods, clippy::disallowed_types)]
 
 pub mod amf0;
@@ -60,6 +64,8 @@ mod test_utils {
 }
 
 pub mod chunk_io;
+#[cfg(any(test, feature = "fuzz"))]
+pub mod fuzz;
 pub mod handshake;
 pub mod messages;
 pub mod sessions;

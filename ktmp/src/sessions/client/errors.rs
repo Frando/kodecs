@@ -1,7 +1,7 @@
-use crate::rml::chunk_io::{ChunkDeserializationError, ChunkSerializationError};
+use crate::chunk_io::{ChunkDeserializationError, ChunkSerializationError};
 
-use crate::rml::messages::{MessageDeserializationError, MessageSerializationError};
-use crate::rml::sessions::ClientState;
+use crate::messages::{MessageDeserializationError, MessageSerializationError};
+use crate::sessions::ClientState;
 use thiserror::Error;
 
 /// Error state when a client session encounters an error

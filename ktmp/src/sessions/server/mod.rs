@@ -13,15 +13,16 @@ mod tests;
 use self::active_stream::{ActiveStream, StreamState};
 use self::outstanding_requests::OutstandingRequest;
 use self::session_state::SessionState;
-use crate::rml::amf0::{Amf0Value, Value, Values};
-use crate::rml::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
-use crate::rml::messages::Amf0Message;
-use crate::rml::messages::{PeerBandwidthLimitType, RtmpMessage, UserControlEventType};
-use crate::rml::sessions::StreamMetadata;
-use crate::rml::time::RtmpTimestamp;
+use crate::amf0::{Amf0Value, Value, Values};
+use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
+use crate::messages::Amf0Message;
+use crate::messages::{PeerBandwidthLimitType, RtmpMessage, UserControlEventType};
+use crate::sessions::StreamMetadata;
+use crate::time::{Clock, RtmpTimestamp};
 use bytes::Bytes;
-use kio::clock::Instant;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
 
 const FOURCC_CAN_DECODE: u32 = 0x01;
 
@@ -49,7 +50,8 @@ pub use self::result::ServerSessionResult;
 /// high probability of causing RTMP chunk parsing errors by the peer or by the `ServerSession`
 /// instance itself.
 pub struct ServerSession {
-	start_time: Instant,
+	clock: Arc<dyn Clock>,
+	start_time: Duration,
 	serializer: ChunkSerializer,
 	deserializer: ChunkDeserializer,
 	request: Option<OutstandingRequest>,
@@ -71,7 +73,8 @@ impl ServerSession {
 	/// stream id 0 (as well as other important initial information
 	pub fn new(config: ServerSessionConfig) -> Result<(ServerSession, Vec<ServerSessionResult>), ServerSessionError> {
 		let mut session = ServerSession {
-			start_time: Instant::now(),
+			start_time: config.clock.now(),
+			clock: config.clock.clone(),
 			serializer: ChunkSerializer::new(),
 			deserializer: ChunkDeserializer::new(),
 			request: None,
@@ -1349,7 +1352,7 @@ impl ServerSession {
 
 	fn get_epoch(&self) -> RtmpTimestamp {
 		// RTMP timestamps wrap every 2^32 milliseconds.
-		RtmpTimestamp::new(self.start_time.elapsed().as_millis() as u32)
+		RtmpTimestamp::new(self.clock.now().saturating_sub(self.start_time).as_millis() as u32)
 	}
 
 	fn create_error_packet(
@@ -1384,15 +1387,19 @@ fn create_status_object(level: &str, code: &str, description: &str) -> HashMap<S
 #[cfg(test)]
 mod clock_tests {
 	use super::*;
+	use crate::time::manual::ManualClock;
 
-	#[kio::test]
-	async fn session_epoch_uses_the_timer_clock() {
-		let session = ServerSession::new(ServerSessionConfig::new()).unwrap().0;
-		kio::clock::sleep(std::time::Duration::from_millis(12_345)).await;
+	#[test]
+	fn session_epoch_uses_the_configured_clock() {
+		let clock = Arc::new(ManualClock::default());
+		clock.advance(Duration::from_millis(1_000));
+		let mut config = ServerSessionConfig::new();
+		config.clock = clock.clone();
+		let session = ServerSession::new(config).unwrap().0;
+		clock.advance(Duration::from_millis(12_345));
 		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
-		kio::clock::sim::step_wall(kio::clock::Wall::UNIX_EPOCH);
-		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
-		kio::clock::sleep(std::time::Duration::from_millis(1 << 32)).await;
+		// RTMP timestamps wrap every 2^32 milliseconds.
+		clock.advance(Duration::from_millis(1 << 32));
 		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
 	}
 }

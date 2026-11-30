@@ -2,9 +2,9 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use bytes::Bytes;
 use std::io::{Cursor, Write};
 
-use crate::rml::messages::{MessageDeserializationError, MessageSerializationError};
-use crate::rml::messages::{RtmpMessage, UserControlEventType};
-use crate::rml::time::RtmpTimestamp;
+use crate::messages::{MessageDeserializationError, MessageSerializationError};
+use crate::messages::{RtmpMessage, UserControlEventType};
+use crate::time::RtmpTimestamp;
 
 pub fn serialize(
 	event_type: UserControlEventType,
@@ -147,8 +147,8 @@ mod tests {
 	use bytes::Bytes;
 	use std::io::Cursor;
 
-	use crate::rml::messages::{RtmpMessage, UserControlEventType};
-	use crate::rml::time::RtmpTimestamp;
+	use crate::messages::{RtmpMessage, UserControlEventType};
+	use crate::time::RtmpTimestamp;
 
 	#[test]
 	fn can_serialize_stream_begin_message() {

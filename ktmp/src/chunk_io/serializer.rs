@@ -1,7 +1,7 @@
 use super::chunk_header::{ChunkHeader, ChunkHeaderFormat};
-use crate::rml::chunk_io::ChunkSerializationError;
-use crate::rml::messages::{MessagePayload, RtmpMessage};
-use crate::rml::time::RtmpTimestamp;
+use crate::chunk_io::ChunkSerializationError;
+use crate::messages::{MessagePayload, RtmpMessage};
+use crate::time::RtmpTimestamp;
 use byteorder::{BigEndian, LittleEndian, WriteBytesExt};
 use std::cmp::min;
 use std::collections::HashMap;
@@ -317,7 +317,7 @@ fn get_header_format(current_header: &mut ChunkHeader, previous_header: &ChunkHe
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::rml::time::RtmpTimestamp;
+	use crate::time::RtmpTimestamp;
 	use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 	use bytes::Bytes;
 	use std::io::{Cursor, Read};

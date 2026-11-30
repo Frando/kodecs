@@ -2,8 +2,8 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use bytes::Bytes;
 use std::io::Cursor;
 
-use crate::rml::messages::RtmpMessage;
-use crate::rml::messages::{MessageDeserializationError, MessageSerializationError};
+use crate::messages::RtmpMessage;
+use crate::messages::{MessageDeserializationError, MessageSerializationError};
 
 const MAX_SIZE: u32 = 0x80000000 - 1;
 
@@ -37,7 +37,7 @@ mod tests {
 	use bytes::Bytes;
 	use std::io::Cursor;
 
-	use crate::rml::messages::RtmpMessage;
+	use crate::messages::RtmpMessage;
 
 	#[test]
 	fn can_serialize_message() {

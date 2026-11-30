@@ -31,7 +31,7 @@ pub use self::server::ServerSessionError;
 pub use self::server::ServerSessionEvent;
 pub use self::server::ServerSessionResult;
 
-use crate::rml::amf0::Properties;
+use crate::amf0::Properties;
 
 /// Contains the metadata information a stream may advertise on publishing
 #[derive(PartialEq, Debug, Clone)]

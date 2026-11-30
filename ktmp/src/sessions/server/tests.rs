@@ -1,8 +1,8 @@
 use super::*;
-use crate::rml::amf0;
-use crate::rml::amf0::Amf0Value;
-use crate::rml::chunk_io::ChunkDeserializer;
-use crate::rml::messages::{
+use crate::amf0;
+use crate::amf0::Amf0Value;
+use crate::chunk_io::ChunkDeserializer;
+use crate::messages::{
 	MessageDeserializationError, MessagePayload, PeerBandwidthLimitType, RtmpMessage, UserControlEventType,
 };
 use bytes::BytesMut;
@@ -1534,6 +1534,7 @@ fn get_basic_config() -> ServerSessionConfig {
 		peer_bandwidth: DEFAULT_PEER_BANDWIDTH,
 		window_ack_size: DEFAULT_WINDOW_ACK_SIZE,
 		send_on_bw_done_message_on_start: true,
+		..ServerSessionConfig::new()
 	}
 }
 
