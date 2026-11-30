@@ -28,7 +28,7 @@ test:
 	cargo test --workspace --all-targets --all-features --locked
 	cargo test --workspace --doc --all-features --locked
 
-# The gate the pre-push hook runs, and the merge queue once it is live.
+# The gate the merge queue runs (queue-build.yml); run it before pushing.
 ci: check test
 
 # Fix what the checks can fix themselves.
