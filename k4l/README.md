@@ -1,8 +1,8 @@
-# moq-v4l
+# k4l
 
-Safe Rust bindings for the kernel's Video4Linux 2 API, vendored for the MoQ
-workspace. `moq-video` uses them for camera capture and, behind its `v4l2`
-feature, the memory-to-memory hardware codecs most ARM SoCs expose.
+Safe Rust bindings for the kernel's Video4Linux 2 API. MoQ's `moq-video` uses
+them for camera capture and the memory-to-memory hardware codecs most ARM SoCs
+expose. Formerly published as `moq-v4l`.
 
 This is a fork of [`v4l`](https://github.com/raymanfx/libv4l-rs) (MIT,
 Copyright Christopher N. Hesse). The `videodev2.h` bindings
@@ -10,7 +10,7 @@ that upstream's `v4l2-sys-mit` generates in a build script are checked in
 under `src/sys/`, so a build needs neither libclang nor the kernel headers.
 The `libv4l` backend did not survive the fork; every call is an ioctl on the
 device node and nothing links at build time.
-The unused high-level control API is removed; `moq-video` sets scalar controls
+The unused high-level control API is removed; a caller sets scalar controls
 through the raw `sys` and `v4l2` layers instead.
 `CaptureStream::next` can be retried after a timeout; upstream queues a buffer
 the driver already holds and fails with EINVAL.
@@ -39,7 +39,7 @@ as of that check.
 | Upstream change | Disposition |
 | --- | --- |
 | [`0394443c`](https://github.com/raymanfx/libv4l-rs/commit/0394443c51571181f7aa77d5d6e015b27914b730), retain unknown flags | Ported across every remaining flag conversion, with a test covering every bit and mixed known/unknown values. |
-| [`b7a50013`](https://github.com/raymanfx/libv4l-rs/commit/b7a500133f09f2c648577b99ff0c82a99cbd6be5), scalar extended-control size; [`6d171419`](https://github.com/raymanfx/libv4l-rs/commit/6d171419c18659b54a6570a1294c047a8d704548), unknown control types; [`dfbb778c`](https://github.com/raymanfx/libv4l-rs/commit/dfbb778c8a9151f74b337eaa432c727a33e9bb9e), control query by description | Removed the unused `control` module and `Device::{query_controls, control, set_control, set_controls}` instead of maintaining them. Raw controls used by moq-video are unaffected. |
+| [`b7a50013`](https://github.com/raymanfx/libv4l-rs/commit/b7a500133f09f2c648577b99ff0c82a99cbd6be5), scalar extended-control size; [`6d171419`](https://github.com/raymanfx/libv4l-rs/commit/6d171419c18659b54a6570a1294c047a8d704548), unknown control types; [`dfbb778c`](https://github.com/raymanfx/libv4l-rs/commit/dfbb778c8a9151f74b337eaa432c727a33e9bb9e), control query by description | Removed the unused `control` module and `Device::{query_controls, control, set_control, set_controls}` instead of maintaining them. Raw controls through `sys` and `v4l2` are unaffected. |
 | [`8837f57b`](https://github.com/raymanfx/libv4l-rs/commit/8837f57b705999cbab78874aa4a85c4c78bfd438), `VbiCapture` spelling | Ported; the numeric buffer type remains 4. |
 | [`26d203a0`](https://github.com/raymanfx/libv4l-rs/commit/26d203a0d7d5924cf88f72690ca514ae0cd2ce87) and merge [`83df458f`](https://github.com/raymanfx/libv4l-rs/commit/83df458f21a4ffaf78ebe4287934dceab4312ee0), bitflags 2 | Already carried by the fork. |
 | [`8953d413`](https://github.com/raymanfx/libv4l-rs/commit/8953d413fd3c334df708ae33e20974c842de3ca8), clippy cleanup | The `usize::MAX` change is already carried; the glium example is not vendored. |

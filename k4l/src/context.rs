@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 /// # Example
 ///
 /// ```
-/// use moq_v4l::context;
+/// use k4l::context;
 /// for dev in context::enum_devices() {
 ///     print!("{}{}", dev.index(), dev.name().unwrap());
 /// }
@@ -53,7 +53,7 @@ impl Node {
 	/// # Example
 	///
 	/// ```
-	/// use moq_v4l::context::Node;
+	/// use k4l::context::Node;
 	/// let node = Node::new("/dev/video0");
 	/// ```
 	pub fn new<P: AsRef<Path>>(path: P) -> Self {

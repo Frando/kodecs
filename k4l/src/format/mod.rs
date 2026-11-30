@@ -86,7 +86,7 @@ impl Format {
 	/// # Example
 	///
 	/// ```
-	/// use moq_v4l::{Format, FourCC};
+	/// use k4l::{Format, FourCC};
 	/// let fmt = Format::new(640, 480, FourCC::new(b"YUYV"));
 	/// ```
 	pub const fn new(width: u32, height: u32, fourcc: FourCC) -> Self {

@@ -16,7 +16,7 @@ impl FourCC {
 	/// # Example
 	///
 	/// ```
-	/// use moq_v4l::format::FourCC;
+	/// use k4l::format::FourCC;
 	/// let fourcc = FourCC::new(b"YUYV");
 	/// ```
 	pub fn new(repr: &[u8; 4]) -> FourCC {
@@ -28,7 +28,7 @@ impl FourCC {
 	/// # Example
 	///
 	/// ```
-	/// use moq_v4l::format::FourCC;
+	/// use k4l::format::FourCC;
 	/// let fourcc = FourCC::new(b"YUYV");
 	/// let str = fourcc.str().unwrap();
 	/// ```

@@ -38,9 +38,9 @@
 //! Here is a very brief example of streaming I/O with memory mapped buffers:
 //!
 //! ```no_run
-//! use moq_v4l::buffer::Type;
-//! use moq_v4l::io::traits::CaptureStream;
-//! use moq_v4l::prelude::*;
+//! use k4l::buffer::Type;
+//! use k4l::io::traits::CaptureStream;
+//! use k4l::prelude::*;
 //!
 //! let mut dev = Device::new(0).expect("Failed to open device");
 //!
@@ -59,8 +59,8 @@
 //!```
 //!
 
-// Every call is a Linux ioctl, so elsewhere the crate is an empty stub and
-// moq-video only depends on it there.
+// Every call is a Linux ioctl, so elsewhere the crate is an empty stub, and a
+// dependent only needs it on Linux.
 #![cfg(target_os = "linux")]
 
 pub mod sys;

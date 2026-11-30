@@ -36,9 +36,9 @@ impl Stream {
 	/// # Example
 	///
 	/// ```
-	/// use moq_v4l::buffer::Type;
-	/// use moq_v4l::device::Device;
-	/// use moq_v4l::io::mmap::Stream;
+	/// use k4l::buffer::Type;
+	/// use k4l::device::Device;
+	/// use k4l::io::mmap::Stream;
 	///
 	/// let dev = Device::new(0);
 	/// if let Ok(dev) = dev {
@@ -322,7 +322,7 @@ mod tests {
 	use crate::capability::Flags;
 
 	/// Against the kernel's `vivid` virtual driver, which nightly loads with
-	/// `modprobe vivid`; run with `just rs v4l2`.
+	/// `modprobe vivid`; run with `just v4l2`.
 	mod vivid {
 		use super::*;
 

@@ -1,13 +1,13 @@
 # kodecs
 
 Media crates for Rust that are useful without [MoQ](https://github.com/moq-dev/moq), each published to crates.io under its own name and version line.
-They move in from moq-dev/moq one at a time; until then the workspace is empty.
+They move in from moq-dev/moq one at a time.
 
 - `k264` and `k265`: H.264 and H.265 bitstream parsing
 - `kopus`: Opus
 - `kaapi`: VA-API
 - `nvenk`: NVENC
-- `k4l`: Video4Linux
+- [`k4l`](k4l): Video4Linux 2
 - `ktmp`: RTMP
 
 ## Development
@@ -18,6 +18,7 @@ Run inside the Nix dev shell so local tooling matches the merge queue:
 nix develop --command just check  # lint, format, and compile checks
 nix develop --command just test   # tests
 nix develop --command just fix    # fix what the checks can
+nix develop --command just v4l2   # k4l's tests against the vivid virtual camera (`sudo modprobe vivid` first)
 ```
 
 Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option.

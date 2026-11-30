@@ -34,9 +34,9 @@ impl Stream {
 	/// # Example
 	///
 	/// ```
-	/// use moq_v4l::buffer::Type;
-	/// use moq_v4l::device::Device;
-	/// use moq_v4l::io::userptr::Stream;
+	/// use k4l::buffer::Type;
+	/// use k4l::device::Device;
+	/// use k4l::io::userptr::Stream;
 	///
 	/// let dev = Device::new(0);
 	/// if let Ok(dev) = dev {
