@@ -15,8 +15,8 @@
 //! - guards against two reachable panics on malformed untrusted input (short
 //!   AMF0 command in `messages::types::amf0_command`, empty `onMetaData` array in
 //!   `sessions::server`).
-//! - sessions stamp the messages they originate from a [`time::Clock`] their config
-//!   names (the host clock by default), so a caller can drive them on a simulated one.
+//! - sessions stamp the messages they originate from [`kio`]'s ambient clock rather
+//!   than the host clock, so a simulated clock drives them in tests.
 //!
 //! # Upstream
 //!

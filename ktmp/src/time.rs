@@ -14,7 +14,7 @@
 //! Basic arithmetic and comparison support:
 //!
 //! ```ignore
-//! use rml_rtmp::time::RtmpTimestamp;
+//! use ktmp::time::RtmpTimestamp;
 //!
 //! let time1 = RtmpTimestamp::new(10);
 //! let time2 = RtmpTimestamp::new(20);
@@ -32,7 +32,7 @@
 //! Value Wrapping support:
 //!
 //! ```ignore
-//! use rml_rtmp::time::RtmpTimestamp;
+//! use ktmp::time::RtmpTimestamp;
 //!
 //! let time1 = RtmpTimestamp::new(10000);
 //! let time2 = RtmpTimestamp::new(4000000000);
@@ -45,7 +45,7 @@
 //! For ease of use, a `RtmpTimestamp` can be directly compared to u32s:
 //!
 //! ```ignore
-//! use rml_rtmp::time::RtmpTimestamp;
+//! use ktmp::time::RtmpTimestamp;
 //!
 //! let time = RtmpTimestamp::new(50);
 //!
@@ -276,64 +276,5 @@ mod tests {
 		assert!(time1 < 60, "time1 was not less than 60");
 		assert!(time1 > 20, "time1 was not greater than 20");
 		assert_eq!(time1, 50, "time1 was not equal to 50");
-	}
-}
-
-/// The monotonic time a session stamps the messages it originates with: protocol control
-/// messages, status replies, and pings. Media messages carry the caller's own timestamps.
-///
-/// `RefUnwindSafe`, so a session holding one stays unwind-safe.
-pub trait Clock: Send + Sync + std::panic::RefUnwindSafe {
-	/// Time since an arbitrary origin; it never moves backwards.
-	fn now(&self) -> std::time::Duration;
-}
-
-/// The host's monotonic clock, the sessions' default [`Clock`].
-#[derive(Clone, Copy, Debug, Default)]
-pub struct HostClock;
-
-impl Clock for HostClock {
-	#[allow(
-		clippy::disallowed_types,
-		clippy::disallowed_methods,
-		reason = "reading the host clock is this type's job"
-	)]
-	fn now(&self) -> std::time::Duration {
-		static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-		ORIGIN.get_or_init(std::time::Instant::now).elapsed()
-	}
-}
-
-/// A clock only the test moves.
-#[cfg(test)]
-pub(crate) mod manual {
-	use std::panic::{RefUnwindSafe, UnwindSafe};
-
-	/// Holding a [`super::Clock`] keeps the sessions' auto traits.
-	#[test]
-	fn sessions_stay_send_sync_and_unwind_safe() {
-		fn check<T: Send + Sync + UnwindSafe + RefUnwindSafe>() {}
-		check::<crate::sessions::ServerSession>();
-		check::<crate::sessions::ClientSession>();
-		check::<crate::sessions::ServerSessionConfig>();
-		check::<crate::sessions::ClientSessionConfig>();
-	}
-
-	use std::sync::atomic::{AtomicU64, Ordering};
-	use std::time::Duration;
-
-	#[derive(Default)]
-	pub struct ManualClock(AtomicU64);
-
-	impl ManualClock {
-		pub fn advance(&self, by: Duration) {
-			self.0.fetch_add(by.as_millis() as u64, Ordering::Relaxed);
-		}
-	}
-
-	impl super::Clock for ManualClock {
-		fn now(&self) -> Duration {
-			Duration::from_millis(self.0.load(Ordering::Relaxed))
-		}
 	}
 }

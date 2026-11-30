@@ -22,12 +22,11 @@ use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
 use crate::messages::Amf0Message;
 use crate::messages::{RtmpMessage, UserControlEventType};
 use crate::sessions::StreamMetadata;
-use crate::time::{Clock, RtmpTimestamp};
+use crate::time::RtmpTimestamp;
 use bytes::Bytes;
+use kio::clock::Instant;
 use std::collections::HashMap;
 use std::mem;
-use std::sync::Arc;
-use std::time::Duration;
 
 type ClientResult = Result<Vec<ClientSessionResult>, ClientSessionError>;
 
@@ -52,8 +51,7 @@ type ClientResult = Result<Vec<ClientSessionResult>, ClientSessionError>;
 /// Any violation of these points have a high probability of causing RTMP chunk parsing errors
 /// by either the `ClientSession` or the peer.
 pub struct ClientSession {
-	clock: Arc<dyn Clock>,
-	start_time: Duration,
+	start_time: Instant,
 	serializer: ChunkSerializer,
 	deserializer: ChunkDeserializer,
 	config: ClientSessionConfig,
@@ -75,8 +73,7 @@ impl ClientSession {
 	/// such as setting the outbound chunk size
 	pub fn new(config: ClientSessionConfig) -> Result<(ClientSession, Vec<ClientSessionResult>), ClientSessionError> {
 		let session = ClientSession {
-			start_time: config.clock.now(),
-			clock: config.clock.clone(),
+			start_time: Instant::now(),
 			serializer: ChunkSerializer::new(),
 			deserializer: ChunkDeserializer::new(),
 			next_transaction_id: 1,
@@ -857,7 +854,7 @@ impl ClientSession {
 
 	fn get_epoch(&self) -> RtmpTimestamp {
 		// RTMP timestamps wrap every 2^32 milliseconds.
-		RtmpTimestamp::new(self.clock.now().saturating_sub(self.start_time).as_millis() as u32)
+		RtmpTimestamp::new(self.start_time.elapsed().as_millis() as u32)
 	}
 
 	fn get_next_transaction_id(&mut self) -> u32 {
@@ -882,19 +879,15 @@ fn status_code_and_description(mut arguments: Values<'_>) -> (String, String) {
 #[cfg(test)]
 mod clock_tests {
 	use super::*;
-	use crate::time::manual::ManualClock;
 
-	#[test]
-	fn session_epoch_uses_the_configured_clock() {
-		let clock = Arc::new(ManualClock::default());
-		clock.advance(Duration::from_millis(1_000));
-		let mut config = ClientSessionConfig::new();
-		config.clock = clock.clone();
-		let session = ClientSession::new(config).unwrap().0;
-		clock.advance(Duration::from_millis(12_345));
+	#[kio::test]
+	async fn session_epoch_uses_the_timer_clock() {
+		let (session, _) = ClientSession::new(ClientSessionConfig::new()).unwrap();
+		kio::clock::sleep(std::time::Duration::from_millis(12_345)).await;
 		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
-		// RTMP timestamps wrap every 2^32 milliseconds.
-		clock.advance(Duration::from_millis(1 << 32));
+		kio::clock::sim::step_wall(kio::clock::Wall::UNIX_EPOCH);
+		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
+		kio::clock::sleep(std::time::Duration::from_millis(1 << 32)).await;
 		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
 	}
 }

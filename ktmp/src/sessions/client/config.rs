@@ -1,7 +1,3 @@
-use std::sync::Arc;
-
-use crate::time::{Clock, HostClock};
-
 /// Configuration options that govern how a RTMP client session should operate
 #[derive(Clone)]
 pub struct ClientSessionConfig {
@@ -10,9 +6,6 @@ pub struct ClientSessionConfig {
 	pub window_ack_size: u32,
 	pub chunk_size: u32,
 	pub tc_url: Option<String>,
-
-	/// What the session stamps the messages it originates with; the host clock by default.
-	pub clock: Arc<dyn Clock>,
 }
 
 impl ClientSessionConfig {
@@ -24,7 +17,6 @@ impl ClientSessionConfig {
 			window_ack_size: 2_500_000,
 			chunk_size: 4096,
 			tc_url: None,
-			clock: Arc::new(HostClock),
 		}
 	}
 }

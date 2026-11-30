@@ -1,13 +1,13 @@
-# Sessions read time only through their configured `time::Clock`, so a caller can drive them
-# on a simulated one; `time::HostClock` alone reads the host clock.
+# Sessions read time only through kio's ambient clock, so a simulated clock drives them in tests.
 disallowed-methods = [
-    { path = "std::time::Instant::now", reason = "read the session's time::Clock" },
-    { path = "std::time::Instant::elapsed", reason = "read the session's time::Clock" },
-    { path = "std::time::SystemTime::now", reason = "read the session's time::Clock" },
-    { path = "std::thread::sleep", reason = "sessions never block" },
+    { path = "std::time::Instant::now", reason = "read the ambient clock: kio::clock::now()" },
+    { path = "std::time::Instant::elapsed", reason = "read the ambient clock: kio::clock::Instant::elapsed()" },
+    { path = "std::time::SystemTime::now", reason = "read the ambient clock: kio::clock::wall()" },
+    { path = "std::time::SystemTime::elapsed", reason = "wall time never measures elapsed time" },
+    { path = "std::thread::sleep", reason = "sleep on the ambient clock: kio::clock::sleep()" },
 ]
 
 disallowed-types = [
-    { path = "std::time::SystemTime", reason = "read the session's time::Clock" },
-    { path = "std::time::Instant", reason = "read the session's time::Clock" },
+    { path = "std::time::SystemTime", reason = "use kio::clock::Wall" },
+    { path = "std::time::Instant", reason = "use kio::clock::Instant" },
 ]

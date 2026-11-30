@@ -22,11 +22,15 @@ fuzz = []
 [dependencies]
 byteorder = "1"
 bytes = "1"
+# Sessions stamp the messages they originate from kio's ambient clock, so a simulated clock drives them.
+# TEMPORARY until kio 0.7.0 is on crates.io (moq-dev/moq#10064): then `kio = "0.7.0"`.
+kio = { version = "0.7.0", git = "https://github.com/moq-dev/moq", rev = "69b0e74e8153d9d5823fdd10f02fa712c2ed094a" }
 rand = "0.10.1"
 rind = { version = "0.4.0", default-features = false }
 thiserror = "2"
 
 [dev-dependencies]
+kio = { version = "0.7.0", git = "https://github.com/moq-dev/moq", rev = "69b0e74e8153d9d5823fdd10f02fa712c2ed094a", features = ["sim"] }
 swole = "0.1.0"
 
 # Writes the generated fuzzer corpus to disk. Needs the `fuzz` feature, so a default
