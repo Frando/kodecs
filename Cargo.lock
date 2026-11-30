@@ -18,6 +18,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "k264"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "libloading"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
