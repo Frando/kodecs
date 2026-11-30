@@ -20,4 +20,4 @@ nix develop --command just test   # tests
 nix develop --command just fix    # fix what the checks can
 ```
 
-Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option.
+Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option, except where a crate's own `license` and `LICENSE` say otherwise: `kopus` is BSD-3-Clause, like the libopus it is transpiled from.
