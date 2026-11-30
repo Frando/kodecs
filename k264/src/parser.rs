@@ -958,20 +958,43 @@ impl Sps {
 		Some(max_dpb_frames)
 	}
 
-	/// `MaxDpbFrames` (A.3.1 item h, A.3.2 item f): the frames the level's DPB holds, at most 16.
-	/// `None` for an unknown `level_idc`.
-	fn level_dpb_frames(&self) -> Option<usize> {
+	/// The level whose Table A-1 limits apply, `None` for an unknown `level_idc`.
+	fn level_limits(&self) -> Option<Level> {
+		let level = self.level()?;
 		let profile = self.profile_idc;
-		let mut level = self.level()?;
-
 		// A.3.1 and A.3.2: Level 1b for Baseline, Constrained Baseline and Main
 		// profile if level_idc == 11 and constraint_set3_flag == 1
-		if matches!(level, Level::L1_1)
+		if level == Level::L1_1
 			&& (profile == Profile::Baseline as u8 || profile == Profile::Main as u8)
 			&& self.constraint_set3_flag
 		{
-			level = Level::L1B;
-		};
+			return Some(Level::L1B);
+		}
+		Some(level)
+	}
+
+	/// `MaxFS` (Table A-1): the most macroblocks a frame holds, the largest of any level when
+	/// `level_idc` is unknown.
+	fn max_frame_size(&self) -> u64 {
+		match self.level_limits() {
+			Some(Level::L1 | Level::L1B) => 99,
+			Some(Level::L1_1 | Level::L1_2 | Level::L1_3 | Level::L2_0) => 396,
+			Some(Level::L2_1) => 792,
+			Some(Level::L2_2 | Level::L3) => 1620,
+			Some(Level::L3_1) => 3600,
+			Some(Level::L3_2) => 5120,
+			Some(Level::L4 | Level::L4_1) => 8192,
+			Some(Level::L4_2) => 8704,
+			Some(Level::L5) => 22080,
+			Some(Level::L5_1 | Level::L5_2) => 36864,
+			Some(Level::L6 | Level::L6_1 | Level::L6_2) | None => 139264,
+		}
+	}
+
+	/// `MaxDpbFrames` (A.3.1 item h, A.3.2 item f): the frames the level's DPB holds, at most 16.
+	/// `None` for an unknown `level_idc`.
+	fn level_dpb_frames(&self) -> Option<usize> {
+		let level = self.level_limits()?;
 
 		// Table A.1
 		let max_dpb_mbs: u64 = match level {
@@ -2303,6 +2326,16 @@ impl Parser {
 				.and_then(|r| r.checked_mul(crop_unit_y))
 				.and_then(|r| sps.height().checked_sub(r))
 				.ok_or(Error::Invalid("frame crop height"))?;
+		}
+
+		// A.3.1 item a: the frame fits the level's MaxFS.
+		let frame_mbs = u64::from(sps.width() / 16) * u64::from(sps.height() / 16);
+		if frame_mbs > sps.max_frame_size() {
+			return Err(Error::Range {
+				value: frame_mbs as i64,
+				min: 1,
+				max: sps.max_frame_size() as i64,
+			});
 		}
 
 		sps.vui_parameters_present_flag = vui && r.read_bit()?;
