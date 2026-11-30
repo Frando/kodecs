@@ -1,5 +1,23 @@
-# k264
+# kodecs
 
-An H.264 decoder in Rust. Planning only: see [quest/](quest/).
+Media crates for Rust that are useful without [MoQ](https://github.com/moq-dev/moq), each published to crates.io under its own name and version line.
+They move in from moq-dev/moq one at a time; until then the workspace is empty.
+
+- `k264` and `k265`: H.264 and H.265 bitstream parsing
+- `kopus`: Opus
+- `kaapi`: VA-API
+- `nvenk`: NVENC
+- `k4l`: Video4Linux
+- `ktmp`: RTMP
+
+## Development
+
+Run inside the Nix dev shell so local tooling matches the merge queue:
+
+```bash
+nix develop --command just check  # lint, format, and compile checks
+nix develop --command just test   # tests
+nix develop --command just fix    # fix what the checks can
+```
 
 Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option.
