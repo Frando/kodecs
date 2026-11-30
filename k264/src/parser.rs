@@ -2783,6 +2783,11 @@ impl Parser {
 
 		header.n_emulation_prevention_bytes = epb;
 
+		// 7.3.4: slice data follows the header, holding at least one macroblock.
+		if !r.has_more_rbsp_data() {
+			return Err(Error::Invalid("slice header without slice data"));
+		}
+
 		Ok(Slice { header, nalu })
 	}
 

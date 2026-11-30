@@ -44,6 +44,8 @@ pub fn stream(data: &[u8]) {
 					.header
 					.write(header, &pps.sps, pps, &mut out)
 					.expect("a parsed slice header writes");
+				// Stand-in slice data, set bits so they never read as the stop bit and padding.
+				out.push(0xff);
 				let reparsed = parser.parse_slice_header(Nalu::new(&out[4..]).unwrap());
 				let sizes = |mut header: crate::SliceHeader| {
 					header.header_bit_size = 0;
