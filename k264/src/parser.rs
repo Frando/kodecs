@@ -1846,7 +1846,8 @@ impl PpsBuilder {
 #[derive(Clone, Debug, Default)]
 pub struct Parser {
 	active_spses: BTreeMap<u8, Arc<Sps>>,
-	active_ppses: BTreeMap<u8, Arc<Pps>>,
+	/// Each PPS with its payload, to parse again when the SPS it names changes.
+	active_ppses: BTreeMap<u8, (Arc<[u8]>, Arc<Pps>)>,
 }
 
 impl Parser {
@@ -2134,10 +2135,34 @@ impl Parser {
 	}
 
 	/// Parses an SPS and keeps it under its id, replacing any earlier one.
+	///
+	/// A PPS names its SPS by id (7.4.1.2.1), so each PPS naming a changed SPS is parsed again
+	/// against it, and dropped if it no longer parses.
 	pub fn parse_sps(&mut self, nalu: &Nalu) -> Result<&Arc<Sps>> {
 		let sps = Sps::parse(nalu.as_ref())?;
 		let key = sps.seq_parameter_set_id;
+		let changed = self.active_spses.get(&key).is_none_or(|old| **old != sps);
 		self.active_spses.insert(key, Arc::new(sps));
+
+		if changed {
+			let stale: Vec<_> = self
+				.active_ppses
+				.iter()
+				.filter(|(_, (_, pps))| pps.seq_parameter_set_id == key)
+				.map(|(&id, (payload, _))| (id, Arc::clone(payload)))
+				.collect();
+			for (id, payload) in stale {
+				match self.read_pps(&payload) {
+					Ok(pps) => {
+						self.active_ppses.insert(id, (payload, Arc::new(pps)));
+					}
+					Err(_) => {
+						self.active_ppses.remove(&id);
+					}
+				}
+			}
+		}
+
 		Ok(&self.active_spses[&key])
 	}
 
@@ -2269,7 +2294,15 @@ impl Parser {
 			return Err(Error::NalType(nalu.header.type_));
 		}
 
-		let mut r = BitReader::ebsp(nalu.payload());
+		let pps = self.read_pps(nalu.payload())?;
+		let key = pps.pic_parameter_set_id;
+		self.active_ppses.insert(key, (nalu.payload().into(), Arc::new(pps)));
+		Ok(&self.active_ppses[&key].1)
+	}
+
+	/// Reads a PPS payload against the SPS it names.
+	fn read_pps(&self, payload: &[u8]) -> Result<Pps> {
+		let mut r = BitReader::ebsp(payload);
 		let pic_parameter_set_id = r.read_ue_max(MAX_PPS_COUNT as u32 - 1)?;
 		let seq_parameter_set_id = r.read_ue_max(MAX_SPS_COUNT as u32 - 1)?;
 		let sps = self
@@ -2348,9 +2381,7 @@ impl Parser {
 			pps.scaling_lists_8x8 = sps.scaling_lists_8x8;
 		}
 
-		let key = pps.pic_parameter_set_id;
-		self.active_ppses.insert(key, Arc::new(pps));
-		Ok(&self.active_ppses[&key])
+		Ok(pps)
 	}
 
 	fn parse_ref_pic_list_modification(
@@ -2664,14 +2695,19 @@ impl Parser {
 			header.cabac_init_idc = r.read_ue_max(2)?;
 		}
 
-		header.slice_qp_delta = r.read_se_bounded(-87, 77)?;
+		// 7.4.3: SliceQPY lies in -QpBdOffsetY..=51.
+		let pic_init_qp = 26 + i32::from(pps.pic_init_qp_minus26);
+		let qp_bd_offset_y = 6 * i32::from(sps.bit_depth_luma_minus8);
+		header.slice_qp_delta = r.read_se_bounded(-qp_bd_offset_y - pic_init_qp, 51 - pic_init_qp)?;
 
 		if header.slice_type.is_sp() || header.slice_type.is_si() {
 			if header.slice_type.is_sp() {
 				header.sp_for_switch_flag = r.read_bit()?;
 			}
 
-			header.slice_qs_delta = r.read_se_bounded(-51, 51)?;
+			// 7.4.3: QSY lies in 0..=51.
+			let pic_init_qs = 26 + i32::from(pps.pic_init_qs_minus26);
+			header.slice_qs_delta = r.read_se_bounded(-pic_init_qs, 51 - pic_init_qs)?;
 		}
 
 		if pps.deblocking_filter_control_present_flag {
@@ -2699,7 +2735,7 @@ impl Parser {
 
 	/// The PPS last parsed with `pps_id`.
 	pub fn get_pps(&self, pps_id: u8) -> Option<&Arc<Pps>> {
-		self.active_ppses.get(&pps_id)
+		self.active_ppses.get(&pps_id).map(|(_, pps)| pps)
 	}
 }
 
@@ -2750,6 +2786,38 @@ mod tests {
 		let parsed = round_trip(&sps).expect("the SPS parses");
 		assert_eq!(parsed.scaling_lists_4x4[0], [255; 16]);
 		assert_eq!(parsed.scaling_lists_4x4[1], alternating);
+	}
+
+	/// 7.4.1.2.1: a PPS names its SPS by id, so a changed SPS rebinds the PPS, or drops it when
+	/// the PPS no longer parses against it.
+	#[test]
+	fn a_changed_sps_rebinds_its_pps() {
+		let nal = |write: &dyn Fn(&mut Vec<u8>) -> Result<()>| {
+			let mut bytes = Vec::new();
+			write(&mut bytes).unwrap();
+			Nalu::new(&bytes[4..]).unwrap().into_owned()
+		};
+		let sps = |log2_max_frame_num_minus4, bit_depth_luma_minus8| Sps {
+			profile_idc: 110,
+			chroma_format_idc: 1,
+			frame_mbs_only_flag: true,
+			log2_max_frame_num_minus4,
+			bit_depth_luma_minus8,
+			..Default::default()
+		};
+		let deep = sps(0, 2);
+		// Below 8-bit's floor of -26, within 10-bit's of -38.
+		let pps = PpsBuilder::new(Arc::new(sps(0, 2))).pic_init_qp_minus26(-30).build();
+
+		let mut parser = Parser::default();
+		parser.parse_sps(&nal(&|out| deep.write(3, out))).unwrap();
+		parser.parse_pps(&nal(&|out| pps.write(3, out))).unwrap();
+
+		parser.parse_sps(&nal(&|out| sps(4, 2).write(3, out))).unwrap();
+		assert_eq!(parser.get_pps(0).unwrap().sps.log2_max_frame_num_minus4, 4);
+
+		parser.parse_sps(&nal(&|out| sps(4, 0).write(3, out))).unwrap();
+		assert!(parser.get_pps(0).is_none());
 	}
 
 	/// (7-12): the cycle's sum is kept whole, whatever range its prefixes or it
