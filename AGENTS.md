@@ -1,0 +1,21 @@
+kodecs is a Cargo workspace of media crates that are useful without MoQ; moq-dev/moq depends on them by crates.io version. See `README.md` for the crates.
+
+# Commands
+
+Run inside the Nix dev shell so local tooling matches the merge queue:
+
+```bash
+nix develop --command just check  # lint, format, and compile checks
+nix develop --command just test   # tests
+nix develop --command just ci     # both: what the pre-push hook and the merge queue run
+nix develop --command just fix    # fix what the checks can
+```
+
+# Rules
+
+- No crate here depends on a MoQ crate or MoQ concept; code that needs one stays in moq-dev/moq.
+- Every crate keeps its own semver version line; release-plz publishes each version crates.io lacks on landing.
+- A change spanning both repositories lands here first. Develop it in moq-dev/moq with a `[patch.crates-io]` override that never lands, then bump the published version there.
+- Hardware tests (VA-API, NVENC, V4L2) run in the merge queue on GPU hosts; never turn one into a skip to pass the gate.
+
+Quests: before any work, run `quest context` and follow it, or read https://github.com/kixel-ai/quest/blob/main/docs/context.md where `quest` is not installed, unless this session already holds its rules.

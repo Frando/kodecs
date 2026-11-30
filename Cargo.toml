@@ -1,0 +1,15 @@
+[workspace]
+# Each crate moves in from moq-dev/moq under a directory of its own name and lists itself here.
+members = []
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/moq-dev/kodecs"
+# The library floor moq-dev/moq's crates promise, so depending on a kodecs crate never raises theirs.
+rust-version = "1.91"
+
+[workspace.lints.clippy]
+# Every suppression says why, so the next lint audit can judge it.
+allow_attributes_without_reason = "warn"

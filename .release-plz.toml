@@ -1,0 +1,6 @@
+# Every crate keeps its own version line. On each landing, release-plz publishes
+# every version crates.io lacks, then opens (or refreshes) a PR bumping the
+# crates with unreleased changes, which lands through the queue like any other.
+[workspace]
+dependencies_update = true
+git_release_enable = false

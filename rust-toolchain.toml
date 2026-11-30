@@ -1,0 +1,5 @@
+[toolchain]
+# The build toolchain, matching moq-dev/moq's so the shared mbx cache serves
+# both repositories. Each crate's lower `rust-version` is what users see.
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
