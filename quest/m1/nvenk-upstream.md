@@ -23,10 +23,4 @@ the crate. Each run:
 - Record the newest upstream commit checked in the README's `Upstream`
   section.
 
-Last checked (2026-10-31): upstream `master` at
-[`88c2ca67`](https://github.com/ViliamVadocz/nvidia-video-codec-sdk/commit/88c2ca67406a5087ac117758d0f375d73441c040)
-(2026-03-31), the base of the vendored `dynamic-loading` branch, with no newer
-commits and no published advisories. NVIDIA's Video Codec SDK 13.0 and 13.1
-and its 2026 security bulletins were checked; the README records why no header
-update was needed (API 13.1 would raise the minimum driver to 610).
-
+The README's `Upstream` section records the last check.
