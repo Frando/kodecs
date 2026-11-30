@@ -192,6 +192,18 @@ impl<'a> BitReader<'a> {
 		}
 	}
 
+	/// Reads `rbsp_trailing_bits()` (7.3.2.11), refusing anything after them but zero bytes.
+	pub fn finish(mut self) -> Result<()> {
+		if !self.read_bit()? {
+			return Err(Error::Invalid("rbsp_stop_one_bit"));
+		}
+		let padding = self.byte & ((1u16 << self.bits) - 1) as u8;
+		if padding != 0 || self.data.iter().any(|&byte| byte != 0) {
+			return Err(Error::Invalid("data after rbsp_trailing_bits"));
+		}
+		Ok(())
+	}
+
 	/// Whether the next bit starts a byte.
 	pub fn byte_aligned(&self) -> bool {
 		self.bits == 0
@@ -406,6 +418,19 @@ mod tests {
 		// A set bit a byte past the stop bit's candidate is still data.
 		let r = BitReader::new(&[0b1000_0000, 0x01]);
 		assert!(r.has_more_rbsp_data());
+	}
+
+	#[test]
+	fn finish_wants_only_the_trailing_bits() {
+		let finish = |data: &[u8]| {
+			let mut r = BitReader::new(data);
+			r.read_bit().unwrap();
+			r.finish()
+		};
+		assert_eq!(finish(&[0b1100_0000, 0x00, 0x00]), Ok(()));
+		assert!(finish(&[0b1000_0000]).is_err(), "no stop bit");
+		assert!(finish(&[0b1101_0000]).is_err(), "data in the padding");
+		assert!(finish(&[0b1100_0000, 0x00, 0x01]).is_err(), "data after the padding");
 	}
 
 	#[test]

@@ -849,7 +849,13 @@ impl Sps {
 		if nalu.header.type_ != NaluType::Sps {
 			return Err(Error::NalType(nalu.header.type_));
 		}
-		Parser::read_sps(&mut BitReader::ebsp(nalu.payload()), vui)
+		let mut r = BitReader::ebsp(nalu.payload());
+		let sps = Parser::read_sps(&mut r, vui)?;
+		// Without the VUI, the fields after it are left unread.
+		if vui {
+			r.finish()?;
+		}
+		Ok(sps)
 	}
 
 	/// Returns the coded width of the stream.
@@ -2331,6 +2337,7 @@ impl Parser {
 
 			pps.second_chroma_qp_index_offset = r.read_se()?;
 		}
+		r.finish()?;
 
 		if !pps.pic_scaling_matrix_present_flag {
 			// If not set, specifies that the scaling lists used for the picture
