@@ -29,7 +29,7 @@ impl<'a> BitReader<'a> {
 	}
 
 	/// A reader over a NAL unit payload (the bytes after its header), dropping its emulation
-	/// prevention bytes.
+	/// prevention bytes and refusing the start codes they keep out.
 	pub fn ebsp(payload: &'a [u8]) -> Self {
 		Self::with(payload, true)
 	}
@@ -48,10 +48,17 @@ impl<'a> BitReader<'a> {
 	fn next_byte(&mut self) -> Result<()> {
 		let (&byte, rest) = self.data.split_first().ok_or(Error::Eof)?;
 		self.data = rest;
-		if self.ebsp && self.zeros >= 2 && byte == 0x03 {
-			self.epb += 1;
-			self.zeros = 0;
-			return self.next_byte();
+		if self.ebsp && self.zeros >= 2 {
+			match byte {
+				0x03 => {
+					self.epb += 1;
+					self.zeros = 0;
+					return self.next_byte();
+				}
+				// 7.4.1: emulation prevention keeps a start code out of the payload.
+				0x00..=0x02 => return Err(Error::Invalid("start code in a NAL unit payload")),
+				_ => {}
+			}
 		}
 		self.zeros = if byte == 0 { self.zeros.saturating_add(1) } else { 0 };
 		self.byte = byte;
@@ -381,6 +388,12 @@ mod tests {
 		let payload = [0x00, 0x00, 0x03, 0x01];
 		assert_eq!(BitReader::ebsp(&payload).read_bits::<u32>(24), Ok(0x000001));
 		assert_eq!(BitReader::new(&payload).read_bits::<u32>(24), Ok(0x000003));
+		let start_code = [0x00, 0x00, 0x01];
+		assert_eq!(
+			BitReader::ebsp(&start_code).read_bits::<u32>(24),
+			Err(Error::Invalid("start code in a NAL unit payload"))
+		);
+		assert_eq!(BitReader::new(&start_code).read_bits::<u32>(24), Ok(1));
 	}
 
 	#[test]
