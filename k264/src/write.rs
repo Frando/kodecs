@@ -325,7 +325,7 @@ impl Pps {
 impl Synthesizer<'_, '_, Pps> {
 	fn pic_parameter_set_rbsp(&mut self) -> Result<()> {
 		self.ue(self.nalu.pic_parameter_set_id)?;
-		self.ue(self.nalu.seq_parameter_set_id)?;
+		self.ue(self.nalu.sps.seq_parameter_set_id)?;
 		self.u(1, self.nalu.entropy_coding_mode_flag)?;
 		self.u(1, self.nalu.bottom_field_pic_order_in_frame_present_flag)?;
 

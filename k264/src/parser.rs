@@ -48,9 +48,9 @@ pub struct Point<T> {
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 /// A rectangle in a picture, from `min` to `max`.
 pub struct Rect<T> {
-	/// `min`.
+	/// The top-left corner, inside the rectangle.
 	pub min: Point<T>,
-	/// `max`.
+	/// The bottom-right corner, just outside it: `max - min` is the size.
 	pub max: Point<T>,
 }
 
@@ -1158,8 +1158,9 @@ impl SpsBuilder {
 	pub fn resolution(mut self, width: u32, height: u32) -> Self {
 		const MB_SIZE: u32 = 16;
 
-		let mb_width = width.div_ceil(MB_SIZE);
-		let mb_height = height.div_ceil(MB_SIZE);
+		// The macroblock counts the 16-bit fields hold.
+		let mb_width = width.div_ceil(MB_SIZE).clamp(1, 1 << 16);
+		let mb_height = height.div_ceil(MB_SIZE).clamp(1, 1 << 16);
 
 		self.0.pic_width_in_mbs_minus1 = (mb_width - 1) as u16;
 		self.0.pic_height_in_map_units_minus1 = (mb_height - 1) as u16;
@@ -1168,7 +1169,8 @@ impl SpsBuilder {
 		let compressed_height = mb_height * MB_SIZE;
 
 		if compressed_width != width || compressed_height != height {
-			self = self.frame_crop(0, compressed_height - height, 0, compressed_width - width);
+			let bottom = compressed_height.saturating_sub(height);
+			self = self.frame_crop(0, bottom, 0, compressed_width.saturating_sub(width));
 		}
 
 		self
@@ -1365,7 +1367,7 @@ impl SpsBuilder {
 
 	/// Sets `MaxPicOrderCntLsb`, a power of two from 16.
 	pub fn max_pic_order_cnt_lsb(self, value: u32) -> Self {
-		self.log2_max_pic_order_cnt_lsb_minus4(value.ilog2() as u8 - 4u8)
+		self.log2_max_pic_order_cnt_lsb_minus4((value.checked_ilog2().unwrap_or(0) as u8).saturating_sub(4))
 	}
 
 	/// Sets `delta_pic_order_always_zero_flag`.
@@ -1663,9 +1665,6 @@ pub struct Pps {
 	/// Identifies the picture parameter set that is referred to in the slice header.
 	pub pic_parameter_set_id: u8,
 
-	/// Refers to the active sequence parameter set.
-	pub seq_parameter_set_id: u8,
-
 	/// Selects the entropy decoding method to be applied for the syntax
 	/// elements for which two descriptors appear in the syntax tables as
 	/// follows: If `entropy_coding_mode_flag` is false, the method specified by
@@ -1787,7 +1786,6 @@ impl PpsBuilder {
 	pub fn new(sps: Arc<Sps>) -> Self {
 		PpsBuilder(Pps {
 			pic_parameter_set_id: 0,
-			seq_parameter_set_id: sps.seq_parameter_set_id,
 			entropy_coding_mode_flag: false,
 			bottom_field_pic_order_in_frame_present_flag: false,
 			num_slice_groups_minus1: 0,
@@ -1824,7 +1822,7 @@ impl PpsBuilder {
 
 	/// Sets the initial slice QP.
 	pub fn pic_init_qp(self, value: u8) -> Self {
-		self.pic_init_qp_minus26(value as i8 - 26)
+		self.pic_init_qp_minus26((i16::from(value) - 26).clamp(-26, 25) as i8)
 	}
 
 	/// Sets `entropy_coding_mode_flag`.
@@ -2188,36 +2186,45 @@ impl Parser {
 		Ok(())
 	}
 
-	/// Parses an SPS and keeps it under its id, replacing any earlier one.
+	/// Parses an SPS and keeps it under its id, replacing any earlier one that differs.
 	///
-	/// A PPS names its SPS by id (7.4.1.2.1), so each PPS naming a changed SPS is parsed again
-	/// against it, and dropped if it no longer parses.
+	/// A PPS names its SPS by id (7.4.1.2.1), so [`Parser::parse_slice_header`] parses a PPS
+	/// again when the SPS it names has changed since.
 	pub fn parse_sps(&mut self, nalu: &Nalu) -> Result<&Arc<Sps>> {
 		let sps = Sps::parse(nalu.as_ref())?;
 		let key = sps.seq_parameter_set_id;
-		let changed = self.active_spses.get(&key).is_none_or(|old| **old != sps);
-		self.active_spses.insert(key, Arc::new(sps));
+		// An unchanged SPS keeps its `Arc`, which marks the PPSes parsed against it current.
+		if self.active_spses.get(&key).is_none_or(|old| **old != sps) {
+			self.active_spses.insert(key, Arc::new(sps));
+		}
+		Ok(&self.active_spses[&key])
+	}
 
-		if changed {
-			let stale: Vec<_> = self
-				.active_ppses
-				.iter()
-				.filter(|(_, (_, pps))| pps.seq_parameter_set_id == key)
-				.map(|(&id, (payload, _))| (id, Arc::clone(payload)))
-				.collect();
-			for (id, payload) in stale {
-				match self.read_pps(&payload) {
-					Ok(pps) => {
-						self.active_ppses.insert(id, (payload, Arc::new(pps)));
-					}
-					Err(_) => {
-						self.active_ppses.remove(&id);
-					}
-				}
-			}
+	/// The PPS under `pps_id`, parsed again against the SPS it names if that SPS changed since,
+	/// and dropped if it no longer parses.
+	fn current_pps(&mut self, pps_id: u8) -> Result<Arc<Pps>> {
+		let (payload, pps) = self.active_ppses.get(&pps_id).ok_or(Error::MissingPps(pps_id))?;
+		let sps_id = pps.sps.seq_parameter_set_id;
+		if self
+			.active_spses
+			.get(&sps_id)
+			.is_some_and(|sps| Arc::ptr_eq(sps, &pps.sps))
+		{
+			return Ok(Arc::clone(pps));
 		}
 
-		Ok(&self.active_spses[&key])
+		let payload = Arc::clone(payload);
+		match self.read_pps(&payload) {
+			Ok(pps) => {
+				let pps = Arc::new(pps);
+				self.active_ppses.insert(pps_id, (payload, Arc::clone(&pps)));
+				Ok(pps)
+			}
+			Err(err) => {
+				self.active_ppses.remove(&pps_id);
+				Err(err)
+			}
+		}
 	}
 
 	/// Reads an SPS RBSP, its VUI too when `vui` is set.
@@ -2376,7 +2383,6 @@ impl Parser {
 			.ok_or(Error::MissingSps(seq_parameter_set_id))?;
 		let mut pps = Pps {
 			pic_parameter_set_id,
-			seq_parameter_set_id,
 			sps: Arc::clone(sps),
 			scaling_lists_4x4: [[0; 16]; 6],
 			scaling_lists_8x8: [[0; 64]; 6],
@@ -2667,7 +2673,7 @@ impl Parser {
 	}
 
 	/// Parses the header of a slice ([`NaluType::is_slice`]) against the PPS and SPS it names.
-	pub fn parse_slice_header<'a>(&self, nalu: Nalu<'a>) -> Result<Slice<'a>> {
+	pub fn parse_slice_header<'a>(&mut self, nalu: Nalu<'a>) -> Result<Slice<'a>> {
 		if !nalu.header.type_.is_slice() {
 			return Err(Error::NalType(nalu.header.type_));
 		}
@@ -2684,10 +2690,7 @@ impl Parser {
 
 		header.pic_parameter_set_id = r.read_ue()?;
 
-		let pps = self
-			.get_pps(header.pic_parameter_set_id)
-			.ok_or(Error::MissingPps(header.pic_parameter_set_id))?;
-
+		let pps = self.current_pps(header.pic_parameter_set_id)?;
 		let sps = &pps.sps;
 
 		// 7.4.3: the first macroblock lies in the picture, and an IDR picture holds only I and
@@ -2846,7 +2849,8 @@ impl Parser {
 		self.active_spses.get(&sps_id)
 	}
 
-	/// The PPS last parsed with `pps_id`.
+	/// The PPS last parsed with `pps_id`, against the SPS its id named then. A slice naming it
+	/// through [`Parser::parse_slice_header`] brings it up to date with a changed SPS.
 	pub fn get_pps(&self, pps_id: u8) -> Option<&Arc<Pps>> {
 		self.active_ppses.get(&pps_id).map(|(_, pps)| pps)
 	}
@@ -2901,8 +2905,8 @@ mod tests {
 		assert_eq!(parsed.scaling_lists_4x4[1], alternating);
 	}
 
-	/// 7.4.1.2.1: a PPS names its SPS by id, so a changed SPS rebinds the PPS, or drops it when
-	/// the PPS no longer parses against it.
+	/// 7.4.1.2.1: a PPS names its SPS by id, so a slice after a changed SPS rebinds the PPS, or
+	/// drops it when the PPS no longer parses against it.
 	#[test]
 	fn a_changed_sps_rebinds_its_pps() {
 		let nal = |write: &dyn Fn(&mut Vec<u8>) -> Result<()>| {
@@ -2926,10 +2930,29 @@ mod tests {
 		parser.parse_sps(&nal(&|out| deep.write(3, out))).unwrap();
 		parser.parse_pps(&nal(&|out| pps.write(3, out))).unwrap();
 
+		// An IDR slice header coded against the changed SPS, then a byte of stand-in slice data.
+		let idr = |sps: Sps| {
+			let pps = PpsBuilder::new(Arc::new(sps)).pic_init_qp_minus26(-30).build();
+			let header = SliceHeaderBuilder::new(&pps).slice_type(SliceType::I).build();
+			let mut bytes = Vec::new();
+			let nal = crate::NaluHeader {
+				ref_idc: 3,
+				type_: NaluType::SliceIdr,
+			};
+			header.write(nal, &pps, &mut bytes).unwrap();
+			bytes.push(0xff);
+			Nalu::new(&bytes[4..]).unwrap().into_owned()
+		};
+
+		// The PPS follows the changed SPS once a slice names it.
 		parser.parse_sps(&nal(&|out| sps(4, 2).write(3, out))).unwrap();
+		assert_eq!(parser.get_pps(0).unwrap().sps.log2_max_frame_num_minus4, 0);
+		parser.parse_slice_header(idr(sps(4, 2))).unwrap();
 		assert_eq!(parser.get_pps(0).unwrap().sps.log2_max_frame_num_minus4, 4);
 
+		// One that no longer parses against it is dropped.
 		parser.parse_sps(&nal(&|out| sps(4, 0).write(3, out))).unwrap();
+		assert!(parser.parse_slice_header(idr(sps(4, 2))).is_err());
 		assert!(parser.get_pps(0).is_none());
 	}
 
