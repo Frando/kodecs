@@ -2,8 +2,7 @@ name: Queue
 
 # GitHub's merge queue tests each picked PR on top of main, one at a time, on
 # moq-dev's self-hosted `public` runners, and merges exactly the tree it
-# tested. When the queue drops a PR, kixel-ai/quest's queue watcher runs the
-# land fixer and re-enqueues it.
+# tested.
 #
 # `main`'s ruleset requires the `Merge queue / CI` context, the build below. On
 # a pull request, queue-pr.yml reports it as skipped; only the merge group build

@@ -16,10 +16,13 @@ permissions:
 jobs:
   build:
     name: CI
-    # A caller's own event decides this, so a caller run for any other event
-    # still gets no runner.
-    if: github.event_name == 'merge_group'
-    runs-on: [self-hosted, public]
+    # GitHub's workflow restriction matches this called workflow, not its
+    # caller, so it admits only this repository's merge groups itself: a
+    # caller run for any other event or repository gets no runner.
+    if: github.repository == 'moq-dev/kodecs' && github.event_name == 'merge_group'
+    runs-on:
+      group: public
+      labels: public
     # Backstop a hang below the queue's 90-minute response window, so the
     # failed build drops the group before it expires.
     timeout-minutes: 60
