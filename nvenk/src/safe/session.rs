@@ -31,7 +31,7 @@ use crate::{
 ///
 /// ```compile_fail,E0277
 /// fn is_send<T: Send>() {}
-/// is_send::<moq_nvenc::Session>();
+/// is_send::<nvenk::Session>();
 /// ```
 pub struct Session {
 	pub(crate) encoder: Arc<Encoder>,
@@ -82,7 +82,7 @@ impl Session {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use moq_nvenc::{
+	/// # use nvenk::{
 	/// #     sys::nvEncodeAPI::{
 	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
 	/// #         NV_ENC_CODEC_H264_GUID,
@@ -177,7 +177,7 @@ impl Session {
 	/// submission owns it:
 	///
 	/// ```compile_fail,E0382
-	/// # use moq_nvenc::{Bitstream, Buffer, EncodePictureParams, Session};
+	/// # use nvenk::{Bitstream, Buffer, EncodePictureParams, Session};
 	/// fn submit(session: &mut Session, input: Buffer, output: Bitstream) {
 	///     let pending = session.encode_picture(input, output, EncodePictureParams::default()).unwrap();
 	///     drop(input);
@@ -194,7 +194,7 @@ impl Session {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use moq_nvenc::{
+	/// # use nvenk::{
 	/// #     sys::nvEncodeAPI::{
 	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
 	/// #         NV_ENC_CODEC_H264_GUID,
@@ -735,32 +735,16 @@ mod tests {
 		assert_eq!(*events.lock().unwrap(), ["wait", "abandon"]);
 	}
 
-	/// Whether an NVENC session can run here. Hardware tests return early
-	/// without one, so they pass on GPU-less CI.
-	fn driver_available() -> bool {
-		// cudarc panics while loading a missing libcuda, so probe for it first.
-		// SAFETY: the library is opened only to test presence, never called.
-		let cuda = ["libcuda.so.1", "libcuda.so"]
-			.iter()
-			.any(|name| unsafe { libloading::Library::new(*name) }.is_ok());
-		cuda && Encoder::load().is_ok()
+	/// An encoder on CUDA device 0. Panics without one: the hardware tests that
+	/// call it are ignored by default and run with `--ignored` on an NVENC host.
+	fn encoder() -> Encoder {
+		let cuda = CudaContext::new(0).expect("no CUDA device 0");
+		Encoder::initialize_with_cuda(cuda).expect("NVENC refused CUDA device 0")
 	}
 
-	/// Whether an NVENC device can encode here. Library presence is not enough:
-	/// the loader succeeds when no device is assigned.
-	fn try_encoder() -> Option<Encoder> {
-		if !driver_available() {
-			return None;
-		}
-		let Ok(cuda) = CudaContext::new(0) else {
-			return None;
-		};
-		Encoder::initialize_with_cuda(cuda).ok()
-	}
-
-	/// A session the driver will not hold frames for. `None` when NVENC cannot run.
-	fn low_latency_session() -> Option<Session> {
-		let encoder = try_encoder()?;
+	/// A session the driver will not hold frames for.
+	fn low_latency_session() -> Session {
+		let encoder = encoder();
 		let (codec, preset, tuning) = (
 			NV_ENC_CODEC_H264_GUID,
 			NV_ENC_PRESET_P1_GUID,
@@ -776,21 +760,18 @@ mod tests {
 			.enable_picture_type_decision();
 		// SAFETY: the preset config holds no borrowed extension pointers.
 		unsafe { init.encode_config(config) };
-		Some(
-			encoder
-				.start_session(NV_ENC_BUFFER_FORMAT_NV12, init)
-				.expect("low-latency session was refused"),
-		)
+		encoder
+			.start_session(NV_ENC_BUFFER_FORMAT_NV12, init)
+			.expect("low-latency session was refused")
 	}
 
 	/// P7 high-quality defaults, and an explicit lookahead or B-frame config, are
 	/// refused before the driver can accept a frame it will not give back.
 	/// A low-latency session still encodes.
 	#[test]
+	#[ignore = "requires an NVIDIA GPU with NVENC and its driver"]
 	fn start_session_refuses_held_frames() {
-		let Some(encoder) = try_encoder() else {
-			return;
-		};
+		let encoder = encoder();
 		let codec = NV_ENC_CODEC_H264_GUID;
 		let preset = encoder
 			.get_preset_config(codec, NV_ENC_PRESET_P7_GUID, NV_ENC_TUNING_INFO_HIGH_QUALITY)
@@ -813,7 +794,7 @@ mod tests {
 		refuse_explicit(|config| config.rcParams.set_enableExtLookahead(1));
 		refuse_explicit(|config| config.frameIntervalP = 2);
 
-		let mut session = low_latency_session().expect("NVENC device disappeared");
+		let mut session = low_latency_session();
 		let input = session.create_input_buffer().unwrap();
 		let output = session.create_output_bitstream().unwrap();
 		session
@@ -824,7 +805,7 @@ mod tests {
 	}
 
 	fn refuse_explicit(set: fn(&mut NV_ENC_CONFIG)) {
-		let encoder = try_encoder().expect("NVENC device disappeared");
+		let encoder = encoder();
 		let mut config = NV_ENC_CONFIG::default();
 		config.frameIntervalP = 1;
 		set(&mut config);
@@ -843,10 +824,9 @@ mod tests {
 	/// refuses it, so the output pointer is cleared instead. The driver rejects
 	/// a null output immediately rather than waiting on a frame it does not have.
 	#[test]
+	#[ignore = "requires an NVIDIA GPU with NVENC and its driver"]
 	fn failed_submission_releases_the_session() {
-		let Some(session) = low_latency_session() else {
-			return;
-		};
+		let session = low_latency_session();
 		let encoder = Arc::downgrade(&session.encoder);
 
 		let reject = || {
@@ -866,10 +846,9 @@ mod tests {
 	/// The driver takes no picture after end-of-stream, so the session refuses
 	/// it before the driver does and hands the buffers back unused.
 	#[test]
+	#[ignore = "requires an NVIDIA GPU with NVENC and its driver"]
 	fn pictures_after_end_of_stream_are_rejected_with_their_buffers() {
-		let Some(mut session) = low_latency_session() else {
-			return;
-		};
+		let mut session = low_latency_session();
 		let input = session.create_input_buffer().unwrap();
 		let output = session.create_output_bitstream().unwrap();
 

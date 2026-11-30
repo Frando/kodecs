@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+First release as `nvenk`, continuing `moq-nvenc` 0.1.2 from moq-dev/moq; the
+entries below 0.1.0 are `moq-nvenc` releases. See `MIGRATE.md`.
+
 ### Changed
 
 - `Buffer`, `Bitstream`, and `RegisteredResource` are no longer `Send`: they share their session's driver handle, which is not thread-safe. Create the session on the thread that uses it.
