@@ -1,0 +1,22 @@
+[package]
+name = "k264-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+k264 = { path = ".." }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "stream"
+path = "fuzz_targets/stream.rs"
+test = false
+doc = false
+bench = false
+
+# Its own workspace: it builds on nightly, apart from the crates.
+[workspace]

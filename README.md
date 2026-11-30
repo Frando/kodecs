@@ -1,7 +1,7 @@
 # kodecs
 
 Media crates for Rust that are useful without [MoQ](https://github.com/moq-dev/moq), each published to crates.io under its own name and version line.
-They move in from moq-dev/moq one at a time; until then the workspace is empty.
+They move in from moq-dev/moq one at a time.
 
 - `k264` and `k265`: H.264 and H.265 bitstream parsing
 - `kopus`: Opus
