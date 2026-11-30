@@ -1,8 +1,8 @@
 # kopus
 
 [libopus](https://github.com/xiph/opus) 1.3.1, transpiled from C to unsafe Rust
-with c2rust, vendored for the MoQ workspace. `moq-audio` uses it to encode and
-decode Opus without a C toolchain, which keeps cross-compiling the language
+with c2rust. [moq-audio](https://crates.io/crates/moq-audio) uses it to encode
+and decode Opus without a C toolchain, which keeps cross-compiling its language
 bindings simple.
 
 This is a fork of [`unsafe-libopus`](https://github.com/DCNick3/unsafe-libopus)
@@ -25,8 +25,8 @@ without breaking this API.
   inline clamps in `silk/PLC.rs` and `silk/CNG.rs` now use the lower bound
   `-0x8000` (upstream's [#3](https://github.com/DCNick3/unsafe-libopus/pull/3) fixes the
   three in `PLC.rs` on master).
-- Upstream's tests, which link C libopus, are not carried; `moq-audio` tests
-  the decoder it uses.
+- Upstream's tests, which link C libopus, are not carried; `moq-audio` (in
+  [moq-dev/moq](https://github.com/moq-dev/moq)) tests the decoder it uses.
 - No pointer subtraction across allocations. c2rust turned libopus's
   `OPUS_COPY`/`OPUS_MOVE` type check, `0*((dst)-(src))`, into
   `0 * dst.offset_from(src)`, which is undefined behavior when the two point
@@ -34,7 +34,7 @@ without breaking this API.
   removed; the copies' byte counts are unchanged.
 - The C API is private: the crate-root exports, `externs`, `varargs`, and the
   exported `*_ctl!` macros are crate-only, and a safe wrapper is public instead.
-- Formatted with the workspace's rustfmt, and the transpiled modules built with
+- Formatted with kodecs's rustfmt, and the transpiled modules built with
   every lint allowed.
 
 ## Upstream

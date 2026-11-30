@@ -11,8 +11,6 @@ check:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	quest check
-	# Cargo rejects a workspace without members. The first crate's move deletes this line.
-	ls ./*/Cargo.toml > /dev/null 2>&1 || { echo "no crates yet: skipping the Cargo checks"; exit 0; }
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
 	cargo fmt --all --check
@@ -23,8 +21,6 @@ check:
 test:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# Cargo rejects a workspace without members. The first crate's move deletes this line.
-	ls ./*/Cargo.toml > /dev/null 2>&1 || { echo "no crates yet: skipping the tests"; exit 0; }
 	cargo test --workspace --all-targets --all-features --locked
 	cargo test --workspace --doc --all-features --locked
 

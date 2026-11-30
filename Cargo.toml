@@ -1,6 +1,6 @@
 [workspace]
-# Each crate moves in from moq-dev/moq under a directory of its own name and lists itself here.
-members = []
+# Each crate lives in a directory of its own name.
+members = ["kopus"]
 resolver = "3"
 
 [workspace.package]
