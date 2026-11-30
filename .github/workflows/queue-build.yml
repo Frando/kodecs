@@ -20,9 +20,9 @@ jobs:
     # caller, so it admits only this repository's merge groups itself: a
     # caller run for any other event or repository gets no runner.
     if: github.repository == 'moq-dev/kodecs' && github.event_name == 'merge_group'
-    runs-on:
-      group: public
-      labels: public
+    # Labels alone, as moq's queue names its runners: with `group: public` the
+    # job never reached the group's idle runners.
+    runs-on: [self-hosted, public]
     # Backstop a hang below the queue's 90-minute response window, so the
     # failed build drops the group before it expires.
     timeout-minutes: 60
