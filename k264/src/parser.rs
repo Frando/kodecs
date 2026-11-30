@@ -31,6 +31,11 @@ const MAX_SPS_COUNT: u8 = 32;
 /// The maximum number of pictures in the DPB, as per A.3.1, clause h)
 const DPB_MAX_SIZE: usize = 16;
 
+/// The most `memory_management_control_operation` entries one slice header holds: operations 1,
+/// 2, and 3 each naming a distinct reference field (twice the DPB's frames each for 1 or 2, and
+/// for 3), plus one each of 4, 5, and 6.
+const MAX_MMCO: usize = 2 * 2 * DPB_MAX_SIZE + 3;
+
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 /// A point in a picture.
 pub struct Point<T> {
@@ -88,7 +93,7 @@ pub struct PredWeightTable {
 	/// `luma_weight_l1`.
 	pub luma_weight_l1: [i16; 32],
 	/// `luma_offset_l1`.
-	pub luma_offset_l1: [i16; 32],
+	pub luma_offset_l1: [i8; 32],
 
 	/* and if seq->ChromaArrayType != 0 */
 	/// `chroma_weight_l1`.
@@ -125,7 +130,7 @@ impl MaxLongTermFrameIdx {
 	pub fn to_value_plus1(self) -> u32 {
 		match self {
 			Self::NoLongTermFrameIndices => 0,
-			Self::Idx(i) => i + 1,
+			Self::Idx(i) => i.saturating_add(1),
 		}
 	}
 }
@@ -451,7 +456,7 @@ impl SliceHeaderBuilder {
 
 	/// Sets `num_ref_idx_l0_active_minus1` from the count, overriding the PPS default.
 	pub fn num_ref_idx_l0_active(self, value: u8) -> Self {
-		self.num_ref_idx_l0_active_minus1(value - 1)
+		self.num_ref_idx_l0_active_minus1(value.saturating_sub(1))
 	}
 
 	/// Sets `num_ref_idx_l1_active_minus1`, overriding the PPS default.
@@ -463,7 +468,7 @@ impl SliceHeaderBuilder {
 
 	/// Sets `num_ref_idx_l1_active_minus1` from the count, overriding the PPS default.
 	pub fn num_ref_idx_l1_active(self, value: u8) -> Self {
-		self.num_ref_idx_l1_active_minus1(value - 1)
+		self.num_ref_idx_l1_active_minus1(value.saturating_sub(1))
 	}
 
 	/// Finishes the builder.
@@ -543,8 +548,9 @@ impl SliceType {
 	}
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[non_exhaustive]
 /// The profiles [`SpsBuilder`] writes (Annex A).
 pub enum Profile {
 	/// Baseline.
@@ -578,6 +584,7 @@ impl TryFrom<u8> for Profile {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
 /// `level_idc` values (Table A-1); 1b is 9, as the High profiles code it.
 pub enum Level {
 	#[default]
@@ -658,7 +665,7 @@ impl TryFrom<u8> for Level {
 /// content of a seq_parameter_set_id syntax element found in the picture
 /// parameter set referred to by the pic_parameter_set_id syntax element found
 /// in each slice header.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sps {
 	/// Identifies the sequence parameter set that is referred to by the picture
 	/// parameter set
@@ -908,7 +915,9 @@ impl Sps {
 
 	/// Same as MaxFrameNum. See 7-10 in the specification.
 	pub fn max_frame_num(&self) -> u32 {
-		1 << (self.log2_max_frame_num_minus4 + 4)
+		// The parser bounds the exponent to 16; a larger one set by hand saturates.
+		1u32.checked_shl(u32::from(self.log2_max_frame_num_minus4) + 4)
+			.unwrap_or(u32::MAX)
 	}
 
 	/// The cropping rectangle pictures are output with (7.4.2.1.1).
@@ -936,8 +945,8 @@ impl Sps {
 				y: crop_top,
 			},
 			max: Point {
-				x: self.width().saturating_sub(crop_left).saturating_sub(crop_right),
-				y: self.height().saturating_sub(crop_top).saturating_sub(crop_bottom),
+				x: self.width().saturating_sub(crop_right),
+				y: self.height().saturating_sub(crop_bottom),
 			},
 		}
 	}
@@ -964,10 +973,7 @@ impl Sps {
 		let profile = self.profile_idc;
 		// A.3.1 and A.3.2: Level 1b for Baseline, Constrained Baseline and Main
 		// profile if level_idc == 11 and constraint_set3_flag == 1
-		if level == Level::L1_1
-			&& (profile == Profile::Baseline as u8 || profile == Profile::Main as u8)
-			&& self.constraint_set3_flag
-		{
+		if level == Level::L1_1 && matches!(profile, 66 | 77 | 88) && self.constraint_set3_flag {
 			return Some(Level::L1B);
 		}
 		Some(level)
@@ -1027,7 +1033,7 @@ impl Sps {
 
 	/// `max_num_reorder_frames`, or the value E.2.1 infers when the VUI omits it; `None` when
 	/// that inference needs a level Table A-1 lacks.
-	pub fn max_num_order_frames(&self) -> Option<u32> {
+	pub fn max_num_reorder_frames(&self) -> Option<u32> {
 		let vui = &self.vui_parameters;
 		let present = self.vui_parameters_present_flag && vui.bitstream_restriction_flag;
 
@@ -1305,10 +1311,10 @@ impl SpsBuilder {
 			return self;
 		}
 		self = self.vui_parameters_present();
-		// important to set these before setting the restriction flag as max_num_order_frames
+		// important to set these before setting the restriction flag as max_num_reorder_frames
 		// only produces the default values we need when that flag is false
 		// The level the builder was given is always a known one.
-		self.0.vui_parameters.max_num_reorder_frames = self.0.max_num_order_frames().unwrap_or_default();
+		self.0.vui_parameters.max_num_reorder_frames = self.0.max_num_reorder_frames().unwrap_or_default();
 		self.0.vui_parameters.max_dec_frame_buffering = self.0.vui_parameters.max_num_reorder_frames;
 		self.0.vui_parameters.bitstream_restriction_flag = true;
 		// Set all restrictions to the defaults
@@ -1342,7 +1348,7 @@ impl SpsBuilder {
 
 	/// Sets `MaxFrameNum`, a power of two from 16.
 	pub fn max_frame_num(self, value: u32) -> Self {
-		self.log2_max_frame_num_minus4(value.ilog2() as u8 - 4u8)
+		self.log2_max_frame_num_minus4((value.checked_ilog2().unwrap_or(0) as u8).saturating_sub(4))
 	}
 
 	/// Sets `pic_order_cnt_type`.
@@ -1376,7 +1382,7 @@ impl SpsBuilder {
 
 	/// Sets the chroma bit depth.
 	pub fn bit_depth_chroma(self, value: u8) -> Self {
-		self.bit_depth_chroma_minus8(value - 8u8)
+		self.bit_depth_chroma_minus8(value.saturating_sub(8))
 	}
 
 	/// Sets `bit_depth_luma_minus8`.
@@ -1387,7 +1393,7 @@ impl SpsBuilder {
 
 	/// Sets the luma bit depth.
 	pub fn bit_depth_luma(self, value: u8) -> Self {
-		self.bit_depth_luma_minus8(value - 8u8)
+		self.bit_depth_luma_minus8(value.saturating_sub(8))
 	}
 
 	/// Finishes the builder.
@@ -1652,7 +1658,7 @@ impl Default for Vui {
 /// A H264 Picture Parameter Set. A syntax structure containing syntax elements
 /// that apply to zero or more entire coded pictures as determined by the
 /// `pic_parameter_set_id` syntax element found in each slice header.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pps {
 	/// Identifies the picture parameter set that is referred to in the slice header.
 	pub pic_parameter_set_id: u8,
@@ -1847,7 +1853,7 @@ impl PpsBuilder {
 
 	/// Sets `num_ref_idx_l0_default_active_minus1` from the count.
 	pub fn num_ref_idx_l0_default_active(self, value: u8) -> Self {
-		self.num_ref_idx_l0_default_active_minus1(value - 1)
+		self.num_ref_idx_l0_default_active_minus1(value.saturating_sub(1))
 	}
 
 	/// Sets `num_ref_idx_l1_default_active_minus1`.
@@ -1858,7 +1864,7 @@ impl PpsBuilder {
 
 	/// Sets `num_ref_idx_l1_default_active_minus1` from the count.
 	pub fn num_ref_idx_l1_default_active(self, value: u8) -> Self {
-		self.num_ref_idx_l1_default_active_minus1(value - 1)
+		self.num_ref_idx_l1_default_active_minus1(value.saturating_sub(1))
 	}
 
 	/// Finishes the builder.
@@ -2152,7 +2158,7 @@ impl Parser {
 
 		if vui.bitstream_restriction_flag {
 			vui.motion_vectors_over_pic_boundaries_flag = r.read_bit()?;
-			vui.max_bytes_per_pic_denom = r.read_ue()?;
+			vui.max_bytes_per_pic_denom = r.read_ue_max(16)?;
 			vui.max_bits_per_mb_denom = r.read_ue_max(16)?;
 			vui.log2_max_mv_length_horizontal = r.read_ue_max(16)?;
 			vui.log2_max_mv_length_vertical = r.read_ue_max(16)?;
@@ -2318,6 +2324,7 @@ impl Parser {
 				.checked_add(sps.frame_crop_right_offset)
 				.and_then(|r| r.checked_mul(crop_unit_x))
 				.and_then(|r| sps.width().checked_sub(r))
+				.filter(|&visible| visible > 0)
 				.ok_or(Error::Invalid("frame crop width"))?;
 
 			let _ = sps
@@ -2325,6 +2332,7 @@ impl Parser {
 				.checked_add(sps.frame_crop_bottom_offset)
 				.and_then(|r| r.checked_mul(crop_unit_y))
 				.and_then(|r| sps.height().checked_sub(r))
+				.filter(|&visible| visible > 0)
 				.ok_or(Error::Invalid("frame crop height"))?;
 		}
 
@@ -2403,6 +2411,13 @@ impl Parser {
 
 		pps.weighted_pred_flag = r.read_bit()?;
 		pps.weighted_bipred_idc = r.read_bits(2)?;
+		if pps.weighted_bipred_idc > 2 {
+			return Err(Error::Range {
+				value: pps.weighted_bipred_idc.into(),
+				min: 0,
+				max: 2,
+			});
+		}
 
 		let qp_bd_offset_y = i32::from(6 * (sps.bit_depth_luma_minus8));
 		pps.pic_init_qp_minus26 = r.read_se_bounded(-(26 + qp_bd_offset_y), 25)?;
@@ -2426,7 +2441,7 @@ impl Parser {
 				Parser::parse_pps_scaling_lists(&mut r, &mut pps, sps)?;
 			}
 
-			pps.second_chroma_qp_index_offset = r.read_se()?;
+			pps.second_chroma_qp_index_offset = r.read_se_bounded(-12, 12)?;
 		}
 		r.finish()?;
 
@@ -2474,6 +2489,10 @@ impl Parser {
 				_ => break,
 			}
 
+			// 7.4.3.1: at most num_ref_idx_lX_active_minus1 + 1 entries before the 3.
+			if ref_list_mods.len() > usize::from(num_ref_idx_active_minus1) {
+				return Err(Error::Invalid("too many ref_pic_list_modification entries"));
+			}
 			ref_list_mods.push(pic_num_mod);
 		}
 
@@ -2595,7 +2614,7 @@ impl Parser {
 		let rpm = &mut header.dec_ref_pic_marking;
 
 		let num_bits_left = r.num_bits_left();
-		if nalu.header.idr_pic_flag {
+		if nalu.header.idr_pic_flag() {
 			rpm.no_output_of_prior_pics_flag = r.read_bit()?;
 			rpm.long_term_reference_flag = r.read_bit()?;
 		} else {
@@ -2628,6 +2647,16 @@ impl Parser {
 						marking.max_long_term_frame_idx = MaxLongTermFrameIdx::from_value_plus1(r.read_ue()?);
 					}
 
+					// 7.4.3.3: operations 4, 5, and 6 occur at most once, and 1, 2, and 3 each
+					// name a distinct reference field, of which the DPB holds 2 * 16.
+					let repeated = matches!(mem_mgmt_ctrl_op, 4..=6)
+						&& rpm
+							.inner
+							.iter()
+							.any(|m| m.memory_management_control_operation == mem_mgmt_ctrl_op);
+					if repeated || rpm.inner.len() >= MAX_MMCO {
+						return Err(Error::Invalid("too many memory_management_control_operation entries"));
+					}
 					rpm.inner.push(marking);
 				}
 			}
@@ -2661,8 +2690,29 @@ impl Parser {
 
 		let sps = &pps.sps;
 
+		// 7.4.3: the first macroblock lies in the picture, and an IDR picture holds only I and
+		// SI slices. A frame's macroblocks bound a field's and an MBAFF frame's addresses.
+		let frame_mbs = (sps.width() / 16) * (sps.height() / 16);
+		if header.first_mb_in_slice >= frame_mbs {
+			return Err(Error::Range {
+				value: header.first_mb_in_slice.into(),
+				min: 0,
+				max: i64::from(frame_mbs) - 1,
+			});
+		}
+		if nalu.header.idr_pic_flag() && !header.slice_type.is_i() && !header.slice_type.is_si() {
+			return Err(Error::Invalid("an IDR slice that is neither I nor SI"));
+		}
+
 		if sps.separate_colour_plane_flag {
 			header.colour_plane_id = r.read_bits(2)?;
+			if header.colour_plane_id > 2 {
+				return Err(Error::Range {
+					value: header.colour_plane_id.into(),
+					min: 0,
+					max: 2,
+				});
+			}
 		}
 
 		header.frame_num = r.read_bits(u32::from(sps.log2_max_frame_num_minus4) + 4)?;
@@ -2680,7 +2730,7 @@ impl Parser {
 			header.max_pic_num = sps.max_frame_num();
 		}
 
-		if nalu.header.idr_pic_flag {
+		if nalu.header.idr_pic_flag() {
 			header.idr_pic_id = r.read_ue_max(0xffff)?;
 		}
 
@@ -2779,7 +2829,7 @@ impl Parser {
 
 		let epb = r.num_epb();
 		// The bits read, header byte included and emulation prevention bytes excluded.
-		header.header_bit_size = (nalu.size - epb) * 8 - r.num_bits_left();
+		header.header_bit_size = (nalu.as_ref().len() - epb) * 8 - r.num_bits_left();
 
 		header.n_emulation_prevention_bytes = epb;
 
@@ -2881,6 +2931,46 @@ mod tests {
 
 		parser.parse_sps(&nal(&|out| sps(4, 0).write(3, out))).unwrap();
 		assert!(parser.get_pps(0).is_none());
+	}
+
+	/// 7.4.3.1: a list modifies at most `num_ref_idx_lX_active_minus1 + 1` entries.
+	#[test]
+	fn ref_pic_list_modifications_are_bounded() {
+		let mut out = Vec::new();
+		let mut w = crate::bits::NalWriter::new(&mut out, 0, 1);
+		for _ in 0..2 {
+			w.write_ue(0u32).unwrap();
+			w.write_ue(0u32).unwrap();
+		}
+		w.write_ue(3u32).unwrap();
+		w.flush();
+		let parse = |minus1| {
+			let mut list = Vec::new();
+			Parser::parse_ref_pic_list_modification(&mut BitReader::ebsp(&out[5..]), minus1, &mut list)
+				.map(|()| list.len())
+		};
+		assert_eq!(parse(1), Ok(2));
+		assert!(parse(0).is_err());
+	}
+
+	/// 7.4.2.1.1: the visible rectangle runs from the left and top crop to the right and bottom.
+	#[test]
+	fn the_visible_rectangle_spans_the_crop() {
+		let sps = Sps {
+			profile_idc: 66,
+			chroma_format_idc: 1,
+			frame_mbs_only_flag: true,
+			pic_width_in_mbs_minus1: 3,
+			pic_height_in_map_units_minus1: 3,
+			frame_cropping_flag: true,
+			frame_crop_left_offset: 8,
+			frame_crop_bottom_offset: 4,
+			..Default::default()
+		};
+		let rect = sps.visible_rectangle();
+		assert_eq!((rect.min.x, rect.min.y, rect.max.x, rect.max.y), (16, 0, 64, 56));
+		let parsed = round_trip(&sps).unwrap().visible_rectangle();
+		assert_eq!((parsed.max.x - parsed.min.x, parsed.max.y - parsed.min.y), (48, 56));
 	}
 
 	/// (7-12): the cycle's sum is kept whole, whatever range its prefixes or it

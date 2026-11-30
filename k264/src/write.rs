@@ -114,6 +114,7 @@ impl Sps {
 
 impl Synthesizer<'_, '_, Sps> {
 	fn hrd_parameters(&mut self, hrd_params: &Hrd) -> Result<()> {
+		bound(hrd_params.cpb_cnt_minus1, 31)?;
 		self.ue(hrd_params.cpb_cnt_minus1)?;
 		self.u(4, hrd_params.bit_rate_scale)?;
 		self.u(4, hrd_params.cpb_size_scale)?;
@@ -389,12 +390,13 @@ impl Synthesizer<'_, '_, Pps> {
 }
 
 impl SliceHeader {
-	/// Appends a slice NAL unit to `out` holding this header, coded against `sps` and `pps`,
+	/// Appends a slice NAL unit to `out` holding this header, coded against `pps` and the SPS it names,
 	/// and returns the zero bits padding its last byte. The slice data, which this leaves out,
 	/// starts at the first of them.
 	///
 	/// `nal` is the NAL unit's header, a [`NaluType::Slice`] or [`NaluType::SliceIdr`].
-	pub fn write(&self, nal: NaluHeader, sps: &Sps, pps: &Pps, out: &mut Vec<u8>) -> Result<u8> {
+	pub fn write(&self, nal: NaluHeader, pps: &Pps, out: &mut Vec<u8>) -> Result<u8> {
+		let sps = &pps.sps;
 		if !matches!(nal.type_, NaluType::Slice | NaluType::SliceIdr) {
 			return Err(crate::Error::NalType(nal.type_));
 		}
@@ -402,7 +404,7 @@ impl SliceHeader {
 			writer: NalWriter::new(out, nal.ref_idc, nal.type_.value()),
 			nalu: self,
 		};
-		s.slice_header_data(sps, pps, nal.idr_pic_flag, nal.ref_idc != 0)?;
+		s.slice_header_data(sps, pps, nal.idr_pic_flag(), nal.ref_idc != 0)?;
 		Ok(s.writer.flush())
 	}
 }
@@ -548,6 +550,10 @@ impl Synthesizer<'_, '_, SliceHeader> {
 		let pwt = &hdr.pred_weight_table;
 		let chroma_array_type = sps.chroma_array_type();
 
+		bound(pwt.luma_log2_weight_denom, 7)?;
+		bound(pwt.chroma_log2_weight_denom, 7)?;
+		bound(hdr.num_ref_idx_l0_active_minus1, 31)?;
+		bound(hdr.num_ref_idx_l1_active_minus1, 31)?;
 		self.ue(pwt.luma_log2_weight_denom)?;
 		if chroma_array_type != 0 {
 			self.ue(pwt.chroma_log2_weight_denom)?;
@@ -644,4 +650,13 @@ impl Synthesizer<'_, '_, SliceHeader> {
 
 		Ok(())
 	}
+}
+
+/// Refuses a field above `max`, which the arrays it indexes or the shifts it sizes rely on.
+fn bound(value: impl Into<i64>, max: i64) -> Result<()> {
+	let value = value.into();
+	if !(0..=max).contains(&value) {
+		return Err(crate::Error::Range { value, min: 0, max });
+	}
+	Ok(())
 }

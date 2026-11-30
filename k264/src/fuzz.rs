@@ -42,7 +42,7 @@ pub fn stream(data: &[u8]) {
 				let mut out = Vec::new();
 				slice
 					.header
-					.write(header, &pps.sps, pps, &mut out)
+					.write(header, pps, &mut out)
 					.expect("a parsed slice header writes");
 				// Stand-in slice data, set bits so they never read as the stop bit and padding.
 				out.push(0xff);

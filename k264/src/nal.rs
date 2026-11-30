@@ -124,19 +124,20 @@ pub struct NaluHeader {
 	pub ref_idc: u8,
 	/// `nal_unit_type`.
 	pub type_: NaluType,
-	/// `IdrPicFlag`: whether the NAL unit is a slice of an IDR picture.
-	pub idr_pic_flag: bool,
 }
 
 impl NaluHeader {
 	/// Parses the header byte that opens a NAL unit.
 	pub fn new(byte: u8) -> Self {
-		let type_ = NaluType::new(byte);
 		Self {
 			ref_idc: (byte >> 5) & 0b11,
-			type_,
-			idr_pic_flag: type_ == NaluType::SliceIdr,
+			type_: NaluType::new(byte),
 		}
+	}
+
+	/// `IdrPicFlag`: whether the NAL unit is a slice of an IDR picture.
+	pub fn idr_pic_flag(&self) -> bool {
+		self.type_ == NaluType::SliceIdr
 	}
 
 	/// The header's length in bytes.
@@ -156,23 +157,19 @@ impl NaluHeader {
 pub struct Nalu<'a> {
 	/// The parsed header.
 	pub header: NaluHeader,
-	/// The bytes holding the NAL unit, from its start code when it had one.
-	pub data: Cow<'a, [u8]>,
-	/// The NAL unit's length, header included.
-	pub size: usize,
-	/// Where the NAL unit's header starts in `data`.
-	pub offset: usize,
+	/// The NAL unit from its header byte, without start code or trailing zero bytes.
+	data: Cow<'a, [u8]>,
 }
 
 impl<'a> Nalu<'a> {
-	/// A NAL unit already split from its stream: `nal` opens with the header byte.
+	/// A NAL unit already split from its stream: `nal` opens with the header byte. Trailing zero
+	/// bytes, which belong to the stream (7.4.1, B.2), are left out.
 	pub fn new(nal: &'a [u8]) -> Result<Self> {
-		let &byte = nal.first().ok_or(Error::Eof)?;
+		let end = nal.iter().rposition(|&byte| byte != 0).ok_or(Error::Eof)? + 1;
+		let nal = &nal[..end];
 		Ok(Self {
-			header: NaluHeader::new(byte),
+			header: NaluHeader::new(nal[0]),
 			data: Cow::Borrowed(nal),
-			size: nal.len(),
-			offset: 0,
 		})
 	}
 
@@ -184,10 +181,6 @@ impl<'a> Nalu<'a> {
 		let found = find_start_code(rest).ok_or(Error::NoStartCode)?;
 
 		// A zero before the start code makes it the four-byte form.
-		let mut start = pos + found;
-		if start > 0 && stream[start - 1] == 0 {
-			start -= 1;
-		}
 		let header_at = pos + found + 3;
 		cursor.set_position(header_at as u64);
 
@@ -209,9 +202,7 @@ impl<'a> Nalu<'a> {
 
 		Ok(Self {
 			header,
-			data: Cow::Borrowed(&stream[start..header_at + size]),
-			size,
-			offset: header_at - start,
+			data: Cow::Borrowed(&stream[header_at..header_at + size]),
 		})
 	}
 
@@ -224,8 +215,6 @@ impl<'a> Nalu<'a> {
 	pub fn into_owned(self) -> Nalu<'static> {
 		Nalu {
 			header: self.header,
-			size: self.size,
-			offset: self.offset,
 			data: Cow::Owned(self.data.into_owned()),
 		}
 	}
@@ -234,7 +223,7 @@ impl<'a> Nalu<'a> {
 impl AsRef<[u8]> for Nalu<'_> {
 	/// The NAL unit, header included and start code excluded.
 	fn as_ref(&self) -> &[u8] {
-		&self.data[self.offset..self.offset + self.size]
+		&self.data
 	}
 }
 
@@ -260,13 +249,22 @@ mod tests {
 		let sps = Nalu::next(&mut cursor).unwrap();
 		assert_eq!(sps.header.type_, NaluType::Sps);
 		assert_eq!(sps.as_ref(), [0x67, 1, 2]);
-		assert_eq!(sps.data.as_ref(), [0, 0, 0, 1, 0x67, 1, 2]);
 		let pps = Nalu::next(&mut cursor).unwrap();
 		assert_eq!(pps.as_ref(), [0x68, 3]);
 		let idr = Nalu::next(&mut cursor).unwrap();
-		assert!(idr.header.idr_pic_flag);
+		assert!(idr.header.idr_pic_flag());
 		assert_eq!(idr.payload(), [4, 5]);
 		assert_eq!(Nalu::next(&mut cursor).unwrap_err(), Error::NoStartCode);
+	}
+
+	/// Trailing zero bytes are the stream's, not the NAL unit's.
+	#[test]
+	fn trailing_zeros_are_left_out() {
+		assert_eq!(
+			Nalu::new(&[0x68, 0xce, 0x80, 0, 0]).unwrap().as_ref(),
+			[0x68, 0xce, 0x80]
+		);
+		assert_eq!(Nalu::new(&[0, 0]).unwrap_err(), Error::Eof);
 	}
 
 	/// A start code with nothing after it is an error, not a panic.
