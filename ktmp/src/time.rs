@@ -281,7 +281,9 @@ mod tests {
 
 /// The monotonic time a session stamps the messages it originates with: protocol control
 /// messages, status replies, and pings. Media messages carry the caller's own timestamps.
-pub trait Clock: Send + Sync {
+///
+/// `RefUnwindSafe`, so a session holding one stays unwind-safe.
+pub trait Clock: Send + Sync + std::panic::RefUnwindSafe {
 	/// Time since an arbitrary origin; it never moves backwards.
 	fn now(&self) -> std::time::Duration;
 }
@@ -305,6 +307,18 @@ impl Clock for HostClock {
 /// A clock only the test moves.
 #[cfg(test)]
 pub(crate) mod manual {
+	use std::panic::{RefUnwindSafe, UnwindSafe};
+
+	/// Holding a [`super::Clock`] keeps the sessions' auto traits.
+	#[test]
+	fn sessions_stay_send_sync_and_unwind_safe() {
+		fn check<T: Send + Sync + UnwindSafe + RefUnwindSafe>() {}
+		check::<crate::sessions::ServerSession>();
+		check::<crate::sessions::ClientSession>();
+		check::<crate::sessions::ServerSessionConfig>();
+		check::<crate::sessions::ClientSessionConfig>();
+	}
+
 	use std::sync::atomic::{AtomicU64, Ordering};
 	use std::time::Duration;
 
