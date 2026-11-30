@@ -1,8 +1,9 @@
-# moq-nvenc
+# nvenk
 
-Rust bindings for the NVIDIA Video Codec SDK (NVENC + NVDEC), vendored
-for the MoQ workspace. `moq-video` uses the encoder path to hardware-encode
-H.264/H.265 on Linux, and the `cuvid` table to hardware-decode via NVDEC.
+Rust bindings for the NVIDIA Video Codec SDK (NVENC + NVDEC). Formerly
+published as `moq-nvenc`; [moq-video](https://crates.io/crates/moq-video) uses
+the encoder path to hardware-encode H.264/H.265 on Linux, and the `cuvid` table
+to hardware-decode via NVDEC.
 
 This is a fork of [`nvidia-video-codec-sdk`](https://github.com/ViliamVadocz/nvidia-video-codec-sdk)
 (MIT, Copyright Viliam Vadocz), trimmed to a single mode: it always dlopens the
@@ -19,8 +20,7 @@ panics while loading its driver function table.
 
 The crate compiles on any platform: the `sys` bindings are Linux's plain C-ABI
 definitions and nothing links at build time. It only loads NVENC and NVDEC on
-Linux, the only place `moq-video` depends on it; elsewhere it is a compile-only
-stub.
+Linux; elsewhere it is a compile-only stub.
 
 The public encoder facade owns configuration and registered allocations, seals
 driver handles, and returns a submission that keeps input and output resources

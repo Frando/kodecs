@@ -1,12 +1,14 @@
 [package]
-name = "moq-nvenc"
-version = "0.1.2"
+name = "nvenk"
+version = "0.1.0"
+# Upstream's edition, kept so the vendored bindings stay close to it.
 edition = "2021"
+# Upstream's license: this is a fork of nvidia-video-codec-sdk.
 license = "MIT"
 rust-version.workspace = true
 
-description = "NVENC hardware video encoder bindings, forked from ViliamVadocz/nvidia-video-codec-sdk with runtime dynamic loading (dlopen only)"
-repository = "https://github.com/moq-dev/moq"
+description = "NVENC and NVDEC bindings with runtime dynamic loading (dlopen only), forked from ViliamVadocz/nvidia-video-codec-sdk"
+repository.workspace = true
 readme = "README.md"
 
 keywords = ["encoding", "nvidia", "nvenc", "cuda", "video"]
@@ -16,13 +18,10 @@ categories = ["multimedia::encoding", "hardware-support"]
 # Only cudarc's `driver` API is used, always dlopen'd at runtime:
 # `fallback-dynamic-loading` loads libcuda, and `cuda-12020` pins the CUDA API
 # version so the build needs no CUDA toolkit or driver present.
-cudarc = { workspace = true }
-# dlopen libnvidia-encode at runtime (the two NVENC bootstrap symbols).
-libloading = { workspace = true }
-thiserror = { workspace = true }
-
-[dev-dependencies]
-workspace-hack = { path = "../workspace-hack" }
+cudarc = { version = "0.19", default-features = false, features = ["driver", "fallback-dynamic-loading", "cuda-12020"] }
+# dlopen libnvidia-encode and libnvcuvid at runtime.
+libloading = "0.9"
+thiserror = "2"
 
 [lints]
 workspace = true
