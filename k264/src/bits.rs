@@ -51,6 +51,10 @@ impl<'a> BitReader<'a> {
 		if self.ebsp && self.zeros >= 2 {
 			match byte {
 				0x03 => {
+					// 7.4.1: only 0x00 to 0x03 follow an emulation prevention byte.
+					if rest.first().is_some_and(|&next| next > 0x03) {
+						return Err(Error::Invalid("emulation prevention byte before 0x04 or more"));
+					}
 					self.epb += 1;
 					self.zeros = 0;
 					return self.next_byte();
@@ -406,6 +410,9 @@ mod tests {
 			Err(Error::Invalid("start code in a NAL unit payload"))
 		);
 		assert_eq!(BitReader::new(&start_code).read_bits::<u32>(24), Ok(1));
+		// Nothing but 0x00 to 0x03 follows an emulation prevention byte, though it may end the data.
+		assert!(BitReader::ebsp(&[0x00, 0x00, 0x03, 0x04]).read_bits::<u32>(24).is_err());
+		assert_eq!(BitReader::ebsp(&[0x00, 0x00, 0x03]).read_bits::<u32>(16), Ok(0));
 	}
 
 	#[test]

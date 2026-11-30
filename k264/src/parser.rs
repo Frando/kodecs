@@ -949,6 +949,18 @@ impl Sps {
 
 	/// `MaxDpbFrames` (A.3.1), `None` when the level is unknown.
 	pub fn max_dpb_frames(&self) -> Option<usize> {
+		let mut max_dpb_frames = std::cmp::max(self.level_dpb_frames()?, self.max_num_ref_frames.into());
+
+		if self.vui_parameters_present_flag && self.vui_parameters.bitstream_restriction_flag {
+			max_dpb_frames = std::cmp::max(1, self.vui_parameters.max_dec_frame_buffering as usize);
+		}
+
+		Some(max_dpb_frames)
+	}
+
+	/// `MaxDpbFrames` (A.3.1 item h, A.3.2 item f): the frames the level's DPB holds, at most 16.
+	/// `None` for an unknown `level_idc`.
+	fn level_dpb_frames(&self) -> Option<usize> {
 		let profile = self.profile_idc;
 		let mut level = self.level()?;
 
@@ -987,15 +999,7 @@ impl Sps {
 
 		// Never zero, since both count from one.
 		let frame_mbs = u64::from(self.width() / 16) * u64::from(self.height() / 16);
-		let max_dpb_frames = (max_dpb_mbs / frame_mbs).min(DPB_MAX_SIZE as u64) as usize;
-
-		let mut max_dpb_frames = std::cmp::max(max_dpb_frames, self.max_num_ref_frames as usize);
-
-		if self.vui_parameters_present_flag && self.vui_parameters.bitstream_restriction_flag {
-			max_dpb_frames = std::cmp::max(1, self.vui_parameters.max_dec_frame_buffering as usize);
-		}
-
-		Some(max_dpb_frames)
+		Some((max_dpb_mbs / frame_mbs).min(DPB_MAX_SIZE as u64) as usize)
 	}
 
 	/// `max_num_reorder_frames`, or the value E.2.1 infers when the VUI omits it; `None` when
@@ -2054,6 +2058,8 @@ impl Parser {
 	}
 
 	fn parse_vui(r: &mut BitReader, sps: &mut Sps) -> Result<()> {
+		let level_dpb_frames = sps.level_dpb_frames();
+		let max_num_ref_frames = sps.max_num_ref_frames;
 		let vui = &mut sps.vui_parameters;
 
 		vui.aspect_ratio_info_present_flag = r.read_bit()?;
@@ -2129,6 +2135,25 @@ impl Parser {
 			vui.log2_max_mv_length_vertical = r.read_ue_max(16)?;
 			vui.max_num_reorder_frames = r.read_ue()?;
 			vui.max_dec_frame_buffering = r.read_ue()?;
+
+			// E.2.1: max_num_ref_frames <= max_dec_frame_buffering <= MaxDpbFrames, and
+			// max_num_reorder_frames <= max_dec_frame_buffering.
+			let max = level_dpb_frames.map_or(u32::MAX, |max| max as u32);
+			let min = u32::from(max_num_ref_frames);
+			if !(min..=max).contains(&vui.max_dec_frame_buffering) {
+				return Err(Error::Range {
+					value: vui.max_dec_frame_buffering.into(),
+					min: min.into(),
+					max: max.into(),
+				});
+			}
+			if vui.max_num_reorder_frames > vui.max_dec_frame_buffering {
+				return Err(Error::Range {
+					value: vui.max_num_reorder_frames.into(),
+					min: 0,
+					max: vui.max_dec_frame_buffering.into(),
+				});
+			}
 		}
 
 		Ok(())
