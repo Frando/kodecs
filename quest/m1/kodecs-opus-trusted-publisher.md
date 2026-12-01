@@ -3,16 +3,16 @@
 ## Goal
 
 crates.io's Trusted Publishing settings for `kodecs-opus` name moq-dev/kodecs,
-workflow `release.yml`, environment `publish`, so a later switch of
-`release.yml` from `CARGO_REGISTRY_TOKEN` to OIDC can publish it.
+workflow `release.yml`, environment `publish`, so
+[the OIDC switch](/quest/m1/release-oidc.md) can publish it without
+`CARGO_REGISTRY_TOKEN`.
 
 ## Plan
 
-crates.io configures a trusted publisher only for a crate that exists, so this
-waits for release-plz's first publish of `kodecs-opus` after
-[moq-dev/kodecs#9](https://github.com/moq-dev/kodecs/pull/9) lands. Every other
-kodecs crate adds its own the same way after its first publish.
+crates.io configures a trusted publisher only for a crate that exists;
+release-plz first-published `kodecs-opus` 0.1.0 by token, so this is ready now.
+Only the crate owner's crates.io login can add it, so no agent can.
 
 ## Waiting
 
-- Maintainer (action): once https://crates.io/crates/kodecs-opus exists, add its trusted publisher (repository moq-dev/kodecs, workflow `release.yml`, environment `publish`) on the crate's Settings page, which needs a crates.io login. Check: the crate's Trusted Publishing section lists moq-dev/kodecs.
+- Maintainer (action): add kodecs-opus's trusted publisher (repository moq-dev/kodecs, workflow `release.yml`, environment `publish`) on https://crates.io/crates/kodecs-opus/settings, which needs a crates.io login. Check: the crate's Trusted Publishing section lists moq-dev/kodecs.

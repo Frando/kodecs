@@ -1,21 +1,18 @@
-# [XS] crates.io trusts kodecs's release workflow for kodecs-rtmp
+# [XS] Add kodecs-rtmp's crates.io trusted publisher
 
 ## Goal
 
-`kodecs-rtmp` has a crates.io trusted publisher for `moq-dev/kodecs`, workflow
-`release.yml`, and environment `publish`, so kodecs's releases can move from
-`CARGO_REGISTRY_TOKEN` to OIDC.
+crates.io's Trusted Publishing settings for `kodecs-rtmp` name moq-dev/kodecs,
+workflow `release.yml`, environment `publish`, so
+[the OIDC switch](/quest/m1/release-oidc.md) can publish it without
+`CARGO_REGISTRY_TOKEN`.
 
 ## Plan
 
-`kodecs-rtmp` 0.1.0 first publishes by token when its move lands, since crates.io
-configures trusted publishing only for a crate that exists. moq-dev/moq's
-[kodecs epic](https://github.com/moq-dev/moq/blob/main/quest/m2/kodecs/README.md)
-adds one of these per moved crate.
+crates.io configures a trusted publisher only for a crate that exists;
+release-plz first-published `kodecs-rtmp` 0.1.0 by token, so this is ready now.
+Only the crate owner's crates.io login can add it, so no agent can.
 
 ## Waiting
 
-- Maintainer (action): once crates.io lists `kodecs-rtmp`, add its trusted publisher
-  (repository `moq-dev/kodecs`, workflow `release.yml`, environment `publish`)
-  on the crate's settings page, which needs a crates.io login; verify it on the
-  crate's trusted publishing settings.
+- Maintainer (action): add kodecs-rtmp's trusted publisher (repository moq-dev/kodecs, workflow `release.yml`, environment `publish`) on https://crates.io/crates/kodecs-rtmp/settings, which needs a crates.io login. Check: the crate's Trusted Publishing section lists moq-dev/kodecs.

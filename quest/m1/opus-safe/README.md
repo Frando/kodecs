@@ -25,8 +25,8 @@ Decided 2026-12-01 (maintainer, /quest-run,
 [moq-dev/moq#10050](https://github.com/moq-dev/moq/pull/10050)): ✅ every
 kodecs crate is renamed to `kodecs-<codec>` before it is published, so `kopus`
 publishes as `kodecs-opus`, starting at 0.1.0 (rejected: keeping `kopus`'s
-name; other naming schemes). The publish hold lasts until the renamed crates
-are ready.
+name; other naming schemes). The publish hold has since lifted: `kodecs-opus`
+0.1.0 is on crates.io.
 
 Decided 2026-11-24 (maintainer, /quest-plan):
 
