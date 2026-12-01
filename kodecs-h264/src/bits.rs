@@ -177,23 +177,21 @@ impl<'a> BitReader<'a> {
 	/// Whether the bits ahead hold more than the RBSP's stop bit and its zero padding:
 	/// `more_rbsp_data()` (7.2).
 	pub fn has_more_rbsp_data(&self) -> bool {
+		// The stop bit is the last one bit, so data lies ahead exactly when a one follows the next
+		// bit, whatever that bit is; with no one after it there is no stop bit to end the data.
 		let mut ahead = self.clone();
-		match ahead.read_bit() {
-			Err(_) => false,
-			// The stop bit is a one, so it lies further on.
-			Ok(false) => true,
-			Ok(true) => {
-				if ahead.byte & ((1u16 << ahead.bits) - 1) as u8 != 0 {
-					return true;
-				}
-				while ahead.next_byte().is_ok() {
-					if ahead.byte != 0 {
-						return true;
-					}
-				}
-				false
+		if ahead.read_bit().is_err() {
+			return false;
+		}
+		if ahead.byte & ((1u16 << ahead.bits) - 1) as u8 != 0 {
+			return true;
+		}
+		while ahead.next_byte().is_ok() {
+			if ahead.byte != 0 {
+				return true;
 			}
 		}
+		false
 	}
 
 	/// Reads `rbsp_trailing_bits()` (7.3.2.11), refusing anything after them but zero bytes.
@@ -425,6 +423,9 @@ mod tests {
 		// A set bit a byte past the stop bit's candidate is still data.
 		let r = BitReader::new(&[0b1000_0000, 0x01]);
 		assert!(r.has_more_rbsp_data());
+		// A zero bit with the stop bit after it is data, but with no stop bit at all it is not.
+		assert!(BitReader::new(&[0b0100_0000]).has_more_rbsp_data());
+		assert!(!BitReader::new(&[0x00, 0x00]).has_more_rbsp_data());
 	}
 
 	#[test]
