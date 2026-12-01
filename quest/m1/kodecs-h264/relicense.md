@@ -30,4 +30,4 @@ tests against it before the bump PR there lands.
 
 ## Required
 
-- [Parsers](/quest/m1/kodecs-h264/parsers.md) - the clean parsers the writer round-trips through, and that leave the derived ones unused
+- [Parsers](/quest/m1/kodecs-h264/parsers.md) - the clean parsers the writer round-trips through and the public API switches to
