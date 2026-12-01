@@ -78,7 +78,7 @@ impl Parser {
             return Err(Error::Range);
         }
         let header = NalHeader { ref_idc: (nal[0] >> 5) & 3, unit_type: nal[0] & 0x1f };
-        let rbsp = unescape(slice_tail(nal));
+        let rbsp = unescape(slice_tail(nal))?;
         match header.unit_type {
             7 => {
                 let sps = Sps::parse(rbsp.as_slice())?;

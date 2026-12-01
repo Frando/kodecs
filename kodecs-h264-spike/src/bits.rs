@@ -27,6 +27,7 @@ pub enum Error {
 }
 
 /// Reads an RBSP (emulation prevention already removed) bit by bit, up to its stop bit.
+#[derive(Debug)]
 pub struct Reader<'a> {
     data: &'a [u8],
     /// The next bit to read, counted from the first byte's most significant bit.
@@ -246,10 +247,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Removes emulation prevention bytes (7.4.1), turning a NAL unit's payload into its RBSP.
-pub fn unescape(ebsp: &[u8]) -> (r: Vec<u8>)
+/// Removes emulation prevention bytes (7.4.1), turning a NAL unit's payload into its RBSP, and
+/// refuses the byte sequences 7.4.1 forbids: 0x000000 to 0x000002, and 0x000003 followed by a
+/// byte over 3.
+pub fn unescape(ebsp: &[u8]) -> (r: Result<Vec<u8>, Error>)
     ensures
-        r.len() <= ebsp.len(),
+        r matches Ok(v) ==> v.len() <= ebsp.len(),
 {
     let mut out: Vec<u8> = Vec::with_capacity(ebsp.len());
     // Zero bytes just written, saturating at two.
@@ -263,7 +266,13 @@ pub fn unescape(ebsp: &[u8]) -> (r: Vec<u8>)
         decreases ebsp.len() - i,
     {
         let byte = ebsp[i];
+        if zeros == 2 && byte < 3 {
+            return Err(Error::Range);
+        }
         if zeros == 2 && byte == 3 {
+            if i + 1 < ebsp.len() && ebsp[i + 1] > 3 {
+                return Err(Error::Range);
+            }
             zeros = 0;
         } else {
             out.push(byte);
@@ -271,7 +280,7 @@ pub fn unescape(ebsp: &[u8]) -> (r: Vec<u8>)
         }
         i += 1;
     }
-    out
+    Ok(out)
 }
 
 } // verus!

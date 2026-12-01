@@ -313,6 +313,11 @@ impl SliceHeader {
             }
         }
 
+        // slice_data() holds at least one macroblock.
+        if !r.more_data() {
+            return Err(Error::Eof);
+        }
+
         Ok(SliceHeader {
             first_mb_in_slice,
             slice_type_raw,
@@ -474,6 +479,8 @@ fn marking(r: &mut Reader, idr: bool, max_num_ref_frames: u8) -> (res: Result<Ma
     // (after 3 made it long-term), and 4 to 6 once each, so more is redundant.
     let max_ops = 2 * max_num_ref_frames as usize + 3;
     let mut ops: Vec<Mmco> = Vec::new();
+    // Operations 4, 5, and 6 seen, as bits 4 to 6.
+    let mut seen: u8 = 0;
     loop
         invariant
             r.wf(),
@@ -487,6 +494,13 @@ fn marking(r: &mut Reader, idr: bool, max_num_ref_frames: u8) -> (res: Result<Ma
         }
         if ops.len() == max_ops {
             return Err(Error::Range);
+        }
+        if op >= 4 {
+            let bit = 1u8 << op;
+            if seen & bit != 0 {
+                return Err(Error::Range);
+            }
+            seen = seen | bit;
         }
         let mmco = match op {
             1 => Mmco::ForgetShort(r.ue()?),

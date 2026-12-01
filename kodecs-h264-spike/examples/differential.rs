@@ -1,0 +1,29 @@
+//! Prints the differential target's verdict on each file named, for triaging what it finds.
+//! `-v` first lists each NAL unit and what the new parser made of it.
+
+use std::io::Cursor;
+
+fn main() {
+	let mut verbose = false;
+	for arg in std::env::args().skip(1) {
+		if arg == "-v" {
+			verbose = true;
+			continue;
+		}
+		let data = std::fs::read(&arg).expect("readable input");
+		if verbose {
+			let mut parser = kodecs_h264_spike::parser::Parser::new();
+			let mut cursor = Cursor::new(&data[..]);
+			while let Ok(nalu) = kodecs_h264::Nalu::next(&mut cursor) {
+				let bytes = nalu.as_ref();
+				let mut unit = format!("{:?}", parser.parse(bytes));
+				unit.truncate(200);
+				println!("{:?} {} bytes {:02x?}: {unit}", nalu.header.type_, bytes.len(), &bytes[..bytes.len().min(12)]);
+			}
+		}
+		match kodecs_h264_spike::fuzz::compare(&data) {
+			Ok(()) => println!("{arg}: agree"),
+			Err(mismatch) => println!("{arg}: {mismatch}"),
+		}
+	}
+}

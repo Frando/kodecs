@@ -27,33 +27,79 @@ pub fn differential(data: &[u8]) {
 pub fn compare(data: &[u8]) -> Result<(), String> {
 	let mut new = Parser::new();
 	let mut old = old::Parser::default();
+	// Ids whose parameter set only the old parser accepted, for an explained reason: what
+	// depends on them parses against different state in each, so goes uncompared.
+	let mut tainted_sps = [false; 32];
+	let mut tainted_pps = [false; 256];
 	let mut cursor = Cursor::new(data);
+	let mut index = 0;
 	while let Ok(nalu) = old::Nalu::next(&mut cursor) {
+		index += 1;
+		let at = |mismatch: String| format!("NAL {index}: {mismatch}");
 		let bytes = nalu.as_ref();
 		let unit = new.parse(bytes);
 		let kind = nalu.header.type_;
+		// The old parser ignores forbidden_zero_bit, and reads only as far as the syntax it
+		// parses, so accepts forbidden sequences where they fall after it, as in slice data.
+		if bytes[0] & 0x80 != 0 || forbidden(&bytes[1..]) {
+			if unit != Err(Error::Range) {
+				return Err(format!("NAL {index} ({kind:?}): parsed despite breaking 7.4.1: {unit:?}"));
+			}
+			if kind == old::NaluType::Sps {
+				if let Ok(theirs) = old.parse_sps(&nalu) {
+					tainted_sps[usize::from(theirs.seq_parameter_set_id)] = true;
+				}
+			} else if kind == old::NaluType::Pps {
+				if let Ok(theirs) = old.parse_pps(&nalu) {
+					tainted_pps[usize::from(theirs.pic_parameter_set_id)] = true;
+				}
+			}
+			continue;
+		}
+		let rbsp = crate::bits::unescape(&bytes[1..]).map_err(|_| "unescape refused what forbidden passed")?;
 		match kind {
 			old::NaluType::Sps => {
 				let theirs = old.parse_sps(&nalu).cloned();
-				check("SPS", &unit, &theirs, |ours| match (ours, &theirs) {
+				let explained = check("SPS", &unit, &theirs, |ours| match (ours, &theirs) {
 					(Unit::Sps(id), Ok(theirs)) => sps(new.sps(*id).unwrap(), theirs),
 					_ => Err(format!("SPS parsed to {ours:?}")),
-				}, |err, theirs| explain_sps(err, theirs))?;
+				}, |err, theirs| explain_sps(err, theirs)).map_err(at)?;
+				if let Ok(theirs) = &theirs {
+					tainted_sps[usize::from(theirs.seq_parameter_set_id)] = explained;
+				}
 			}
 			old::NaluType::Pps => {
 				let theirs = old.parse_pps(&nalu).cloned();
-				check("PPS", &unit, &theirs, |ours| match (ours, &theirs) {
+				let tainted = match Pps::ids(&rbsp) {
+					Ok((id, sps_id)) if tainted_sps[usize::from(sps_id)] => Some(id),
+					_ => None,
+				};
+				if let Some(id) = tainted {
+					tainted_pps[usize::from(id)] = true;
+					continue;
+				}
+				let explained = check("PPS", &unit, &theirs, |ours| match (ours, &theirs) {
 					(Unit::Pps(id), Ok(theirs)) => pps(new.pps(*id).unwrap(), theirs),
 					_ => Err(format!("PPS parsed to {ours:?}")),
-				}, |err, theirs| explain_pps(err, theirs))?;
+				}, |err, theirs| explain_pps(err, theirs)).map_err(at)?;
+				if let Ok(theirs) = &theirs {
+					tainted_pps[usize::from(theirs.pic_parameter_set_id)] = explained;
+				}
 			}
 			kind if kind.is_slice() => {
+				let tainted = SliceHeader::pps_id(&rbsp).is_ok_and(|id| {
+					let sps_id = old.get_pps(id).map(|pps| pps.sps.seq_parameter_set_id);
+					tainted_pps[usize::from(id)] || sps_id.is_some_and(|sps_id| tainted_sps[usize::from(sps_id)])
+				});
+				if tainted {
+					continue;
+				}
 				let theirs = old.parse_slice_header(nalu.clone()).map(|slice| slice.header);
 				let pps_of = |header: &old::SliceHeader| old.get_pps(header.pic_parameter_set_id).cloned();
 				check("slice header", &unit, &theirs, |ours| match (ours, &theirs) {
 					(Unit::Slice(ours), Ok(theirs)) => slice(ours, theirs, &pps_of(theirs).unwrap()),
 					_ => Err(format!("slice parsed to {ours:?}")),
-				}, |err, theirs| explain_slice(err, theirs, &pps_of(theirs).unwrap()))?;
+				}, |err, theirs| explain_slice(err, bytes, theirs, &pps_of(theirs).unwrap())).map_err(at)?;
 			}
 			_ => {}
 		}
@@ -62,22 +108,22 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 }
 
 /// Compares one NAL unit's results: equal when both parse, explained when only the old parser
-/// does, and a disagreement otherwise.
+/// does (returning true), and a disagreement otherwise.
 fn check<T: std::fmt::Debug>(
 	what: &str,
 	ours: &Result<Unit, Error>,
 	theirs: &Result<T, old::Error>,
 	equal: impl FnOnce(&Unit) -> Result<(), String>,
 	explained: impl FnOnce(Error, &T) -> bool,
-) -> Result<(), String> {
+) -> Result<bool, String> {
 	match (ours, theirs) {
-		(Ok(ours), Ok(_)) => equal(ours).map_err(|field| format!("{what}: {field}")),
-		(Err(_), Err(_)) => Ok(()),
+		(Ok(ours), Ok(_)) => equal(ours).map(|()| false).map_err(|field| format!("{what}: {field}")),
+		(Err(_), Err(_)) => Ok(false),
 		(Ok(ours), Err(err)) => Err(format!("{what}: the old parser refused ({err}) what parsed to {ours:?}")),
-		(Err(err), Ok(theirs)) if explained(*err, theirs) => Ok(()),
+		(Err(err), Ok(theirs)) if explained(*err, theirs) => Ok(true),
 		(Err(err), Ok(theirs)) => {
 			let mut theirs = format!("{theirs:?}");
-			theirs.truncate(400);
+			theirs.truncate(3000);
 			Err(format!("{what}: refused ({err:?}) what the old parser read as {theirs}"))
 		}
 	}
@@ -455,9 +501,34 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 	Ok(())
 }
 
+/// Whether a NAL unit's payload holds a byte sequence 7.4.1 forbids: 0x000000, 0x000001, or
+/// 0x000002, or 0x000003 followed by a byte over 3.
+fn forbidden(payload: &[u8]) -> bool {
+	payload.windows(3).any(|w| w[0] == 0 && w[1] == 0 && w[2] < 3)
+		|| payload.windows(4).any(|w| w[..3] == [0, 0, 3] && w[3] > 3)
+}
+
 /// Whether the old parser's SPS breaks the rule `err` names.
 fn explain_sps(err: Error, theirs: &old::Sps) -> bool {
 	match err {
+		Error::Range => {
+			let vui = &theirs.vui_parameters;
+			let width = 16 * (u64::from(theirs.pic_width_in_mbs_minus1) + 1);
+			let height = 16 * (u64::from(theirs.pic_height_in_map_units_minus1) + 1);
+			let crop = [
+				theirs.frame_crop_left_offset,
+				theirs.frame_crop_right_offset,
+				theirs.frame_crop_top_offset,
+				theirs.frame_crop_bottom_offset,
+			]
+			.map(u64::from);
+			// Table A-1 has no such level.
+			Limits::new(theirs.profile_idc, theirs.constraint_set3_flag, theirs.level_idc).is_err()
+				|| (theirs.frame_cropping_flag && (2 * (crop[0] + crop[1]) >= width || 2 * (crop[2] + crop[3]) >= height))
+				|| (theirs.vui_parameters_present_flag
+					&& vui.timing_info_present_flag
+					&& (vui.num_units_in_tick == 0 || vui.time_scale == 0))
+		}
 		Error::Unsupported => {
 			theirs.chroma_format_idc != 1
 				|| theirs.bit_depth_luma_minus8 != 0
@@ -490,15 +561,52 @@ fn explain_sps(err: Error, theirs: &old::Sps) -> bool {
 }
 
 /// Whether the old parser's PPS breaks the rule `err` names.
-fn explain_pps(err: Error, theirs: &old::Pps) -> bool {
-	// Its SPS was refused, so it never reached the new parser.
-	err == Error::Missing && explain_sps(Error::Unsupported, &theirs.sps)
+fn explain_pps(_err: Error, _theirs: &old::Pps) -> bool {
+	false
 }
 
 /// Whether the old parser's slice header breaks the rule `err` names.
-fn explain_slice(err: Error, theirs: &old::SliceHeader, _pps: &old::Pps) -> bool {
+fn explain_slice(err: Error, nal: &[u8], theirs: &old::SliceHeader, pps: &old::Pps) -> bool {
+	let sps = &pps.sps;
+	let kind = old::NaluType::new(nal[0] & 0x1f);
 	match err {
-		Error::Unsupported => matches!(theirs.slice_type, old::SliceType::Sp | old::SliceType::Si),
+		// The header ran into the rbsp_stop_one_bit, or there is none: the slice has no
+		// slice data, or no rbsp_slice_trailing_bits.
+		Error::Eof | Error::NoStopBit => {
+			let rbsp = old::unescape(&nal[1..]);
+			let stop = rbsp.iter().rposition(|&byte| byte != 0).map(|at| 8 * at + 7 - rbsp[at].trailing_zeros() as usize);
+			stop.is_none_or(|stop| theirs.header_bit_size - 8 >= stop)
+		}
+		Error::Range => {
+			let max_pic_num = 1u32 << (sps.log2_max_frame_num_minus4 + 4);
+			let frame_mbs = (u32::from(sps.pic_width_in_mbs_minus1) + 1) * (u32::from(sps.pic_height_in_map_units_minus1) + 1);
+			let qp = 26 + i32::from(pps.pic_init_qp_minus26) + i32::from(theirs.slice_qp_delta);
+			let lists = [
+				(theirs.num_ref_idx_l0_active_minus1, &theirs.ref_pic_list_modification_l0),
+				(theirs.num_ref_idx_l1_active_minus1, &theirs.ref_pic_list_modification_l1),
+			];
+			let marking = &theirs.dec_ref_pic_marking;
+			let refs = u32::from(sps.max_num_ref_frames);
+			theirs.first_mb_in_slice >= frame_mbs
+				|| (kind == old::NaluType::SliceIdr && theirs.slice_type != old::SliceType::I)
+				|| !(0..=51).contains(&qp)
+				|| lists.iter().any(|(minus1, ops)| {
+					*minus1 > 15
+						|| ops.len() > usize::from(*minus1) + 1
+						|| ops.iter().any(|op| op.modification_of_pic_nums_idc < 2 && op.abs_diff_pic_num_minus1 >= max_pic_num)
+				})
+				|| marking.inner.len() > 2 * sps.max_num_ref_frames as usize + 3
+				|| (4..=6).any(|op| marking.inner.iter().filter(|m| m.memory_management_control_operation == op).count() > 1)
+				|| marking.inner.iter().any(|op| match op.memory_management_control_operation {
+					3 | 6 => op.long_term_frame_idx >= refs,
+					4 => op.max_long_term_frame_idx.to_value_plus1() > refs,
+					_ => false,
+				})
+		}
+		// Data partitioning, and SP and SI slices, are Extended profile only.
+		Error::Unsupported => {
+			kind == old::NaluType::SliceDpa || matches!(theirs.slice_type, old::SliceType::Sp | old::SliceType::Si)
+		}
 		_ => false,
 	}
 }
