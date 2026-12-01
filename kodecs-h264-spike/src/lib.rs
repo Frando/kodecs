@@ -2,6 +2,7 @@
 
 pub mod bits;
 pub mod fuzz;
+pub mod mc;
 pub mod parser;
 pub mod pps;
 pub mod scaling;
