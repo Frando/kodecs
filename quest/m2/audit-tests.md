@@ -17,7 +17,7 @@ Baseline (2026-11-30, without a GPU or vivid), lines covered:
   [parsers](/quest/m1/kodecs-h264/parsers.md) quest replaces
 - kodecs-nvenc 44.2% (7,915): the driver calls need an NVIDIA GPU, so their tests are ignored
 - kodecs-opus 28.1% (27,883): transpiled libopus; the
-  [harness](/quest/m1/opus-safe/harness.md) diffs it against C libopus
+  [`kodecs-opus-harness`](/kodecs-opus-harness) diffs it against C libopus
 - kodecs-v4l 17.2% (1,407): streaming needs vivid, which the Nightly's `just v4l2` loads
 
 Check first: tests the sibling quests landed since (Opus harness and Miri, vivid

@@ -12,7 +12,7 @@ use crate::v4l2;
 /// Linux capture device abstraction
 pub struct Device {
 	/// Raw handle
-	handle: Arc<Handle>,
+	pub(crate) handle: Arc<Handle>,
 }
 
 impl Device {
@@ -70,7 +70,7 @@ impl Device {
 		unsafe {
 			let mut v4l2_caps: v4l2_capability = mem::zeroed();
 			v4l2::ioctl(
-				self.handle().fd(),
+				self.handle.fd(),
 				v4l2::vidioc::VIDIOC_QUERYCAP,
 				&mut v4l2_caps as *mut _ as *mut std::os::raw::c_void,
 			)?;
@@ -84,7 +84,7 @@ impl io::Read for Device {
 	fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
 		unsafe {
 			let ret = libc::read(
-				self.handle().fd(),
+				self.handle.fd(),
 				buf.as_mut_ptr() as *mut std::os::raw::c_void,
 				buf.len(),
 			);
@@ -99,11 +99,7 @@ impl io::Read for Device {
 impl io::Write for Device {
 	fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
 		unsafe {
-			let ret = libc::write(
-				self.handle().fd(),
-				buf.as_ptr() as *const std::os::raw::c_void,
-				buf.len(),
-			);
+			let ret = libc::write(self.handle.fd(), buf.as_ptr() as *const std::os::raw::c_void, buf.len());
 
 			match ret {
 				-1 => Err(io::Error::last_os_error()),

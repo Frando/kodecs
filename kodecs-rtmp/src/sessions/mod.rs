@@ -74,60 +74,71 @@ impl StreamMetadata {
 	pub fn apply_metadata_values(&mut self, properties: Properties<'_>) {
 		for (key, value) in properties {
 			match key {
-				"width" => match value.get_number() {
-					Some(x) => self.video_width = Some(x as u32),
-					None => (),
-				},
+				"width" => {
+					if let Some(x) = value.get_number() {
+						self.video_width = Some(x as u32)
+					}
+				}
 
-				"height" => match value.get_number() {
-					Some(x) => self.video_height = Some(x as u32),
-					None => (),
-				},
+				"height" => {
+					if let Some(x) = value.get_number() {
+						self.video_height = Some(x as u32)
+					}
+				}
 
-				"videocodecid" => match value.get_number() {
-					Some(x) => self.video_codec_id = Some(x as u32),
-					None => (),
-				},
+				"videocodecid" => {
+					if let Some(x) = value.get_number() {
+						self.video_codec_id = Some(x as u32)
+					}
+				}
 
-				"videodatarate" => match value.get_number() {
-					Some(x) => self.video_bitrate_kbps = Some(x as u32),
-					None => (),
-				},
+				"videodatarate" => {
+					if let Some(x) = value.get_number() {
+						self.video_bitrate_kbps = Some(x as u32)
+					}
+				}
 
-				"framerate" => match value.get_number() {
-					Some(x) => self.video_frame_rate = Some(x as f32),
-					None => (),
-				},
+				"framerate" => {
+					if let Some(x) = value.get_number() {
+						self.video_frame_rate = Some(x as f32)
+					}
+				}
 
-				"audiocodecid" => match value.get_number() {
-					Some(x) => self.audio_codec_id = Some(x as u32),
-					None => (),
-				},
+				"audiocodecid" => {
+					if let Some(x) = value.get_number() {
+						self.audio_codec_id = Some(x as u32)
+					}
+				}
 
-				"audiodatarate" => match value.get_number() {
-					Some(x) => self.audio_bitrate_kbps = Some(x as u32),
-					None => (),
-				},
+				"audiodatarate" => {
+					if let Some(x) = value.get_number() {
+						self.audio_bitrate_kbps = Some(x as u32)
+					}
+				}
 
-				"audiosamplerate" => match value.get_number() {
-					Some(x) => self.audio_sample_rate = Some(x as u32),
-					None => (),
-				},
+				"audiosamplerate" => {
+					if let Some(x) = value.get_number() {
+						self.audio_sample_rate = Some(x as u32)
+					}
+				}
 
-				"audiochannels" => match value.get_number() {
-					Some(x) => self.audio_channels = Some(x as u32),
-					None => (),
-				},
+				"audiochannels" => {
+					if let Some(x) = value.get_number() {
+						self.audio_channels = Some(x as u32)
+					}
+				}
 
-				"stereo" => match value.get_boolean() {
-					Some(x) => self.audio_is_stereo = Some(x),
-					None => (),
-				},
+				"stereo" => {
+					if let Some(x) = value.get_boolean() {
+						self.audio_is_stereo = Some(x)
+					}
+				}
 
-				"encoder" => match value.get_string() {
-					Some(x) => self.encoder = Some(x.to_owned()),
-					None => (),
-				},
+				"encoder" => {
+					if let Some(x) = value.get_string() {
+						self.encoder = Some(x.to_owned())
+					}
+				}
 
 				_ => (),
 			}

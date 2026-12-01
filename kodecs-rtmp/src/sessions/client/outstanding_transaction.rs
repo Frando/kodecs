@@ -12,7 +12,7 @@ pub enum TransactionPurpose {
 }
 
 pub enum OutstandingTransaction {
-	ConnectionRequested { app_name: String },
+	ConnectionRequested,
 
 	CreateStream { purpose: TransactionPurpose },
 }

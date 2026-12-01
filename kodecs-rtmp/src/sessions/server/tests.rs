@@ -317,10 +317,10 @@ fn on_bw_done_not_sent_when_config_disables_it() {
 	let (responses, _) = split_results(&mut deserializer, results);
 
 	for (_, message) in responses {
-		if let RtmpMessage::Amf0Command { command_name, .. } = message {
-			if command_name == "onBWDone" {
-				assert!(false, "onBWDone message received, but not expected");
-			}
+		if let RtmpMessage::Amf0Command { command_name, .. } = message
+			&& command_name == "onBWDone"
+		{
+			panic!("onBWDone message received, but not expected");
 		}
 	}
 }
@@ -426,11 +426,9 @@ fn connect_request_strips_trailing_slash() {
 	let (_, events) = split_results(&mut deserializer, connect_results);
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
 	match events[0] {
-		ServerSessionEvent::ConnectionRequested {
-			ref app_name,
-			request_id: _,
-			..
-		} => assert_eq!(app_name, "some_app", "Unexpected app name"),
+		ServerSessionEvent::ConnectionRequested { ref app_name, .. } => {
+			assert_eq!(app_name, "some_app", "Unexpected app name")
+		}
 		_ => panic!("First event was not as expected: {:?}", events[0]),
 	};
 }
@@ -1116,7 +1114,7 @@ fn can_accept_play_command_with_no_optional_parameters_to_requested_stream_key()
 			assert_eq!(stream_key, TEST_STREAM_KEY, "Unexpected stream key");
 			assert_eq!(start_at, PlayStartValue::LiveOrRecorded, "Unexpected start at");
 			assert_eq!(duration, None, "Unexpected duration");
-			assert_eq!(reset, false, "Unexpected reset value");
+			assert!(!reset, "Unexpected reset value");
 			assert_eq!(sid, stream_id, "Unexpected stream id");
 			request_id
 		}
@@ -1233,7 +1231,7 @@ fn can_accept_play_command_with_all_optional_parameters_to_requested_stream_key(
 			assert_eq!(stream_key, TEST_STREAM_KEY, "Unexpected stream key");
 			assert_eq!(start_at, PlayStartValue::StartTimeInSeconds(5), "Unexpected start at");
 			assert_eq!(duration, Some(25), "Unexpected duration");
-			assert_eq!(reset, true, "Unexpected reset value");
+			assert!(reset, "Unexpected reset value");
 			assert_eq!(sid, stream_id, "Unexpected stream id");
 			request_id
 		}
@@ -1450,7 +1448,7 @@ fn can_send_video_data_to_playing_stream() {
 	let original_data = Bytes::from(vec![1_u8, 2_u8, 3_u8]);
 	let timestamp = RtmpTimestamp::new(500);
 	let packet = session
-		.send_video_data(stream_id, original_data.clone(), timestamp.clone(), false)
+		.send_video_data(stream_id, original_data.clone(), timestamp, false)
 		.unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 	let message = payload.to_rtmp_message().unwrap();
@@ -1488,7 +1486,7 @@ fn can_send_audio_data_to_playing_stream() {
 	let original_data = Bytes::from(vec![1_u8, 2_u8, 3_u8]);
 	let timestamp = RtmpTimestamp::new(500);
 	let packet = session
-		.send_audio_data(stream_id, original_data.clone(), timestamp.clone(), false)
+		.send_audio_data(stream_id, original_data.clone(), timestamp, false)
 		.unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 	let message = payload.to_rtmp_message().unwrap();
@@ -1726,9 +1724,8 @@ fn split_results(
 			ServerSessionResult::OutboundResponse(packet) => {
 				let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 				let message = payload.to_rtmp_message().unwrap();
-				match message {
-					RtmpMessage::SetChunkSize { size } => deserializer.set_max_chunk_size(size as usize).unwrap(),
-					_ => (),
+				if let RtmpMessage::SetChunkSize { size } = message {
+					deserializer.set_max_chunk_size(size as usize).unwrap()
 				}
 
 				println!("response received from server: {:?}", message);
@@ -1765,8 +1762,8 @@ fn create_connect_message(app_name: String, timestamp: u32, stream_id: u32, obje
 	};
 
 	let timestamp = RtmpTimestamp::new(timestamp);
-	let payload = message.into_message_payload(timestamp, stream_id).unwrap();
-	payload
+
+	message.into_message_payload(timestamp, stream_id).unwrap()
 }
 
 fn perform_connection(
@@ -1835,7 +1832,7 @@ fn create_active_stream(
 				"Unexpected number of additional arguments in response"
 			);
 			match additional_arguments[0] {
-				Amf0Value::Number(x) => return x as u32,
+				Amf0Value::Number(x) => x as u32,
 				_ => panic!("First additional argument was not an Amf0Value::Number"),
 			}
 		}

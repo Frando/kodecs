@@ -22,7 +22,7 @@ pub enum Application {
 }
 
 impl Application {
-	pub(crate) fn code(self) -> i32 {
+	fn code(self) -> i32 {
 		match self {
 			Self::Voip => OPUS_APPLICATION_VOIP,
 			Self::Audio => OPUS_APPLICATION_AUDIO,
