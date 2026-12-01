@@ -467,6 +467,41 @@ fn active_play_session_raises_events_when_video_data_received() {
 	}
 }
 
+/// The server's SetChunkSize applies to the chunks after it in the same read, as servers send
+/// one before media longer than the default 128-byte chunk.
+#[test]
+fn a_server_chunk_size_applies_within_the_read() {
+	let config = ClientSessionConfig::new();
+	let mut deserializer = ChunkDeserializer::new();
+	let mut serializer = ChunkSerializer::new();
+	let (mut session, initial_results) = ClientSession::new(config.clone()).unwrap();
+	consume_results(&mut deserializer, initial_results);
+	perform_successful_connect("test".to_string(), &mut session, &mut serializer, &mut deserializer);
+	let stream_id = perform_successful_play_request(config, &mut session, &mut serializer, &mut deserializer);
+
+	let mut input = BytesMut::from(
+		&serializer
+			.set_max_chunk_size(4096, RtmpTimestamp::new(0))
+			.unwrap()
+			.bytes[..],
+	);
+	let video = Bytes::from(vec![7_u8; 3000]);
+	let payload = RtmpMessage::VideoData { data: video.clone() }
+		.into_message_payload(RtmpTimestamp::new(1234), stream_id)
+		.unwrap();
+	let packet = serializer.serialize(&payload, false, false).unwrap();
+	// One chunk at the new size; at the default it would be 24.
+	assert!(packet.bytes.len() < video.len() + 20);
+	input.extend_from_slice(&packet.bytes);
+
+	let results = session.handle_input(&input).unwrap();
+	let (_, events) = split_results(&mut deserializer, results);
+	assert!(
+		matches!(&events[..], [ClientSessionEvent::VideoDataReceived { data, .. }] if *data == video),
+		"{events:?}"
+	);
+}
+
 #[test]
 fn active_play_session_raises_events_when_audio_data_received() {
 	let config = ClientSessionConfig::new();
