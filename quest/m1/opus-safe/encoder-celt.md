@@ -3,9 +3,11 @@
 ## Goal
 
 `kodecs-opus`'s `#![forbid(unsafe_code)]` libopus 1.6.1 module tree includes a
-complete, idiomatic safe-Rust port of libopus 1.6.1's float CELT encoder,
-verified packet-for-packet against scalar C libopus 1.6.1 in
-`kodecs-opus-harness` on all CELT-only encoder streams.
+complete, idiomatic safe-Rust port of libopus 1.6.1's float CELT encoder.
+Driven through a minimal CELT-only encoder shim in `kodecs-opus`'s temporary
+`#[doc(hidden)]` staging module, it matches C libopus 1.6.1's public
+`opus_encode_float` (forced to `MODE_CELT_ONLY` via `OPUS_SET_FORCE_MODE`)
+packet for packet in `kodecs-opus-harness` on all CELT-only encoder streams.
 
 ## Plan
 
@@ -18,11 +20,16 @@ verified packet-for-packet against scalar C libopus 1.6.1 in
   and preserve scalar C 1.6.1 float evaluation order and `lrintf`
   round-to-nearest-even semantics so encoded packets match C 1.6.1 byte for
   byte.
-- Expose a harness-accessible test entry point so `kodecs-opus-harness`
-  verifies the new CELT encoder packet-for-packet against C 1.6.1 before
-  [encoder](/quest/m1/opus-safe/encoder.md) swaps the public `Encoder`.
+- Add `OPUS_SET_FORCE_MODE` support to `kodecs-opus-harness/src/libopus.rs`
+  (using the public `opus_encoder_ctl` symbol) and expose a minimal CELT-only
+  encoder shim in `kodecs-opus`'s temporary `#[doc(hidden)]` staging module
+  so `kodecs-opus-harness` verifies encoded packets byte for byte against C
+  1.6.1 before [encoder](/quest/m1/opus-safe/encoder.md) swaps the public
+  `Encoder`.
 
-Public API: none. Wire: none.
+Public API: adds a temporary `#[doc(hidden)]` unstable staging hook for
+`kodecs-opus-harness` (removed in
+[encoder](/quest/m1/opus-safe/encoder.md)). Wire: none.
 
 ## Required
 

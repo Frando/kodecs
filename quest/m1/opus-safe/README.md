@@ -51,8 +51,10 @@ updating the 2026-11-24 safety bar:
 - ✅ Landed [kodecs-opus-harness](/kodecs-opus-harness/README.md) as-is
   ([moq-dev/kodecs#19](https://github.com/moq-dev/kodecs/pull/19)), and drop
   its losing spikes and `opus-pure` dependency in
-  [decoder-core](/quest/m1/opus-safe/decoder-core.md) (rejected: reworking PR
-  #19 to trim them before merging).
+  [decoder-core](/quest/m1/opus-safe/decoder-core.md), marking
+  [CANDIDATES.md](/kodecs-opus-harness/CANDIDATES.md) as historical with the
+  chosen path (c) rollout (rejected: reworking PR #19 to trim them before
+  merging).
 - ✅ Keep the 1.6.1 encoder quests in `m1`, right after the decoder swap, so
   all c2rust code is deleted within `m1` (rejected: moving the encoder to `m2`).
 
@@ -93,3 +95,6 @@ Moved here from moq-dev/moq (maintainer, 2026-11-29, moq-dev/moq
 `quest/m2/kodecs/kopus.md`): each child lands in this repository first, and
 the moq-audio half lands in moq-dev/moq once release-plz publishes the
 `kodecs-opus` version it needs.
+
+Posting to a repository outside `kixelated`, `kixel-ai`, and `moq-dev` (such
+as `xiph/opus`) needs the maintainer's OK first.

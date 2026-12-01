@@ -4,9 +4,12 @@
 
 `kodecs-opus`'s new `#![forbid(unsafe_code)]` module tree includes a complete,
 idiomatic safe-Rust port of libopus 1.6.1's float CELT decoder and CELT packet
-loss concealment, verified bit-exact against scalar C libopus 1.6.1 in
-`kodecs-opus-harness` on all CELT-only streams (clean, single/burst/long
-losses, reset, gain) and all CELT RFC 8251 test vectors.
+loss concealment. Driven through a minimal single-stream CELT-only dispatch
+shim in `kodecs-opus`'s temporary `#[doc(hidden)]` staging module, it matches
+C libopus 1.6.1's public `opus_multistream_decode_float` (family 0 mono and
+stereo, gain 0) bit for bit in `kodecs-opus-harness` on all single-stream
+CELT-only streams (clean and single/burst/long loss patterns) and all
+single-stream CELT frames in the RFC 8251 test vectors.
 
 ## Plan
 
@@ -21,11 +24,18 @@ losses, reset, gain) and all CELT RFC 8251 test vectors.
   buffers so decoding does no per-frame heap allocation.
 - Preserve scalar C 1.6.1 floating-point evaluation order so output is
   bit-exact against scalar C 1.6.1 (`-ffp-contract=off`, no SIMD).
-- Expose a harness-accessible test entry point so `kodecs-opus-harness` tests
-  the new CELT decoder directly against C 1.6.1 before the full
-  [decoder swap](/quest/m1/opus-safe/decoder.md).
+- Expose a minimal single-stream CELT-only decoder shim (packet parse from
+  [decoder-core](/quest/m1/opus-safe/decoder-core.md) plus `CeltDecoder` and
+  CELT PLC) in the temporary `#[doc(hidden)]` staging module so
+  `kodecs-opus-harness` compares it directly against C 1.6.1's public
+  `opus_multistream_decode_float` (family 0, gain 0) on single-stream
+  CELT-only streams and CELT RFC 8251 vectors. Gain, DTX, hybrid transitions,
+  5.1 multistream, and full reset stay in
+  [decoder](/quest/m1/opus-safe/decoder.md).
 
-Public API: none. Wire: none.
+Public API: extends the temporary `#[doc(hidden)]` unstable staging module
+for `kodecs-opus-harness` (removed in
+[decoder](/quest/m1/opus-safe/decoder.md)). Wire: none.
 
 ## Required
 

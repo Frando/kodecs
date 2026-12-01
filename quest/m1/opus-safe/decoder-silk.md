@@ -4,9 +4,12 @@
 
 `kodecs-opus`'s new `#![forbid(unsafe_code)]` module tree includes a complete,
 idiomatic safe-Rust port of libopus 1.6.1's SILK decoder, resampler, packet
-loss concealment, and comfort noise generator, verified bit-exact against
-scalar C libopus 1.6.1 in `kodecs-opus-harness` on all SILK-only streams
-(mono, stereo, DTX, clean, single/burst/long losses, reset, gain) and all SILK
+loss concealment, and comfort noise generator. Driven through a minimal
+single-stream SILK-only dispatch shim in `kodecs-opus`'s temporary
+`#[doc(hidden)]` staging module, it matches C libopus 1.6.1's public
+`opus_multistream_decode_float` (family 0 mono and stereo, gain 0) bit for bit
+in `kodecs-opus-harness` on all single-stream non-DTX SILK-only streams (clean
+and single/burst/long loss patterns) and all single-stream SILK frames in the
 RFC 8251 test vectors.
 
 ## Plan
@@ -26,11 +29,18 @@ RFC 8251 test vectors.
 - Preserve exact fixed-point integer arithmetic and scalar C 1.6.1 rounding
   (including signed 16-bit saturation in `PLC` and `CNG`) so output is
   bit-exact against scalar C 1.6.1.
-- Expose a harness-accessible test entry point so `kodecs-opus-harness` tests
-  the new SILK decoder directly against C 1.6.1 before the full
-  [decoder swap](/quest/m1/opus-safe/decoder.md).
+- Expose a minimal single-stream SILK-only decoder shim (packet parse from
+  [decoder-core](/quest/m1/opus-safe/decoder-core.md), `SilkDecoder`,
+  int16-to-float scaling, and soft-clipping) in the temporary `#[doc(hidden)]`
+  staging module so `kodecs-opus-harness` compares it directly against C
+  1.6.1's public `opus_multistream_decode_float` (family 0, gain 0) on
+  single-stream non-DTX SILK streams and SILK RFC 8251 vectors. Top-level DTX
+  (1-byte packet to PLC dispatch), gain, hybrid transitions, 5.1 multistream,
+  and full reset stay in [decoder](/quest/m1/opus-safe/decoder.md).
 
-Public API: none. Wire: none.
+Public API: extends the temporary `#[doc(hidden)]` unstable staging module
+for `kodecs-opus-harness` (removed in
+[decoder](/quest/m1/opus-safe/decoder.md)). Wire: none.
 
 ## Required
 

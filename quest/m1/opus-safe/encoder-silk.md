@@ -4,9 +4,11 @@
 
 `kodecs-opus`'s `#![forbid(unsafe_code)]` libopus 1.6.1 module tree includes a
 complete, idiomatic safe-Rust port of libopus 1.6.1's float SILK encoder
-(including VAD, DTX, stereo, resampler, LPC/LTP analysis, and noise shaping),
-verified packet-for-packet against scalar C libopus 1.6.1 in
-`kodecs-opus-harness` on all SILK-only encoder streams.
+(including VAD, DTX, stereo, resampler, LPC/LTP analysis, and noise shaping).
+Driven through a minimal SILK-only encoder shim in `kodecs-opus`'s temporary
+`#[doc(hidden)]` staging module, it matches C libopus 1.6.1's public
+`opus_encode_float` (forced to `MODE_SILK_ONLY` via `OPUS_SET_FORCE_MODE`)
+packet for packet in `kodecs-opus-harness` on all SILK-only encoder streams.
 
 ## Plan
 
@@ -26,11 +28,16 @@ verified packet-for-packet against scalar C libopus 1.6.1 in
 - Use owned structs and stack scratch buffers, preserving scalar C 1.6.1
   arithmetic and rounding so encoded packets and DTX state match C 1.6.1 byte
   for byte.
-- Expose a harness-accessible test entry point so `kodecs-opus-harness`
-  verifies the new SILK encoder packet-for-packet against C 1.6.1 before
-  [encoder](/quest/m1/opus-safe/encoder.md) swaps the public `Encoder`.
+- Use `OPUS_SET_FORCE_MODE` in `kodecs-opus-harness/src/libopus.rs` (public
+  `opus_encoder_ctl`) and expose a minimal SILK-only encoder shim in
+  `kodecs-opus`'s temporary `#[doc(hidden)]` staging module so
+  `kodecs-opus-harness` verifies encoded packets and DTX behavior byte for
+  byte against C 1.6.1 before [encoder](/quest/m1/opus-safe/encoder.md) swaps
+  the public `Encoder`.
 
-Public API: none. Wire: none.
+Public API: adds a temporary `#[doc(hidden)]` unstable staging hook for
+`kodecs-opus-harness` (removed in
+[encoder](/quest/m1/opus-safe/encoder.md)). Wire: none.
 
 ## Required
 
