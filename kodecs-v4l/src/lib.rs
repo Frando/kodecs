@@ -1,66 +1,33 @@
 //! Safe bindings for the kernel's Video4Linux 2 (v4l2) API, forked from the
 //! `v4l` crate with the `videodev2.h` bindings checked in, so a build needs
-//! neither libclang nor the kernel headers. Only the `v4l2` backend survived
-//! the fork: every call is an ioctl on the device node, nothing links libv4l.
+//! neither libclang nor the kernel headers. Device operations use Linux V4L2
+//! directly. The public API is available on Linux.
 //!
 //! # Overview
 //!
-//! Video devices on Linux can be accessed by path or by index (which then corresponds to a path),
-//! e.g. "/dev/video0" for the device which first became known to the system.
+//! Open a device with [`Device::with_path`] or use [`Device::new`] with the index in
+//! its path, such as `0` for `/dev/video0`.
 //!
-//! There are three methods of dealing with (capture) device memory:
-//! * `MMAP` (memory region in device memory or kernel space, mapped into userspace)
-//! * `User` pointer (memory region allocated in host memory, written into by the kernel)
-//! * `DMA` (direct memory access for memory transfer without involving the CPU)
+//! The streaming API supports [memory mapping](https://docs.kernel.org/userspace-api/media/v4l/mmap.html)
+//! with [`io::mmap::Stream`] and [user pointers](https://docs.kernel.org/userspace-api/media/v4l/userp.html)
+//! with [`io::userptr::Stream`]. MMAP maps driver-allocated buffers into the process.
+//! USERPTR queues buffers allocated by the stream in userspace.
 //!
-//! The following schematic shows the `mmap` and `userptr` mechanisms:
-//!
-//! **mmap**
-//!
-//! 1. `device --[MAP]--> kernel --[MAP]--> user`
-//! 2. `device --[DMA]--> kernel --[MAP]--> user`
-//!
-//! **userptr**
-//!
-//! 3. `device --[DMA]-->                   user`
-//!
-//!
-//! It is important to note that user pointer is for device-to-user memory transfer whereas
-//! DMA is for device-to-device transfer, e.g. directly uploading a captured frame into GPU
-//! memory.
-//!
-//! As you can see, user pointer and DMA are potential candidates for zero-copy applications where
-//! buffers should be writable. If a read-only buffer is good enough, MMAP buffers are fine and
-//! do not incur any copy overhead either. Most (if not all) devices reporting streaming I/O
-//! capabilities support MMAP buffer sharing, but not all support user pointer access.
-//!
-//! The regular user of this crate will mainly be interested in frame capturing.
-//! Here is a very brief example of streaming I/O with memory mapped buffers:
+//! Capture a frame from `/dev/video0` using memory-mapped buffers.
 //!
 //! ```no_run
 //! use kodecs_v4l::buffer::Type;
-//! use kodecs_v4l::io::traits::CaptureStream;
-//! use kodecs_v4l::prelude::*;
+//! use kodecs_v4l::io::{mmap::Stream, traits::CaptureStream};
+//! use kodecs_v4l::Device;
 //!
-//! let mut dev = Device::new(0).expect("Failed to open device");
+//! let dev = Device::new(0)?;
+//! let mut stream = Stream::with_buffers(&dev, Type::VideoCapture, 4)?;
+//! let (buf, meta) = stream.next()?;
+//! let frame = buf.get(..meta.bytesused as usize).ok_or(std::io::ErrorKind::InvalidData)?;
+//! println!("Frame size: {}, seq: {}, timestamp: {}", frame.len(), meta.sequence, meta.timestamp);
+//! # Ok::<(), std::io::Error>(())
+//! ```
 //!
-//! let mut stream =
-//!     MmapStream::with_buffers(&mut dev, Type::VideoCapture, 4).expect("Failed to create buffer stream");
-//!
-//! loop {
-//!     let (buf, meta) = stream.next().unwrap();
-//!     println!(
-//!         "Buffer size: {}, seq: {}, timestamp: {}",
-//!        buf.len(),
-//!        meta.sequence,
-//!        meta.timestamp
-//!    );
-//!}
-//!```
-//!
-
-// Every call is a Linux ioctl, so elsewhere the crate is an empty stub, and a
-// dependent only needs it on Linux.
 #![cfg(target_os = "linux")]
 
 pub mod sys;
@@ -93,6 +60,13 @@ pub use {
 	timestamp::Timestamp,
 };
 
+/// A driver's NUL-terminated string field, which may fill the whole array and
+/// isn't guaranteed to be UTF-8.
+fn c_string(bytes: &[u8]) -> String {
+	let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+	String::from_utf8_lossy(&bytes[..len]).into_owned()
+}
+
 pub mod prelude {
 	pub use crate::device::Device;
 	pub use crate::io::{mmap::Stream as MmapStream, userptr::Stream as UserptrStream};
@@ -101,6 +75,14 @@ pub mod prelude {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn driver_strings_never_panic() {
+		assert_eq!(c_string(b"vivid\0\0\0"), "vivid");
+		assert_eq!(c_string(b"full"), "full");
+		assert_eq!(c_string(b"stale\0junk"), "stale");
+		assert_eq!(c_string(b"bad\xff\0"), "bad\u{fffd}");
+	}
 
 	#[test]
 	fn kernel_flags_survive_conversion() {

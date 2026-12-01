@@ -104,7 +104,7 @@ enum Stage {
 ///
 /// ## Examples
 ///
-/// ```ignore
+/// ```
 /// use kodecs_rtmp::handshake::{Handshake, PeerType, HandshakeProcessResult};
 ///
 /// let mut client = Handshake::new(PeerType::Client);
