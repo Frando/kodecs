@@ -13,6 +13,8 @@ Baselines from the first run (2026-12-01, cutoff `d796e03`, the repository's who
 - Loading: Claude Code 2.1.277 and later reads `AGENTS.md` itself when no `CLAUDE.md` sits at or above the working directory; the hosts ran 2.1.322-2.1.332 and none has one above its checkouts, so kodecs needs no `CLAUDE.md`. Codex 0.172.0 loaded `AGENTS.md` in 27 of 30 sessions.
 - Guidance read 2026-11-30: every link in `quest guide prompting`, plus the Opus 5.5, Sonnet 5.5, and Fable 5.2 prompting pages and OpenAI's GPT-6.2 guide.
 
+The maintainer kept all four of this run's `AGENTS.md` edits: the shorter Commands section, the deleted release rule, "GPU tests", and the `kio` exception.
+
 Kept rules and why:
 
 - `nix develop --command just ci` before pushing: every pushing session ran it. The prefix stays for CI and harnesses without the dotfiles dev-shell hook.
@@ -24,7 +26,7 @@ Kept rules and why:
 
 Check first:
 
-- Whether https://github.com/moq-dev/kodecs/pull/22's proposed trusted-publisher rule landed, and how the maintainer answered this run's keep/revert decisions.
+- Whether https://github.com/moq-dev/kodecs/pull/22's proposed trusted-publisher rule landed.
 - Whether `just nvidia` ([nvidia-tests](/quest/m1/nvidia-tests.md)) and the fuzz shell ([fuzz-dev-shell](/quest/m1/fuzz-dev-shell.md)) landed, so `AGENTS.md`'s GPU-test rule names the recipe and no session still improvises a fuzz toolchain.
 - Whether agents still review kodecs from clones under a moq-dev/moq worktree's `.tmp/`, where moq's `AGENTS.md` loads too.
 
