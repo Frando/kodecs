@@ -116,8 +116,9 @@ Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
   dotprod, and SVE2), each with a scalar Rust twin (rejected: NASM with
   `x86inc.asm`, which adds a build-time tool and a `build.rs`; intrinsics only,
   which loses where LLVM spills registers: CABAC, 6-tap interpolation,
-  deblocking, SATD). The [spike](/quest/m1/kodecs-h264/spike.md) tests this choice against
-  intrinsics on one kernel.
+  deblocking, SATD). The spike measured `global_asm!` 6 to 16% faster than
+  intrinsics on luma 6-tap interpolation (verdict in the
+  [decoder epic's](/quest/m1/kodecs-h264/decoder/README.md) Plan).
 - Verification: ✅ Verus and Kani where untrusted input has leverage: NAL,
   parameter-set, and slice-header parsing, reference picture management, and
   the memory contract at every kernel call site. Kani also proves the scalar
@@ -138,8 +139,8 @@ Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
 - Milestones: ✅ unparked; the harness and spike start now (rejected: parked
   until picked up, as #1 had them).
 
-Order: the [harness](/quest/m1/kodecs-h264/harness.md) and
-[spike](/quest/m1/kodecs-h264/spike.md) prove the approach, then
+Order: the spike proved the approach and the
+[harness](/quest/m1/kodecs-h264/harness.md) builds the tests, then
 [parsers](/quest/m1/kodecs-h264/parsers.md) and
 [relicense](/quest/m1/kodecs-h264/relicense.md) replace the derived code,
 alongside [the decoder](/quest/m1/kodecs-h264/decoder/README.md) (m1),
