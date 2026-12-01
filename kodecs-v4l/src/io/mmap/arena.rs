@@ -175,39 +175,55 @@ impl Drop for Arena {
 mod tests {
 	use super::*;
 
-	/// An anonymous mapping of `len` bytes, standing in for a device buffer.
-	fn anonymous(len: usize) -> Mapping {
+	use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+	use std::sync::atomic::{AtomicUsize, Ordering};
+
+	/// A shared mapping of `len` bytes of a memfd named uniquely in this
+	/// process, standing in for a device buffer, and that name.
+	///
+	/// Tests run as threads of one process, so another thread can map a
+	/// freed address again at once; only this file's name in
+	/// `/proc/self/maps` says whether this mapping is still there.
+	fn memfd(len: usize) -> (Mapping, String) {
+		static NEXT: AtomicUsize = AtomicUsize::new(0);
+		let name = format!("kodecs-v4l-arena-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+		let c_name = std::ffi::CString::new(name.clone()).unwrap();
+		let fd = unsafe { libc::memfd_create(c_name.as_ptr(), libc::MFD_CLOEXEC) };
+		assert!(fd >= 0, "memfd_create: {}", io::Error::last_os_error());
+		let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+		assert_eq!(unsafe { libc::ftruncate(fd.as_raw_fd(), len as libc::off_t) }, 0);
 		let ptr = unsafe {
 			libc::mmap(
 				std::ptr::null_mut(),
 				len,
 				libc::PROT_READ | libc::PROT_WRITE,
-				libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-				-1,
+				libc::MAP_SHARED,
+				fd.as_raw_fd(),
 				0,
 			)
 		};
 		assert_ne!(ptr, libc::MAP_FAILED);
-		unsafe { Mapping::new(NonNull::new(ptr.cast()).unwrap(), len) }
+		(unsafe { Mapping::new(NonNull::new(ptr.cast()).unwrap(), len) }, name)
 	}
 
-	/// Whether any page of `[ptr, ptr + len)` is mapped.
-	fn mapped(ptr: *mut u8, len: usize) -> bool {
-		let pages = len.div_ceil(4096);
-		let mut residency = vec![0u8; pages];
-		unsafe { libc::mincore(ptr.cast(), len, residency.as_mut_ptr()) == 0 }
+	/// Whether the memfd `name` is still mapped anywhere in this process.
+	fn mapped(name: &str) -> bool {
+		let maps = std::fs::read_to_string("/proc/self/maps").expect("read /proc/self/maps");
+		let path = format!("/memfd:{name}");
+		// The kernel marks a memfd's path `(deleted)`, as it has no link.
+		maps.lines()
+			.any(|line| line.trim_end_matches(" (deleted)").ends_with(&path))
 	}
 
 	#[test]
 	fn mapping_unmaps_once_on_drop() {
-		let mut mapping = anonymous(8192);
+		let (mut mapping, name) = memfd(8192);
 		mapping.as_mut_slice().fill(7);
 		assert!(mapping.as_slice().iter().all(|&b| b == 7));
 
-		let (ptr, len) = (mapping.ptr.as_ptr(), mapping.len);
-		assert!(mapped(ptr, len));
+		assert!(mapped(&name));
 		drop(mapping);
-		assert!(!mapped(ptr, len));
+		assert!(!mapped(&name));
 	}
 
 	#[test]
@@ -220,15 +236,16 @@ mod tests {
 		assert!(arena.allocate(4).is_err());
 		assert!(!arena.requested);
 
-		arena.bufs.push(anonymous(4096));
-		arena.bufs.push(anonymous(8192));
-		let held: Vec<_> = arena.bufs.iter().map(|m| (m.ptr.as_ptr(), m.len)).collect();
+		let (small, small_name) = memfd(4096);
+		let (large, large_name) = memfd(8192);
+		arena.bufs.push(small);
+		arena.bufs.push(large);
 		assert_eq!(arena.len(), 2);
 		assert_eq!(arena.get(1).len(), 8192);
+		assert!(mapped(&small_name) && mapped(&large_name));
 
 		drop(arena);
-		for (ptr, len) in held {
-			assert!(!mapped(ptr, len));
-		}
+		assert!(!mapped(&small_name));
+		assert!(!mapped(&large_name));
 	}
 }

@@ -3,10 +3,11 @@
 Media crates for Rust that are useful without [MoQ](https://github.com/moq-dev/moq), each published to crates.io under its own name and version line.
 They move in from moq-dev/moq one at a time.
 
-- `k264` and `k265`: H.264 and H.265 bitstream parsing
+- [`k264`](k264): H.264 bitstream parsing and writing
+- `k265`: H.265 bitstream parsing
 - `kopus`: Opus
 - `kaapi`: VA-API
-- `nvenk`: NVENC
+- [`nvenk`](nvenk): NVENC and NVDEC, loaded from the NVIDIA driver at runtime
 - [`kodecs-v4l`](kodecs-v4l): Video4Linux 2
 - `ktmp`: RTMP
 

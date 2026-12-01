@@ -329,24 +329,18 @@ mod tests {
 		const FRAMES: usize = 8;
 
 		/// The first `vivid` node streaming `flag`, found by driver name rather
-		/// than a fixed `/dev/videoN`. A host without one skips, unless CI_STRICT
-		/// makes that a failure.
-		fn node(flag: Flags) -> Option<Device> {
+		/// than a fixed `/dev/videoN`. A host without one fails the test.
+		fn node(flag: Flags) -> Device {
 			let mut nodes = crate::context::enum_devices();
 			nodes.sort_by_key(crate::context::Node::index);
-			let device = nodes.into_iter().find_map(|node| {
-				let device = Device::with_path(node.path()).ok()?;
-				let caps = device.query_caps().ok()?;
-				(caps.driver == "vivid" && caps.capabilities.contains(flag | Flags::STREAMING)).then_some(device)
-			});
-			if device.is_none() {
-				assert!(
-					std::env::var_os("CI_STRICT").is_none(),
-					"no vivid node; load it with `sudo modprobe vivid`"
-				);
-				eprintln!("skipping: no vivid node; load it with `sudo modprobe vivid`");
-			}
-			device
+			nodes
+				.into_iter()
+				.find_map(|node| {
+					let device = Device::with_path(node.path()).ok()?;
+					let caps = device.query_caps().ok()?;
+					(caps.driver == "vivid" && caps.capabilities.contains(flag | Flags::STREAMING)).then_some(device)
+				})
+				.expect("no vivid node; load it with `sudo modprobe vivid`")
 		}
 
 		fn stream(device: &Device, buf_type: Type) -> Stream {
@@ -370,11 +364,9 @@ mod tests {
 		}
 
 		#[test]
-		#[ignore = "needs the vivid kernel module"]
+		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn capture_streams_however_it_starts() {
-			let Some(device) = node(Flags::VIDEO_CAPTURE) else {
-				return;
-			};
+			let device = node(Flags::VIDEO_CAPTURE);
 			let mut stream = stream(&device, Type::VideoCapture);
 			capture(&mut stream);
 			stream.stop().expect("stop");
@@ -383,11 +375,9 @@ mod tests {
 		}
 
 		#[test]
-		#[ignore = "needs the vivid kernel module"]
+		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn output_streams_however_it_starts() {
-			let Some(device) = node(Flags::VIDEO_OUTPUT) else {
-				return;
-			};
+			let device = node(Flags::VIDEO_OUTPUT);
 			let mut stream = stream(&device, Type::VideoOutput);
 			output(&mut stream);
 			stream.stop().expect("stop");
@@ -400,11 +390,9 @@ mod tests {
 		/// A wait shorter than a frame makes most dequeues fail; a retry must
 		/// neither queue a buffer twice (EINVAL) nor lose one.
 		#[test]
-		#[ignore = "needs the vivid kernel module"]
+		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn output_retries_a_timed_out_dequeue() {
-			let Some(device) = node(Flags::VIDEO_OUTPUT) else {
-				return;
-			};
+			let device = node(Flags::VIDEO_OUTPUT);
 			let mut stream = stream(&device, Type::VideoOutput);
 			stream.set_timeout(Duration::from_millis(1));
 			let (mut frames, mut timeouts) = (0, 0);
