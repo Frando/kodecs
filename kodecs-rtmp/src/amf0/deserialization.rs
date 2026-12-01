@@ -37,7 +37,7 @@ impl<'a> Values<'a> {
 		Ok(Self { bytes: input, count })
 	}
 
-	/// How many top-level values the input holds.
+	/// How many top-level values remain unread.
 	pub fn len(&self) -> usize {
 		self.count
 	}

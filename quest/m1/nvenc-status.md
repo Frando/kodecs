@@ -14,8 +14,9 @@ function types in `safe/api.rs` return `NVENCSTATUS`, a `#[repr(u32)]` enum
 `CUresult`, also a Rust enum. A value outside either enum is undefined
 behavior the moment it is returned.
 
-- NVENC: declare `safe/api.rs`'s function types as returning `u32` (same ABI)
-  and convert the `NV_ENCODE_API_FUNCTION_LIST` fields with `transmute` at
+- NVENC: declare `safe/api.rs`'s status-returning function types (those
+  returning `NVENCSTATUS`; `GetLastErrorString` keeps its `*const c_char`) as
+  returning `u32` (same ABI) and convert the `NV_ENCODE_API_FUNCTION_LIST` fields with `transmute` at
   load, then map the integer to `NVENCSTATUS` or an "unknown status" error.
   Private; the `sys` types stay as generated.
 - NVDEC: `cuvid::Api`'s fields are public and typed to return `CUresult`, so

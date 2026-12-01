@@ -226,16 +226,13 @@ impl Handshake {
 				Stage::Complete => Err(HandshakeError::HandshakeAlreadyCompleted),
 			};
 
-			{
-				let x = result?;
-				match x {
-					HandshakeProcessResult::InProgress { response_bytes: bytes } => bytes_for_response.extend(bytes),
-					HandshakeProcessResult::Completed {
-						response_bytes: _,
-						remaining_bytes: bytes,
-					} => left_over_bytes.extend(bytes),
-				}
-			};
+			match result? {
+				HandshakeProcessResult::InProgress { response_bytes: bytes } => bytes_for_response.extend(bytes),
+				HandshakeProcessResult::Completed {
+					response_bytes: _,
+					remaining_bytes: bytes,
+				} => left_over_bytes.extend(bytes),
+			}
 
 			if self.current_stage == Stage::Complete || starting_stage == self.current_stage {
 				// If we are still on the same stage assume that we didn't have

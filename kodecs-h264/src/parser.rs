@@ -903,6 +903,11 @@ impl Sps {
 	///
 	/// See 7-19 through 7-22 in the specification.
 	fn crop_unit_x_y(&self) -> (u32, u32) {
+		// A profile that doesn't code `chroma_format_idc` infers 4:2:0 (7.4.2.1.1), whatever
+		// a hand-built SPS holds.
+		if !codes_chroma_format(self.profile_idc) {
+			return (2, 2 * (2 - u32::from(self.frame_mbs_only_flag)));
+		}
 		match self.chroma_array_type() {
 			0 => (1, 2 - u32::from(self.frame_mbs_only_flag)),
 			_ => {
@@ -1101,9 +1106,20 @@ impl Default for Sps {
 	}
 }
 
+/// Whether an SPS of `profile_idc` codes `chroma_format_idc` (7.3.2.1.1); the rest infer 4:2:0.
+pub(crate) fn codes_chroma_format(profile_idc: u8) -> bool {
+	matches!(
+		profile_idc,
+		100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
+	)
+}
+
 #[derive(Default)]
 /// Builds an [`Sps`] for an encoder.
-pub struct SpsBuilder(Sps);
+///
+/// The second field holds a [`frame_crop`](Self::frame_crop) in luma samples, converted to
+/// crop units at [`build`](Self::build) once the profile and chroma format are final.
+pub struct SpsBuilder(Sps, Option<[u32; 4]>);
 
 impl SpsBuilder {
 	/// Starts an SPS with every field zero and no VUI.
@@ -1131,6 +1147,7 @@ impl SpsBuilder {
 
 	/// Crops output pictures by offsets in crop units (7.4.2.1.1).
 	pub fn frame_crop_offsets(mut self, top: u32, bottom: u32, left: u32, right: u32) -> Self {
+		self.1 = None;
 		self.0.frame_cropping_flag = true;
 		self.0.frame_crop_top_offset = top;
 		self.0.frame_crop_bottom_offset = bottom;
@@ -1140,14 +1157,10 @@ impl SpsBuilder {
 	}
 
 	/// Crops output pictures by counts of luma samples.
-	pub fn frame_crop(self, top: u32, bottom: u32, left: u32, right: u32) -> Self {
-		let (crop_unit_x, crop_unit_y) = self.0.crop_unit_x_y();
-		self.frame_crop_offsets(
-			top / crop_unit_y,
-			bottom / crop_unit_y,
-			left / crop_unit_x,
-			right / crop_unit_x,
-		)
+	pub fn frame_crop(mut self, top: u32, bottom: u32, left: u32, right: u32) -> Self {
+		self.0.frame_cropping_flag = true;
+		self.1 = Some([top, bottom, left, right]);
+		self
 	}
 
 	/// Sets the picture size in luma samples, cropping the coded macroblocks down to it.
@@ -1311,7 +1324,8 @@ impl SpsBuilder {
 		self = self.vui_parameters_present();
 		// important to set these before setting the restriction flag as max_num_reorder_frames
 		// only produces the default values we need when that flag is false
-		// An unknown level (never set with `level_idc`) infers no reordering.
+		// Without a known level (`level_idc` never set), this falls back to 0 reorder frames
+		// and a DPB of 0, which E.2.1 does not infer; set the level first.
 		self.0.vui_parameters.max_num_reorder_frames = self.0.max_num_reorder_frames().unwrap_or_default();
 		self.0.vui_parameters.max_dec_frame_buffering = self.0.vui_parameters.max_num_reorder_frames;
 		self.0.vui_parameters.bitstream_restriction_flag = true;
@@ -1395,7 +1409,14 @@ impl SpsBuilder {
 	}
 
 	/// Finishes the builder.
-	pub fn build(self) -> Arc<Sps> {
+	pub fn build(mut self) -> Arc<Sps> {
+		if let Some([top, bottom, left, right]) = self.1 {
+			let (crop_unit_x, crop_unit_y) = self.0.crop_unit_x_y();
+			self.0.frame_crop_top_offset = top / crop_unit_y;
+			self.0.frame_crop_bottom_offset = bottom / crop_unit_y;
+			self.0.frame_crop_left_offset = left / crop_unit_x;
+			self.0.frame_crop_right_offset = right / crop_unit_x;
+		}
 		Arc::new(self.0)
 	}
 }
@@ -2242,20 +2263,7 @@ impl Parser {
 		sps.level_idc = r.read_bits(8)?;
 		sps.seq_parameter_set_id = r.read_ue_max(31)?;
 
-		if sps.profile_idc == 100
-			|| sps.profile_idc == 110
-			|| sps.profile_idc == 122
-			|| sps.profile_idc == 244
-			|| sps.profile_idc == 44
-			|| sps.profile_idc == 83
-			|| sps.profile_idc == 86
-			|| sps.profile_idc == 118
-			|| sps.profile_idc == 128
-			|| sps.profile_idc == 138
-			|| sps.profile_idc == 139
-			|| sps.profile_idc == 134
-			|| sps.profile_idc == 135
-		{
+		if codes_chroma_format(sps.profile_idc) {
 			sps.chroma_format_idc = r.read_ue_max(3)?;
 			if sps.chroma_format_idc == 3 {
 				sps.separate_colour_plane_flag = r.read_bit()?;
@@ -2863,16 +2871,35 @@ mod tests {
 		Sps::parse(&bytes[4..])
 	}
 
-	/// 7-19 and 7-20: a monochrome picture crops in single luma samples, not 4:2:0's pairs.
+	/// 7-19 to 7-22: the builder's luma crop survives a round trip at the crop unit the
+	/// bitstream signals, whatever order the setters ran in.
 	#[test]
-	fn monochrome_crops_by_luma_sample() {
-		let sps = SpsBuilder::new()
+	fn frame_crop_uses_the_signalled_chroma_format() {
+		let visible = |sps: &Sps| {
+			let parsed = round_trip(sps).expect("the SPS parses");
+			assert_eq!(parsed.visible_rectangle(), sps.visible_rectangle());
+			parsed.visible_rectangle().max
+		};
+
+		// 7-19 and 7-20: monochrome High crops in single luma samples.
+		let mono = SpsBuilder::new()
+			.profile_idc(Profile::High)
+			.resolution(100, 66)
 			.chroma_format_idc(0)
 			.frame_mbs_only_flag(true)
-			.resolution(100, 66)
 			.build();
-		assert_eq!((sps.frame_crop_right_offset, sps.frame_crop_bottom_offset), (12, 14));
-		assert_eq!(sps.visible_rectangle().max, Point { x: 100, y: 66 });
+		assert_eq!((mono.frame_crop_right_offset, mono.frame_crop_bottom_offset), (12, 14));
+		assert_eq!(visible(&mono), Point { x: 100, y: 66 });
+
+		// Main doesn't code chroma_format_idc, so a decoder infers 4:2:0's pairs even
+		// though the builder left it at 0.
+		let main = SpsBuilder::new()
+			.profile_idc(Profile::Main)
+			.frame_mbs_only_flag(true)
+			.resolution(1920, 1080)
+			.build();
+		assert_eq!(main.frame_crop_bottom_offset, 4);
+		assert_eq!(visible(&main), Point { x: 1920, y: 1080 });
 	}
 
 	/// A failed write appends nothing, rather than leaving half a NAL unit.

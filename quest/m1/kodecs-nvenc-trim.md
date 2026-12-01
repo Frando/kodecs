@@ -25,8 +25,10 @@ Public, unused by moq:
 - `BitstreamLock::{frame_index, timestamp, duration, picture_type}`: no caller
   reaches them, because `Submission::finish` returns only bytes, and moq parses
   the Annex B stream to find keyframes instead.
-- `NVENCSTATUS::{result, result_without_string}` and `From<NVENCSTATUS> for
-  ErrorKind`, which hits `unreachable!` on success: make them `pub(crate)`.
+- `NVENCSTATUS::{result, result_without_string}`: make them `pub(crate)`. A
+  trait impl can't be private, so replace `From<NVENCSTATUS> for ErrorKind`,
+  which hits `unreachable!` on success, with a private helper
+  `result_without_string` calls.
 - `builders.rs`: `NV_ENC_REGISTER_RESOURCE::{new, pitch}` and
   `NV_ENC_PIC_PARAMS::end_of_stream` each have one caller; inline them.
 - `Session` holds an `Arc<Encoder>` though `Encoder` is not `Send`, and

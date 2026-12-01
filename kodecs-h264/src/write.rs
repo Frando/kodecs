@@ -5,6 +5,7 @@
 use crate::bits::NalWriter;
 use crate::parser::{
 	DEFAULT_4X4_INTER, DEFAULT_4X4_INTRA, DEFAULT_8X8_INTER, DEFAULT_8X8_INTRA, Hrd, Pps, SliceHeader, SliceType, Sps,
+	codes_chroma_format,
 };
 use crate::{NaluHeader, NaluType, Result};
 
@@ -232,20 +233,7 @@ impl Synthesizer<'_, '_, Sps> {
 		self.u(8, self.nalu.level_idc as u32)?;
 		self.ue(self.nalu.seq_parameter_set_id)?;
 
-		if self.nalu.profile_idc == 100
-			|| self.nalu.profile_idc == 110
-			|| self.nalu.profile_idc == 122
-			|| self.nalu.profile_idc == 244
-			|| self.nalu.profile_idc == 44
-			|| self.nalu.profile_idc == 83
-			|| self.nalu.profile_idc == 86
-			|| self.nalu.profile_idc == 118
-			|| self.nalu.profile_idc == 128
-			|| self.nalu.profile_idc == 138
-			|| self.nalu.profile_idc == 139
-			|| self.nalu.profile_idc == 134
-			|| self.nalu.profile_idc == 135
-		{
+		if codes_chroma_format(self.nalu.profile_idc) {
 			self.ue(self.nalu.chroma_format_idc)?;
 
 			if self.nalu.chroma_format_idc == 3 {

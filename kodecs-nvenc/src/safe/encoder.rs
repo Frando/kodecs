@@ -43,7 +43,8 @@ use crate::sys::nvEncodeAPI::{
 pub struct Encoder {
 	pub(crate) ptr: *mut c_void,
 	pub(crate) api: &'static EncodeAPI,
-	// Keeps the CUDA context the session was opened on alive for the encoder's lifetime.
+	// Keeps the CUDA context the session was opened on alive for the encoder's lifetime,
+	// and gives `Session::register_cuda_resource` the context's default stream.
 	pub(crate) ctx: Arc<CudaContext>,
 }
 
