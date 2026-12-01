@@ -61,7 +61,6 @@ use crate::silk::pitch_est_tables::{
 };
 use crate::silk::resampler::{silk_resampler_down2, silk_resampler_down2_3};
 use crate::silk::SigProc_FIX::{silk_max_int, silk_min_int};
-use arrayref::array_mut_ref;
 
 pub unsafe fn silk_pitch_analysis_core_FLP(
 	frame: *const f32,
@@ -151,7 +150,7 @@ pub unsafe fn silk_pitch_analysis_core_FLP(
 	if Fs_kHz == 16 {
 		let mut frame_16_FIX: [i16; 640] = [0; 640];
 		silk_float2short_array(frame_16_FIX.as_mut_ptr(), frame, frame_length);
-		let filt_state = array_mut_ref![filt_state, 0, 2];
+		let filt_state = filt_state.first_chunk_mut().unwrap();
 		filt_state.fill(0);
 		silk_resampler_down2(
 			filt_state,
@@ -174,7 +173,7 @@ pub unsafe fn silk_pitch_analysis_core_FLP(
 		silk_float2short_array(frame_8_FIX.as_mut_ptr(), frame, frame_length_8kHz);
 	}
 	{
-		let filt_state = array_mut_ref![filt_state, 0, 2];
+		let filt_state = filt_state.first_chunk_mut().unwrap();
 		filt_state.fill(0);
 		silk_resampler_down2(
 			filt_state,
