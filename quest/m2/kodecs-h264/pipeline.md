@@ -24,7 +24,10 @@ threads at the same core count, with better BD-rate than that mode.
   they reach it. Recommended: place boundaries ahead of analysis from each
   macroblock's predicted size, and when the entropy coder still overruns the
   cap, re-analyze and re-reconstruct from the cut onward, a cost the harness
-  reports.
+  reports. A cut can change the bytes that end the previous macroblock (the
+  slice's termination), so checkpoint the entropy coder at each macroblock
+  and withhold the bytes a cut could still change until the next macroblock
+  and the slice's end fit within the cap.
 - Emitting bytes early: everything before the entropy coder's position is final
   except the bits CABAC hasn't flushed yet, and emulation prevention needs only
   the last two bytes of context, so hand out each completed run of whole bytes.

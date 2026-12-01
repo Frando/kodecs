@@ -6,7 +6,10 @@ kodecs-h264 holds a target bitrate with a one-frame VBV: per-row QP control keep
 each frame within its byte budget, a slice can be capped in bytes, the target
 can change at any frame without a reset, and a frame can be skipped when the
 budget runs out. The skip is decided from VBV fullness before the frame's
-first byte goes out; once rows stream, an overrun is absorbed by per-row QP. Intra refresh replaces periodic IDR frames: a column of
+first byte goes out; once rows stream, an overrun is absorbed by per-row QP.
+Bytes already sent can't shrink, so before releasing each row, reserve what
+the remaining rows need at the highest QP (plus the slice syntax), and skip
+the frame up front when even that does not fit. Intra refresh replaces periodic IDR frames: a column of
 intra macroblocks sweeps the picture, with recovery-point SEI so a decoder
 joining mid-stream knows when it is clean, and an IDR only on request. The
 harness shows frame-size variance and latency below x264's VBV and intra
