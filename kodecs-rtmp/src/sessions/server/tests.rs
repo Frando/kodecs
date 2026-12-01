@@ -135,11 +135,13 @@ fn a_rejected_stream_request_authorizes_no_retry() {
 			_ => panic!("expected a {name} request, got {events:?}"),
 		};
 
-		let results = session
-			.reject_request(request_id, "NetStream.Publish.BadName", "taken")
-			.unwrap();
+		let code = match name {
+			"publish" => "NetStream.Publish.BadName",
+			_ => "NetStream.Play.StreamNotFound",
+		};
+		let results = session.reject_request(request_id, code, "refused").unwrap();
 		let (responses, _) = split_results(&mut deserializer, results);
-		verify_is_error(&responses, 0.0, stream_id, "NetStream.Publish.BadName", "taken");
+		verify_is_error(&responses, 0.0, stream_id, code, "refused");
 		assert!(session.accept_request(request_id).is_err());
 
 		let (_, events) = send_command(name, stream_id, &mut session, &mut serializer, &mut deserializer);

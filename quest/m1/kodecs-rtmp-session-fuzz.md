@@ -18,8 +18,10 @@ first code a remote publisher or server reaches, and only unit tests cover
 them, with 85-87% of each session's lines run.
 
 - Follow `amf0`'s layout: the body in `src/fuzz.rs` beside it, seeds from
-  `fuzz::seeds()` (a recorded OBS publish and an ffmpeg play are the useful
-  ones), and a one-line shim in `fuzz/fuzz_targets/`.
+  `fuzz::seeds()`, and a one-line shim in `fuzz/fuzz_targets/`. Today's seeds
+  are AMF0 bodies only, so capture an OBS publish and an ffmpeg play (both
+  directions, after the handshake) and add them as `session` seeds; nothing
+  past the chunk layer is reached without them.
 - Drive the session through `accept_request` whenever it raises a request, so
   inputs reach the publishing and playing states rather than stopping at
   authorization.

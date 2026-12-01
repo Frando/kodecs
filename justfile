@@ -12,7 +12,10 @@ check:
 	set -euo pipefail
 	quest check
 	# Doc examples compile, and run unless they need hardware (`no_run`); an ignored one drifts unseen.
-	if grep -rnE --include='*.rs' '```([a-z_]+,)*ignore' kodecs-*/src; then
+	# grep exits 1 on no match; 0 is a match and 2 an error, and both fail.
+	found=0
+	grep -rnE --include='*.rs' '```[a-z_,[:space:]]*ignore' kodecs-*/ || found=$?
+	if [ "$found" -ne 1 ]; then
 		echo 'use no_run, not ignore, for a doc example that cannot run here' >&2
 		exit 1
 	fi
