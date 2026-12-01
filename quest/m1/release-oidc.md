@@ -14,12 +14,12 @@ on crates.io, so no long-lived crates.io credential remains.
   2026-12-01 (https://github.com/moq-dev/kodecs/pull/22#issuecomment-7318375578).
   Re-check each settings page before revoking the token.
 - Trusted Publishing cannot do a crate's first publish. Once the token is gone,
-  a crate added to the workspace lands with `publish = false`, so release-plz
-  skips it and `just release` still reaches `release-pr`. The maintainer then
-  publishes its first version by hand with a short-lived token, and its
-  trusted-publisher quest adds the trusted publisher and drops
-  `publish = false`. moq-dev/moq's kodecs move plan must wait for that manual
-  publish, not the `Release` workflow, before bumping its dependency.
+  a crate added to the workspace lands with a `[[package]]` entry setting
+  `release = false` in `.release-plz.toml`, so release-plz skips it and
+  `just release` still reaches `release-pr` (`publish = false` would also block
+  the manual publish). The maintainer then publishes its first version by hand
+  from the landed tree with a short-lived token, and its trusted-publisher
+  quest adds the trusted publisher and removes the entry.
 - release-plz's native OIDC exchange needs no separate authentication
   Action. The workflow's `permissions` is `contents: read`; add a job-level
   block with `id-token: write` and `contents: read` (the GitHub App token
@@ -31,3 +31,7 @@ on crates.io, so no long-lived crates.io credential remains.
   login).
 - moq-dev/moq's `quest/m3/release-rs-oidc.md` plans the same switch for moq's
   `release-rs.yml`.
+
+## Waiting
+
+- moq-dev/moq: its kodecs move plan (`quest/m2/kodecs/README.md`) waits for the maintainer's manual first publish of a moved crate, not the `Release` workflow, before bumping moq's dependency. Removing the token before that lands stalls the next move (kodecs-h265, kodecs-vaapi). Check the file on moq-dev/moq's `main`.
