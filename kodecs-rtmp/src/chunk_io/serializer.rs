@@ -30,6 +30,12 @@ pub struct ChunkSerializer {
 	max_chunk_size: u32,
 }
 
+impl Default for ChunkSerializer {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
 impl ChunkSerializer {
 	/// Creates a new `ChunkSerializer`.
 	///
@@ -121,7 +127,7 @@ impl ChunkSerializer {
 
 			slices.push(&message.data[start_index..end_index]);
 
-			iteration = iteration + 1;
+			iteration += 1;
 		}
 
 		for (idx, slice) in slices.into_iter().enumerate() {
@@ -158,7 +164,7 @@ impl ChunkSerializer {
 		} else {
 			match self.previous_headers.get(&header.chunk_stream_id) {
 				None => ChunkHeaderFormat::Full,
-				Some(ref previous_header) => {
+				Some(previous_header) => {
 					if continued_chunk {
 						//  https://github.com/melpon/rfc/blob/master/rtmp.md#53124-type-3
 						//  Continued chunks should use Format Type 3.
@@ -172,7 +178,6 @@ impl ChunkSerializer {
 						// we risk the peer not being able to deserialize this packet.
 						ChunkHeaderFormat::Full
 					} else {
-						// TODO: Update to support rtmp time wrap-around
 						header.timestamp_field = (header.timestamp - previous_header.timestamp).value;
 						get_header_format(&mut header, previous_header)
 					}
@@ -217,11 +222,11 @@ fn add_basic_header(
 
 	let mut first_byte = match csid {
 		x if x <= 63 => x as u8,
-		x if x >= 64 && x <= 319 => 0,
+		x if (64..=319).contains(&x) => 0,
 		_ => 1,
 	};
 
-	first_byte = first_byte | format_mask;
+	first_byte |= format_mask;
 	bytes.write_u8(first_byte)?;
 
 	// Since get_csid_for_message_type only does csids up to 6, ignore 2 and 3 byte csid formats
@@ -289,7 +294,7 @@ fn get_csid_for_message_type(message_type_id: u8) -> u32 {
 	// Naive resolution, purpose (afaik) is to allow repeated messages
 	// to utilize header compression by spreading them across chunk streams
 	match message_type_id {
-		1 | 2 | 3 | 4 | 5 | 6 => 2,
+		1..=6 => 2,
 		18 | 19 => 3,
 		9 => 4,
 		8 => 5,
@@ -350,7 +355,7 @@ mod tests {
 		let packet = serializer.serialize(&message1, false, false).unwrap();
 
 		let mut cursor = Cursor::new(packet.bytes);
-		assert_eq!(cursor.read_u8().unwrap(), 6 | 0b00000000, "Unexpected csid value");
+		assert_eq!(cursor.read_u8().unwrap(), 6, "Unexpected csid value");
 		assert_eq!(
 			cursor.read_u24::<BigEndian>().unwrap(),
 			72,
@@ -391,7 +396,7 @@ mod tests {
 		let packet = serializer.serialize(&message1, false, false).unwrap();
 
 		let mut cursor = Cursor::new(packet.bytes);
-		assert_eq!(cursor.read_u8().unwrap(), 6 | 0b00000000, "Unexpected csid value");
+		assert_eq!(cursor.read_u8().unwrap(), 6, "Unexpected csid value");
 		assert_eq!(
 			cursor.read_u24::<BigEndian>().unwrap(),
 			16777215,
@@ -664,7 +669,7 @@ mod tests {
 		let packet = serializer.serialize(&message2, false, false).unwrap();
 
 		let mut cursor = Cursor::new(packet.bytes);
-		assert_eq!(cursor.read_u8().unwrap(), 2 | 0b00000000, "Unexpected csid value");
+		assert_eq!(cursor.read_u8().unwrap(), 2, "Unexpected csid value");
 		assert_eq!(
 			cursor.read_u24::<BigEndian>().unwrap(),
 			82,
@@ -713,7 +718,7 @@ mod tests {
 		let packet = serializer.serialize(&message2, true, false).unwrap();
 
 		let mut cursor = Cursor::new(packet.bytes);
-		assert_eq!(cursor.read_u8().unwrap(), 6 | 0b00000000, "Unexpected csid value");
+		assert_eq!(cursor.read_u8().unwrap(), 6, "Unexpected csid value");
 		assert_eq!(
 			cursor.read_u24::<BigEndian>().unwrap(),
 			82,
@@ -767,7 +772,7 @@ mod tests {
 		let packet = serializer.serialize(&message1, false, false).unwrap();
 
 		let mut cursor = Cursor::new(packet.bytes);
-		assert_eq!(cursor.read_u8().unwrap(), 6 | 0b00000000, "Unexpected csid value");
+		assert_eq!(cursor.read_u8().unwrap(), 6, "Unexpected csid value");
 		assert_eq!(
 			cursor.read_u24::<BigEndian>().unwrap(),
 			72,
@@ -847,7 +852,7 @@ mod tests {
 		let packet = serializer.serialize(&message1, false, false).unwrap();
 
 		let mut cursor = Cursor::new(packet.bytes);
-		assert_eq!(cursor.read_u8().unwrap(), 6 | 0b00000000, "Unexpected csid value");
+		assert_eq!(cursor.read_u8().unwrap(), 6, "Unexpected csid value");
 		assert_eq!(
 			cursor.read_u24::<BigEndian>().unwrap(),
 			MAX_INITIAL_TIMESTAMP,
@@ -900,7 +905,7 @@ mod tests {
 		let packet = serializer.set_max_chunk_size(75, RtmpTimestamp::new(152)).unwrap();
 
 		let mut cursor = Cursor::new(packet.bytes);
-		assert_eq!(cursor.read_u8().unwrap(), 2 | 0b00000000, "Unexpected csid value");
+		assert_eq!(cursor.read_u8().unwrap(), 2, "Unexpected csid value");
 		assert_eq!(cursor.read_u24::<BigEndian>().unwrap(), 152, "Unexpected timestamp");
 		assert_eq!(
 			cursor.read_u24::<BigEndian>().unwrap(),
@@ -936,7 +941,7 @@ mod tests {
 		let packet1 = serializer.serialize(&message1, false, true).unwrap();
 
 		let mut cursor = Cursor::new(packet1.bytes);
-		assert_eq!(cursor.read_u8().unwrap(), 6 | 0b00000000, "Unexpected csid value");
+		assert_eq!(cursor.read_u8().unwrap(), 6, "Unexpected csid value");
 		assert_eq!(
 			cursor.read_u24::<BigEndian>().unwrap(),
 			72,
@@ -953,10 +958,7 @@ mod tests {
 			12,
 			"Unexpected message stream id"
 		);
-		assert_eq!(
-			packet1.can_be_dropped, true,
-			"First packet was expected to be droppable"
-		);
+		assert!(packet1.can_be_dropped, "First packet was expected to be droppable");
 
 		let mut payload_bytes = [0_u8; 50];
 		let bytes_read = cursor.read(&mut payload_bytes[..]).unwrap();
@@ -969,7 +971,7 @@ mod tests {
 
 		let packet2 = serializer.serialize(&message2, false, false).unwrap();
 		let mut cursor = Cursor::new(packet2.bytes);
-		assert_eq!(cursor.read_u8().unwrap(), 6 | 0b00000000, "Unexpected 2nd csid value");
+		assert_eq!(cursor.read_u8().unwrap(), 6, "Unexpected 2nd csid value");
 		assert_eq!(
 			cursor.read_u24::<BigEndian>().unwrap(),
 			82,
@@ -986,8 +988,8 @@ mod tests {
 			12,
 			"Unexpected 2nd message stream id"
 		);
-		assert_eq!(
-			packet2.can_be_dropped, false,
+		assert!(
+			!packet2.can_be_dropped,
 			"Second packet was not expected to be droppable"
 		);
 

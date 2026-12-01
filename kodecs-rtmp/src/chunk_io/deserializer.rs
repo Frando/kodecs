@@ -10,7 +10,7 @@ use std::mem;
 
 const INITIAL_MAX_CHUNK_SIZE: usize = 128;
 const MAX_INITIAL_TIMESTAMP: u32 = 16777215;
-// The gateway uses five CSIDs; retain ample room for control and media roles
+// `ChunkSerializer` uses five CSIDs; retain ample room for control and media roles
 // without allowing every wire ID to pin header history for the connection.
 const MAX_CHUNK_STREAMS: usize = 256;
 // Four maximal 24-bit messages fit. Charge declared lengths before allocating,
@@ -61,6 +61,12 @@ enum ParseStageResult {
 	NotEnoughBytes,
 }
 
+impl Default for ChunkDeserializer {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
 impl ChunkDeserializer {
 	/// Create a new `ChunkDeserializer` with its initial properties.
 	///
@@ -94,7 +100,7 @@ impl ChunkDeserializer {
 	/// is deserialized and any subsequent messages are not read until the next `get_next_message()`
 	/// call.
 	///
-	/// This is important because if the peer sends a `SendChunkSize` message (meaning it will
+	/// This is important because if the peer sends a `SetChunkSize` message (meaning it will
 	/// change the maximum size of RTMP chunks it sends) you must process that message and call
 	/// the `set_max_chunk_size()` method prior to the next `get_next_message()` call.   Otherwise
 	/// if the peer sends a chunk larger than the previous max chunk size the message will not be
@@ -106,14 +112,11 @@ impl ChunkDeserializer {
 	///
 	/// ## Examples
 	///
-	/// ```ignore
-	/// # extern crate bytes;
-	/// #
+	/// ```
 	/// # use bytes::Bytes;
 	/// # use kodecs_rtmp::time::RtmpTimestamp;
 	/// # use kodecs_rtmp::chunk_io::{ChunkSerializer, ChunkDeserializer};
 	/// # use kodecs_rtmp::messages::MessagePayload;
-	/// # fn main() {
 	/// let input1 = MessagePayload {
 	///     timestamp: RtmpTimestamp::new(55),
 	///     message_stream_id: 1,
@@ -155,7 +158,6 @@ impl ChunkDeserializer {
 	/// assert_eq!(message2, Some(input2));
 	/// assert_eq!(message3, Some(input3));
 	/// assert_eq!(message4, None);
-	/// # }
 	/// ```
 	pub fn get_next_message(&mut self, bytes: &[u8]) -> Result<Option<MessagePayload>, ChunkDeserializationError> {
 		let result = self.read_message(bytes);
@@ -228,7 +230,7 @@ impl ChunkDeserializer {
 	}
 
 	fn form_header(&mut self) -> Result<ParseStageResult, ChunkDeserializationError> {
-		if self.buffer.len() < 1 {
+		if self.buffer.is_empty() {
 			return Ok(ParseStageResult::NotEnoughBytes);
 		}
 
@@ -332,7 +334,7 @@ impl ChunkDeserializer {
 			return Ok(ParseStageResult::Success);
 		}
 
-		if self.buffer.len() < 1 {
+		if self.buffer.is_empty() {
 			return Ok(ParseStageResult::NotEnoughBytes);
 		}
 
@@ -476,7 +478,7 @@ fn get_format(byte: &u8) -> ChunkHeaderFormat {
 fn get_csid(buffer: &[u8]) -> ParsedValue<u32> {
 	const CSID_MASK: u8 = 0b00111111;
 
-	if buffer.len() < 1 {
+	if buffer.is_empty() {
 		return ParsedValue::NotEnoughBytes;
 	}
 
@@ -1228,9 +1230,8 @@ mod tests {
 		);
 		let (first, second) = all_bytes.split_at(all_bytes.len() / 2);
 		let mut deserializer = ChunkDeserializer::new();
-		match deserializer.get_next_message(first).unwrap() {
-			Some(x) => panic!("Expected None but received {:?}", x),
-			None => (),
+		if let Some(x) = deserializer.get_next_message(first).unwrap() {
+			panic!("Expected None but received {:?}", x)
 		};
 
 		let result = deserializer.get_next_message(second).unwrap().unwrap();
@@ -1370,7 +1371,7 @@ mod tests {
 		// and therefore need to only write the max chunk amount of the payload in this request
 		// and append a type 3 chunk with the rest
 		if payload.len() > max_chunk_length {
-			cursor.write(&payload[..max_chunk_length]).unwrap();
+			cursor.write_all(&payload[..max_chunk_length]).unwrap();
 
 			let next_chunk = form_type_3_chunk(
 				csid,
@@ -1378,9 +1379,9 @@ mod tests {
 				max_chunk_length,
 				option_extended_timestamp,
 			);
-			cursor.write(&next_chunk).unwrap();
+			cursor.write_all(&next_chunk).unwrap();
 		} else {
-			cursor.write(payload).unwrap();
+			cursor.write_all(payload).unwrap();
 		}
 
 		cursor.into_inner()
@@ -1391,7 +1392,7 @@ mod tests {
 		if csid < 64 {
 			cursor.write_u8((csid as u8) | 0b01000000).unwrap();
 		} else if csid < 319 {
-			cursor.write_u8(0_u8 | 0b01000000).unwrap();
+			cursor.write_u8(0b01000000).unwrap();
 			cursor.write_u8((csid - 64) as u8).unwrap();
 		} else {
 			cursor.write_u8(1_u8 | 0b01000000).unwrap();
@@ -1407,7 +1408,7 @@ mod tests {
 			cursor.write_u32::<BigEndian>(delta).unwrap();
 		}
 
-		cursor.write(payload).unwrap();
+		cursor.write_all(payload).unwrap();
 
 		cursor.into_inner()
 	}
@@ -1417,7 +1418,7 @@ mod tests {
 		if csid < 64 {
 			cursor.write_u8((csid as u8) | 0b10000000).unwrap();
 		} else if csid < 319 {
-			cursor.write_u8(0_u8 | 0b10000000).unwrap();
+			cursor.write_u8(0b10000000).unwrap();
 			cursor.write_u8((csid - 64) as u8).unwrap();
 		} else {
 			cursor.write_u8(1_u8 | 0b10000000).unwrap();
@@ -1431,7 +1432,7 @@ mod tests {
 			cursor.write_u32::<BigEndian>(delta).unwrap();
 		}
 
-		cursor.write(payload).unwrap();
+		cursor.write_all(payload).unwrap();
 
 		cursor.into_inner()
 	}
@@ -1446,29 +1447,26 @@ mod tests {
 		if csid < 64 {
 			cursor.write_u8((csid as u8) | 0b11000000).unwrap();
 		} else if csid < 319 {
-			cursor.write_u8(0_u8 | 0b11000000).unwrap();
+			cursor.write_u8(0b11000000).unwrap();
 			cursor.write_u8((csid - 64) as u8).unwrap();
 		} else {
 			cursor.write_u8(1_u8 | 0b11000000).unwrap();
 			cursor.write_u16::<BigEndian>((csid - 64) as u16).unwrap();
 		}
 
-		if option_extended_timestamp != None {
-			assert_eq!(
-				option_extended_timestamp.unwrap() >= MAX_INITIAL_TIMESTAMP,
-				true,
+		if let Some(extended_timestamp) = option_extended_timestamp {
+			assert!(
+				extended_timestamp >= MAX_INITIAL_TIMESTAMP,
 				"timestamp was less than 0xffffff"
 			);
-			cursor
-				.write_u32::<BigEndian>(option_extended_timestamp.unwrap())
-				.unwrap();
+			cursor.write_u32::<BigEndian>(extended_timestamp).unwrap();
 		}
 
 		// If the payload is over max_chunk_length, assume we want to form a split message
 		// and therefore need to only write the max chunk amount of the payload in this request
 		// and append a type 3 chunk with the rest
 		if payload.len() > max_chunk_length {
-			cursor.write(&payload[..max_chunk_length]).unwrap();
+			cursor.write_all(&payload[..max_chunk_length]).unwrap();
 
 			let next_chunk = form_type_3_chunk(
 				csid,
@@ -1476,9 +1474,9 @@ mod tests {
 				max_chunk_length,
 				option_extended_timestamp,
 			);
-			cursor.write(&next_chunk).unwrap();
+			cursor.write_all(&next_chunk).unwrap();
 		} else {
-			cursor.write(payload).unwrap();
+			cursor.write_all(payload).unwrap();
 		}
 
 		cursor.into_inner()

@@ -33,8 +33,7 @@ pub enum Amf0DeserializationError {
 /// Errors raised during to the serialization process
 #[derive(Debug, Error)]
 pub enum Amf0SerializationError {
-	/// Amf0 strings cannot be more than 65,535 characters, so if a string was provided
-	/// with a larger length than this than this error is raised.
+	/// An AMF0 string or object property name is longer than 65,535 bytes.
 	#[error("String length greater than 65,535")]
 	NormalStringTooLong,
 

@@ -253,11 +253,9 @@ impl ServerSession {
 				transaction_id,
 			} => self.accept_connection_request(app_name, transaction_id),
 
-			OutstandingRequest::PublishRequested {
-				stream_key,
-				mode,
-				stream_id,
-			} => self.accept_publish_request(stream_id, stream_key, mode),
+			OutstandingRequest::PublishRequested { stream_key, stream_id } => {
+				self.accept_publish_request(stream_id, stream_key)
+			}
 
 			OutstandingRequest::PlayRequested { stream_key, stream_id } => {
 				self.accept_play_request(stream_id, stream_key)
@@ -388,12 +386,12 @@ impl ServerSession {
 		let epoch = self.get_epoch();
 		let message = RtmpMessage::UserControl {
 			event_type: UserControlEventType::PingRequest,
-			timestamp: Some(epoch.clone()),
+			timestamp: Some(epoch),
 			buffer_length: None,
 			stream_id: None,
 		};
 
-		let payload = message.into_message_payload(epoch.clone(), 0)?;
+		let payload = message.into_message_payload(epoch, 0)?;
 		let packet = self.serializer.serialize(&payload, false, false)?;
 		Ok((packet, epoch))
 	}
@@ -496,18 +494,15 @@ impl ServerSession {
 		};
 
 		let app_name = match properties.get("app") {
-			Some(value) => match value {
-				Value::Utf8String(app) => {
-					let mut app = app.to_owned();
-					if app.ends_with("/") {
-						app.pop();
-					}
-
-					app
+			Some(Value::Utf8String(app)) => {
+				let mut app = app.to_owned();
+				if app.ends_with("/") {
+					app.pop();
 				}
-				_ => return Err(ServerSessionError::NoAppNameForConnectionRequest),
-			},
-			None => return Err(ServerSessionError::NoAppNameForConnectionRequest),
+
+				app
+			}
+			_ => return Err(ServerSessionError::NoAppNameForConnectionRequest),
 		};
 
 		// The URL the client dialed, which is the only place plaintext RTMP carries
@@ -518,11 +513,8 @@ impl ServerSession {
 		};
 
 		self.object_encoding = match properties.get("objectEncoding") {
-			Some(value) => match value {
-				Value::Number(number) => number,
-				_ => 0.0,
-			},
-			None => 0.0,
+			Some(Value::Number(number)) => number,
+			_ => 0.0,
 		};
 
 		// Enhanced-RTMP capsEx: a numeric capability bitmask. Absent (or a
@@ -553,7 +545,7 @@ impl ServerSession {
 		self.request = Some(request);
 
 		let event = ServerSessionEvent::ConnectionRequested {
-			app_name: app_name,
+			app_name,
 			request_id: request_number,
 			tc_url,
 			caps_ex,
@@ -631,7 +623,7 @@ impl ServerSession {
 			support.any = true;
 			return;
 		}
-		if name.as_bytes().len() == 4 {
+		if name.len() == 4 {
 			let fourcc = name.as_bytes().try_into().expect("checked length");
 			support.fourccs.push(fourcc);
 		}
@@ -653,7 +645,7 @@ impl ServerSession {
 		};
 
 		// First argument should be the stream id to close
-		if arguments.len() == 0 {
+		if arguments.is_empty() {
 			return Ok(Vec::new());
 		}
 
@@ -678,10 +670,7 @@ impl ServerSession {
 		// Before we change the stream state we need to grab the info from it for any
 		// events that need to be raised
 		let results = match stream.current_state {
-			StreamState::Publishing {
-				ref stream_key,
-				mode: _,
-			} => {
+			StreamState::Publishing { ref stream_key } => {
 				let event = ServerSessionEvent::PublishStreamFinished {
 					app_name,
 					stream_key: stream_key.clone(),
@@ -827,7 +816,6 @@ impl ServerSession {
 
 		let request = OutstandingRequest::PublishRequested {
 			stream_key: stream_key.clone(),
-			mode: mode.clone(),
 			stream_id,
 		};
 
@@ -851,7 +839,7 @@ impl ServerSession {
 		transaction_id: f64,
 		mut arguments: Values<'_>,
 	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		if arguments.len() < 1 {
+		if arguments.is_empty() {
 			let packet = self.create_error_packet(
 				"NetStream.Play.Start",
 				"Invalid play arguments",
@@ -899,7 +887,7 @@ impl ServerSession {
 			}
 		};
 
-		let start_at = if arguments.len() >= 1 {
+		let start_at = if !arguments.is_empty() {
 			match arguments.next().unwrap() {
 				Value::Number(x) => {
 					if x == -2.0 {
@@ -919,7 +907,7 @@ impl ServerSession {
 			PlayStartValue::LiveOrRecorded
 		};
 
-		let duration = if arguments.len() >= 1 {
+		let duration = if !arguments.is_empty() {
 			match arguments.next().unwrap() {
 				Value::Number(x) => {
 					if x >= 0.0 {
@@ -935,7 +923,7 @@ impl ServerSession {
 			None
 		};
 
-		let reset = if arguments.len() >= 1 {
+		let reset = if !arguments.is_empty() {
 			match arguments.next().unwrap() {
 				Value::Boolean(x) => x,
 				_ => false,
@@ -1023,15 +1011,10 @@ impl ServerSession {
 		};
 
 		let publish_stream_key = match self.active_stream.as_ref().filter(|_| stream_id == 1) {
-			Some(ref stream) => {
-				match stream.current_state {
-					StreamState::Publishing {
-						ref stream_key,
-						mode: _,
-					} => stream_key.clone(),
-					_ => return Ok(Vec::new()), // Not a publishing stream so ignore it
-				}
-			}
+			Some(stream) => match stream.current_state {
+				StreamState::Publishing { ref stream_key } => stream_key.clone(),
+				_ => return Ok(Vec::new()), // Not a publishing stream so ignore it
+			},
 
 			None => return Ok(Vec::new()), // Audio sent over an invalid stream, ignore it
 		};
@@ -1102,15 +1085,10 @@ impl ServerSession {
 		};
 
 		let publish_stream_key = match self.active_stream.as_ref().filter(|_| stream_id == 1) {
-			Some(ref stream) => {
-				match stream.current_state {
-					StreamState::Publishing {
-						ref stream_key,
-						mode: _,
-					} => stream_key.clone(),
-					_ => return Ok(Vec::new()), // Not a publishing stream so ignore it
-				}
-			}
+			Some(stream) => match stream.current_state {
+				StreamState::Publishing { ref stream_key } => stream_key.clone(),
+				_ => return Ok(Vec::new()), // Not a publishing stream so ignore it
+			},
 
 			None => return Ok(Vec::new()), // Video sent over an invalid stream, ignore it
 		};
@@ -1159,7 +1137,7 @@ impl ServerSession {
 
 		let message = RtmpMessage::Amf0Command {
 			command_name: "_result".to_string(),
-			transaction_id: transaction_id,
+			transaction_id,
 			command_object: Amf0Value::Object(command_object_properties),
 			additional_arguments: vec![Amf0Value::Object(additional_properties)],
 		};
@@ -1174,13 +1152,11 @@ impl ServerSession {
 		&mut self,
 		stream_id: u32,
 		stream_key: String,
-		mode: PublishMode,
 	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
 		match self.active_stream.as_mut().filter(|_| stream_id == 1) {
 			Some(active_stream) => {
 				active_stream.current_state = StreamState::Publishing {
 					stream_key: stream_key.clone(),
-					mode,
 				};
 			}
 

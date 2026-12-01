@@ -35,6 +35,12 @@ pub enum Amf0Message<'a> {
 	Data(crate::amf0::Values<'a>),
 }
 
+impl Default for MessagePayload {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
 impl MessagePayload {
 	/// Validate AMF0 without allocating a tree of values.
 	pub fn amf0(&self) -> Result<Option<Amf0Message<'_>>, MessageDeserializationError> {
@@ -104,7 +110,7 @@ impl MessagePayload {
 			#[cfg(test)]
 			17 => {
 				// Fake amf3 commands usually seem to have a 0 in front of the amf0 data.
-				if self.data.len() > 0 && self.data[0] == 0x00 {
+				if !self.data.is_empty() && self.data[0] == 0x00 {
 					let slice = self.data.slice(1..);
 					types::amf0_command::deserialize(slice)
 				} else {

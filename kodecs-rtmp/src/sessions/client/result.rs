@@ -15,7 +15,7 @@ pub enum ClientSessionResult {
 	/// An event the client session is raising so consuming applications can perform custom logic
 	RaisedEvent(ClientSessionEvent),
 
-	/// The server session received a message that it could not handle.  This result
+	/// The client session received a message that it could not handle.  This result
 	/// allows the consumer application to do something with it if it wants to (special logging)
 	UnhandleableMessageReceived(MessagePayload),
 }
