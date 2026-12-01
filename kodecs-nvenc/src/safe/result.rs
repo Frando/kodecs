@@ -245,7 +245,7 @@ impl NVENCSTATUS {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{sys::nvEncodeAPI::GUID, EncodeError, Encoder, ErrorKind};
+	/// # use kodecs_nvenc::{sys::nvEncodeAPI::GUID, EncodeError, Encoder, ErrorKind};
 	/// # let cuda_ctx = CudaContext::new(0).unwrap();
 	/// let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
 	/// // Cause an error by passing in an invalid GUID.

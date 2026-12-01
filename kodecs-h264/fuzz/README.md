@@ -1,11 +1,11 @@
-# Fuzzing k264
+# Fuzzing kodecs-h264
 
 One target, `stream`, parses an Annex B stream's parameter sets and slice headers
 and checks that each one that parses writes back out to the same values. Its body
-is `k264::fuzz::stream`, which the crate's tests also run over `tests/data`.
+is `kodecs_h264::fuzz::stream`, which the crate's tests also run over `tests/data`.
 
 ```bash
-cd k264/fuzz
+cd kodecs-h264/fuzz
 cargo +nightly fuzz run stream ../tests/data -- -max_total_time=300
 ```
 
