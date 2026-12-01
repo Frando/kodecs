@@ -83,8 +83,7 @@ pub enum RtmpMessage {
 	/// discard the chunks it has already received.
 	Abort { stream_id: u32 },
 
-	/// An acknowledgement sent to confirm how many bytes that has been received since the prevoius
-	/// acknowledgement.
+	/// Confirms the bytes received so far on the connection, modulo 2^32.
 	Acknowledgement { sequence_number: u32 },
 
 	/// A command being sent, encoded with amf0 values
