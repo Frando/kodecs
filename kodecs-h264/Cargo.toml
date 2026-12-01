@@ -1,5 +1,5 @@
 [package]
-name = "k264"
+name = "kodecs-h264"
 version = "0.1.0"
 description = "H.264 bitstream parsing and writing: NAL units, SPS with VUI and HRD, PPS, and slice headers"
 authors = ["The ChromiumOS Authors", "Discord", "Luke Curley <kixelated@gmail.com>"]
