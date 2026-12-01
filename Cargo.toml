@@ -1,6 +1,6 @@
 [workspace]
 # Each crate lives in a directory of its own name.
-members = ["kodecs-h264", "kodecs-nvenc", "kodecs-opus", "kodecs-rtmp", "kodecs-v4l"]
+members = ["kodecs-h264", "kodecs-nvenc", "kodecs-opus", "kodecs-opus-harness", "kodecs-rtmp", "kodecs-v4l"]
 resolver = "3"
 
 [workspace.package]
@@ -17,3 +17,8 @@ allow_attributes_without_reason = "warn"
 [workspace.lints.rust]
 # cargo-fuzz builds with `--cfg fuzzing`.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+# kodecs-opus-harness decodes minutes of RFC 8251 test vectors through kodecs-opus's
+# transpiled C, which runs tens of times slower unoptimized.
+[profile.dev.package.kodecs-opus]
+opt-level = 1

@@ -258,6 +258,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs-opus-harness"
+version = "0.0.0"
+dependencies = [
+ "kodecs-opus",
+ "libloading",
+ "opus-pure",
+ "swole",
+]
+
+[[package]]
 name = "kodecs-rtmp"
 version = "0.1.0"
 dependencies = [
@@ -346,6 +356,12 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
 ]
+
+[[package]]
+name = "opus-pure"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5698f600b1e6ade6b0122e8de6f94c30cb2d15cd74df2e0e34ebaeca3c6ba7f7"
 
 [[package]]
 name = "pin-project-lite"

@@ -1,0 +1,135 @@
+//! RFC 8251's decoder test vectors, checked with `opus_compare` as libopus's
+//! `tests/run_vectors.sh` does.
+//!
+//! The dev shell exports the vectors' directory in `KODECS_OPUS_TESTVECTORS` and C libopus
+//! 1.3.1's `opus_compare` in `KODECS_OPUS_COMPARE`.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::{Decode, DecoderConfig, Error, Implementation, MAX_FRAME, Mapping};
+
+/// The vectors, `testvector01` through `testvector12`.
+pub const COUNT: usize = 12;
+
+fn env(var: &str) -> PathBuf {
+	std::env::var_os(var)
+		.unwrap_or_else(|| panic!("{var} is unset: run inside `nix develop`, which provides it"))
+		.into()
+}
+
+/// The packets of vector `number` (1 to 12), an empty one for each loss.
+///
+/// The `.bit` format is `opus_demo`'s: each packet is a big-endian length and the encoder's
+/// final range, then the packet itself.
+pub fn packets(number: usize) -> Vec<Vec<u8>> {
+	let path = env("KODECS_OPUS_TESTVECTORS").join(format!("testvector{number:02}.bit"));
+	let bytes = std::fs::read(&path).unwrap_or_else(|err| panic!("reading {}: {err}", path.display()));
+	let mut rest = bytes.as_slice();
+	let mut packets = Vec::new();
+	while !rest.is_empty() {
+		let (header, body) = rest.split_at(8);
+		let len = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
+		let (packet, tail) = body.split_at(len);
+		packets.push(packet.to_vec());
+		rest = tail;
+	}
+	packets
+}
+
+/// Decode vector `number` to `channels` (1 or 2) at 48 kHz through `implementation`, the
+/// way `opus_demo -d 48000 <channels>` does, as float; [`to_i16`] converts it to what
+/// `opus_demo` writes.
+pub fn decode(implementation: Implementation, number: usize, channels: u8) -> Result<Vec<f32>, Error> {
+	let config = DecoderConfig {
+		sample_rate: 48_000,
+		mapping: Mapping::family0(channels)?,
+		gain: 0,
+	};
+	let mut decoder = implementation.decoder(&config)?;
+	decode_with(decoder.as_mut(), channels.into(), &packets(number))
+}
+
+/// Decode `packets` to float, concealing each empty one with the last packet's duration as
+/// `opus_demo` does.
+pub fn decode_with(decoder: &mut dyn Decode, channels: usize, packets: &[Vec<u8>]) -> Result<Vec<f32>, Error> {
+	let mut out = Vec::new();
+	let mut pcm = vec![0.0; MAX_FRAME * channels];
+	let mut last = MAX_FRAME;
+	for packet in packets {
+		let room = if packet.is_empty() { last } else { MAX_FRAME };
+		let samples = decoder.decode(packet, &mut pcm[..room * channels])?;
+		if !packet.is_empty() {
+			last = samples;
+		}
+		out.extend_from_slice(&pcm[..samples * channels]);
+	}
+	Ok(out)
+}
+
+/// Convert float output to 16 bits with libopus's `FLOAT2INT16`: scale, clamp, and round
+/// to nearest even.
+///
+/// `opus_demo` decodes through `opus_decode`, which soft clips before converting; this
+/// clamps instead, so samples past full scale can differ. `opus_compare` tolerates far more
+/// than that.
+pub fn to_i16(pcm: &[f32]) -> Vec<i16> {
+	pcm.iter()
+		.map(|sample| (sample * 32768.0).clamp(-32768.0, 32767.0).round_ties_even() as i16)
+		.collect()
+}
+
+/// The verdict of `opus_compare` on a decode of vector `number`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verdict {
+	/// Whether it compares favorably to either reference decode.
+	pub pass: bool,
+	/// `opus_compare`'s quality, in percent, against the better reference.
+	pub quality: Option<f64>,
+}
+
+/// Run `opus_compare` on `pcm`, a decode of vector `number` to `channels`, against the
+/// vector's references, passing if either does (as `run_vectors.sh` does). `scratch` is a
+/// directory for the decode's file.
+///
+/// Each comparison takes seconds, so the reference made at the same channel count goes
+/// first, and the other runs only if it fails.
+pub fn compare(number: usize, channels: u8, pcm: &[i16], scratch: &Path) -> Verdict {
+	let decoded = scratch.join(format!("testvector{number:02}-{channels}.sw"));
+	let bytes: Vec<u8> = pcm.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+	std::fs::write(&decoded, bytes).unwrap_or_else(|err| panic!("writing {}: {err}", decoded.display()));
+
+	let vectors = env("KODECS_OPUS_TESTVECTORS");
+	let mut verdict = Verdict {
+		pass: false,
+		quality: None,
+	};
+	let suffixes = if channels == 1 { ["m", ""] } else { ["", "m"] };
+	for suffix in suffixes {
+		let reference = vectors.join(format!("testvector{number:02}{suffix}.dec"));
+		let mut command = Command::new(env("KODECS_OPUS_COMPARE"));
+		if channels == 2 {
+			command.arg("-s");
+		}
+		let output = command
+			.args(["-r", "48000"])
+			.arg(&reference)
+			.arg(&decoded)
+			.output()
+			.unwrap_or_else(|err| panic!("running opus_compare: {err}"));
+		let stderr = String::from_utf8_lossy(&output.stderr);
+		let quality = stderr.lines().find_map(|line| {
+			let rest = line.strip_prefix("Opus quality metric: ")?;
+			rest.split(' ').next()?.parse::<f64>().ok()
+		});
+		verdict.pass |= output.status.success();
+		if let Some(quality) = quality {
+			verdict.quality = Some(verdict.quality.map_or(quality, |best: f64| best.max(quality)));
+		}
+		if verdict.pass {
+			break;
+		}
+	}
+	std::fs::remove_file(&decoded).ok();
+	verdict
+}
