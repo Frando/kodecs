@@ -33,5 +33,4 @@ threads at the same core count, with better BD-rate than that mode.
 ## Required
 
 - [Decoder latency](/quest/m1/kodecs-h264/decoder/latency.md) - the partial-slice decoder the end-to-end latency is measured with
-
 - [Inter](/quest/m2/kodecs-h264/inter.md) - the P-frame analysis the wavefront parallelizes
