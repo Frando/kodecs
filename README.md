@@ -3,12 +3,13 @@
 Media crates for Rust that are useful without [MoQ](https://github.com/moq-dev/moq), each published to crates.io under its own name and version line.
 They move in from moq-dev/moq one at a time.
 
-- `k264` and `k265`: H.264 and H.265 bitstream parsing
+- [`k264`](k264): H.264 bitstream parsing and writing
+- `k265`: H.265 bitstream parsing
 - `kopus`: Opus
 - `kaapi`: VA-API
-- `nvenk`: NVENC
+- [`nvenk`](nvenk): NVENC and NVDEC, loaded from the NVIDIA driver at runtime
 - `k4l`: Video4Linux
-- `ktmp`: RTMP handshake, chunk codec, AMF0, and session state machines
+- [`kodecs-rtmp`](kodecs-rtmp): RTMP handshake, chunk codec, AMF0, and session state machines
 
 ## Development
 
@@ -20,4 +21,4 @@ nix develop --command just test   # tests
 nix develop --command just fix    # fix what the checks can
 ```
 
-Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option, except `ktmp`, a fork of MIT-only code, which is MIT ([ktmp/LICENSE](ktmp/LICENSE)).
+Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option, except `kodecs-rtmp`, a fork of MIT-only code, which is MIT ([kodecs-rtmp/LICENSE](kodecs-rtmp/LICENSE)).

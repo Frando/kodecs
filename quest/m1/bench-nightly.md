@@ -2,14 +2,14 @@
 
 ## Goal
 
-Every kodecs bench target (first `ktmp`'s `chunk_interleaving`) runs nightly
+Every kodecs bench target (first `kodecs-rtmp`'s `chunk_interleaving`) runs nightly
 against the previous night's tree, and a regression fails the run with the
 benchmarks and intervals that moved, as moq-dev/moq's Nightly does for its
 own crates.
 
 ## Plan
 
-`ktmp`'s bench left moq-dev/moq's nightly `rust-shared` group and its
+`kodecs-rtmp`'s bench left moq-dev/moq's nightly `rust-shared` group and its
 instruction counts when it moved here (2026-11-30), so nothing times it until
 this lands. It is already a swole `#[bench]` target, so reuse moq's approach:
 `swole bench <previous nightly> --report` on GitHub's runners, which a public

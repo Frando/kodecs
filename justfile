@@ -2,9 +2,6 @@
 
 export RUST_BACKTRACE := "1"
 
-# libFuzzer needs a nightly toolchain and sanitizer flags, so only `just fuzz` builds the harnesses.
-no_fuzz := "--exclude ktmp-fuzz"
-
 # List the available recipes.
 default:
 	just --list
@@ -14,8 +11,8 @@ check:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	quest check
-	cargo clippy --workspace {{ no_fuzz }} --all-targets --all-features --locked -- -D warnings
-	RUSTDOCFLAGS="-D warnings" cargo doc --workspace {{ no_fuzz }} --no-deps --all-features --locked
+	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
 	cargo fmt --all --check
 	cargo shear
 	cargo sort --workspace --check
@@ -24,15 +21,15 @@ check:
 test:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	cargo test --workspace {{ no_fuzz }} --all-targets --all-features --locked
-	cargo test --workspace {{ no_fuzz }} --doc --all-features --locked
+	cargo test --workspace --all-targets --all-features --locked
+	cargo test --workspace --doc --all-features --locked
 
 # The gate the merge queue runs (queue-build.yml); run it before pushing.
 ci: check test
 
 # Fix what the checks can fix themselves.
 fix:
-	cargo clippy --fix --allow-staged --allow-dirty --workspace {{ no_fuzz }} --all-targets --all-features
+	cargo clippy --fix --allow-staged --allow-dirty --workspace --all-targets --all-features
 	cargo shear --fix
 	cargo sort --workspace
 	cargo fmt --all
@@ -67,7 +64,7 @@ fuzz *args:
 	crate=$(basename "$(dirname "$(dirname "$(dirname "${shims[0]}")")")")
 	dir=$crate/fuzz
 
-	if [[ "$action" == run ]]; then
+	if [[ "$action" == run && -f $crate/examples/fuzz-seeds.rs ]]; then
 		# Regenerate the seeds, so the corpus follows the code rather than a stale run.
 		cargo run --locked -q -p "$crate" --features fuzz --example fuzz-seeds -- "$dir"/seeds
 	fi
@@ -85,7 +82,7 @@ fuzz *args:
 	# libFuzzer writes what it discovers to the first corpus directory, so the generated
 	# seeds go second and stay read-only.
 	corpora=("$dir"/corpus/"$target")
-	if [[ "$action" == run ]]; then
+	if [[ "$action" == run && -d $dir/seeds/$target ]]; then
 		corpora+=("$dir"/seeds/"$target")
 	fi
 	cargo fuzz "$action" --fuzz-dir "$dir" "$target" "${corpora[@]}" "$@"
