@@ -124,6 +124,9 @@ fuzz *args:
 		export PATH="$vs/VC/Tools/MSVC/$msvc/bin/Hostx64/x64:$PATH"
 	fi
 	export PATH="$sysroot/bin:$PATH"
+	# Windows resolves a child's bare `cargo` in its parent's own directory before PATH, so
+	# cargo-fuzz reaches the rustup proxy beside it, which follows rust-toolchain.toml.
+	export RUSTUP_TOOLCHAIN=nightly
 	# Fat LTO drops sanitizer-coverage globals ASan references; keep symbols for reports.
 	export CARGO_PROFILE_RELEASE_LTO=false
 	export CARGO_PROFILE_RELEASE_STRIP=none
