@@ -1,39 +1,32 @@
 # kodecs-nvenc
 
-Rust bindings for the NVIDIA Video Codec SDK (NVENC + NVDEC). Formerly
-published as `moq-nvenc`; [moq-video](https://crates.io/crates/moq-video) uses
-the encoder path to hardware-encode H.264/H.265 on Linux, and the `cuvid` table
-to hardware-decode via NVDEC.
+Rust bindings for the NVIDIA Video Codec SDK (NVENC + NVDEC). The bindings
+originally shipped as `moq-nvenc` for [moq-video](https://crates.io/crates/moq-video)'s
+hardware encoding and decoding on Linux. See the [migration guide](MIGRATE.md)
+when upgrading from `moq-nvenc`.
 
 This is a fork of [`nvidia-video-codec-sdk`](https://github.com/ViliamVadocz/nvidia-video-codec-sdk)
 (MIT, Copyright Viliam Vadocz), trimmed to a single mode: it always dlopens the
 driver libraries at runtime (`libnvidia-encode` for NVENC, `libnvcuvid` for
-NVDEC) rather than linking them. So a binary built without
-the NVIDIA driver still links on a GPU-less builder and starts on machines that
-lack the driver (falling back to another encoder); the build needs no CUDA
-toolkit or driver libs present.
+NVDEC). Builds need neither the CUDA toolkit nor the driver libraries.
 
 Call `Encoder::load` to validate NVENC before creating a CUDA context. Missing
 libraries and entry points, rejected loader calls, and drivers older than the
 vendored SDK are reported as `LoadError` values. The safe encoder facade never
 panics while loading its driver function table.
 
-The crate compiles on any platform: the `sys` bindings are Linux's plain C-ABI
-definitions and nothing links at build time. It only loads NVENC and NVDEC on
-Linux; elsewhere it is a compile-only stub.
+Driver loading is supported on Linux. Builds for other targets keep the API
+available and report unavailable drivers at runtime.
 
 The public encoder facade owns configuration and registered allocations, seals
 driver handles, and returns a submission that keeps input and output resources
 alive until synchronous completion. Raw SDK structs remain available under
 `sys`; APIs that accept their pointers are explicitly unsafe.
 
-An external input is registered once and mapped for each encode, as NVENC
-expects: registration is the expensive call, and the allocation may be written
-only while unmapped. A registration marks itself mapped before handing out a
-mapping and clears the mark only once that mapping unmaps, so when an unmap or
-unregister fails, or a submission is abandoned or forgotten, the allocation
-stays owned because the driver may still refer to it, and no later mapping is
-allowed.
+Register external input once, then map it for each encode. Write to the
+allocation only while it is unmapped. If a mapping never unmaps, the
+registration refuses to map again and retains the allocation because the
+driver may still refer to it. A failed unregister also retains the allocation.
 
 The `sys` bindings are generated with bindgen from the vendored headers
 (`src/sys/headers/`); see the [upstream repo](https://github.com/ViliamVadocz/nvidia-video-codec-sdk)
@@ -48,7 +41,7 @@ has no commits since that baseline and no
 [published security advisories](https://github.com/ViliamVadocz/nvidia-video-codec-sdk/security/advisories),
 so there are no wrapper fixes to port this run.
 
-The vendored encoder header targets NVENC API 12.1. NVIDIA's current
+The vendored encoder header targets NVENC API 12.1. NVIDIA's
 [Video Codec SDK 13.1 release notes](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.1/read-me/index.html)
 and [13.0 release notes](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/read-me/index.html)
 were checked against `moq-video`'s consumers:
