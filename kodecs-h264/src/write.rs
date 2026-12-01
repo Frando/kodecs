@@ -17,6 +17,17 @@ struct Synthesizer<'n, 'w, N> {
 /// Extended Sample Aspect Ratio - H.264 Table E-1
 const EXTENDED_SAR: u8 = 255;
 
+/// Runs `write` against `out`, removing what it appended if it fails, so an error never leaves
+/// half a NAL unit behind.
+fn atomic<T>(out: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>) -> Result<T>) -> Result<T> {
+	let start = out.len();
+	let result = write(out);
+	if result.is_err() {
+		out.truncate(start);
+	}
+	result
+}
+
 impl<N> Synthesizer<'_, '_, N> {
 	fn u<T: Into<u32>>(&mut self, bits: u32, value: T) -> Result<()> {
 		self.writer.write_u(bits, value)
@@ -103,12 +114,14 @@ impl<N> Synthesizer<'_, '_, N> {
 impl Sps {
 	/// Appends the SPS to `out` as an Annex B NAL unit with `nal_ref_idc` set to `ref_idc`.
 	pub fn write(&self, ref_idc: u8, out: &mut Vec<u8>) -> Result<()> {
-		let mut s = Synthesizer {
-			writer: NalWriter::new(out, ref_idc, NaluType::Sps.value()),
-			nalu: self,
-		};
-		s.seq_parameter_set_data()?;
-		s.rbsp_trailing_bits()
+		atomic(out, |out| {
+			let mut s = Synthesizer {
+				writer: NalWriter::new(out, ref_idc, NaluType::Sps.value()),
+				nalu: self,
+			};
+			s.seq_parameter_set_data()?;
+			s.rbsp_trailing_bits()
+		})
 	}
 }
 
@@ -313,12 +326,14 @@ impl Synthesizer<'_, '_, Sps> {
 impl Pps {
 	/// Appends the PPS to `out` as an Annex B NAL unit with `nal_ref_idc` set to `ref_idc`.
 	pub fn write(&self, ref_idc: u8, out: &mut Vec<u8>) -> Result<()> {
-		let mut s = Synthesizer {
-			writer: NalWriter::new(out, ref_idc, NaluType::Pps.value()),
-			nalu: self,
-		};
-		s.pic_parameter_set_rbsp()?;
-		s.rbsp_trailing_bits()
+		atomic(out, |out| {
+			let mut s = Synthesizer {
+				writer: NalWriter::new(out, ref_idc, NaluType::Pps.value()),
+				nalu: self,
+			};
+			s.pic_parameter_set_rbsp()?;
+			s.rbsp_trailing_bits()
+		})
 	}
 }
 
@@ -369,15 +384,15 @@ impl Synthesizer<'_, '_, Pps> {
 				// Assume if scaling lists are zeroed that they are not present.
 				if i < 6 {
 					if self.nalu.scaling_lists_4x4[i] == [0; 16] {
-						self.u(1, /* seq_scaling_list_present_flag */ false)?;
+						self.u(1, /* pic_scaling_list_present_flag */ false)?;
 					} else {
-						self.u(1, /* seq_scaling_list_present_flag */ true)?;
+						self.u(1, /* pic_scaling_list_present_flag */ true)?;
 						self.scaling_list(&self.nalu.scaling_lists_4x4[i], Self::default_scaling_list(i))?;
 					}
 				} else if self.nalu.scaling_lists_8x8[i - 6] == [0; 64] {
-					self.u(1, /* seq_scaling_list_present_flag */ false)?;
+					self.u(1, /* pic_scaling_list_present_flag */ false)?;
 				} else {
-					self.u(1, /* seq_scaling_list_present_flag */ true)?;
+					self.u(1, /* pic_scaling_list_present_flag */ true)?;
 					self.scaling_list(&self.nalu.scaling_lists_8x8[i - 6], Self::default_scaling_list(i))?;
 				}
 			}
@@ -400,12 +415,14 @@ impl SliceHeader {
 		if !matches!(nal.type_, NaluType::Slice | NaluType::SliceIdr) {
 			return Err(crate::Error::NalType(nal.type_));
 		}
-		let mut s = Synthesizer {
-			writer: NalWriter::new(out, nal.ref_idc, nal.type_.value()),
-			nalu: self,
-		};
-		s.slice_header_data(sps, pps, nal.idr_pic_flag(), nal.ref_idc != 0)?;
-		Ok(s.writer.flush())
+		atomic(out, |out| {
+			let mut s = Synthesizer {
+				writer: NalWriter::new(out, nal.ref_idc, nal.type_.value()),
+				nalu: self,
+			};
+			s.slice_header_data(sps, pps, nal.idr_pic_flag(), nal.ref_idc != 0)?;
+			Ok(s.writer.flush())
+		})
 	}
 }
 

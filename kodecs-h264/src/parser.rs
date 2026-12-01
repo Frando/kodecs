@@ -202,7 +202,7 @@ pub struct RefPicMarking {
 	/// picture as specified in Table 7-8.
 	pub adaptive_ref_pic_marking_mode_flag: bool,
 
-	/// An Vec with additional data used in the marking process.
+	/// A Vec with additional data used in the marking process.
 	pub inner: Vec<RefPicMarkingInner>,
 }
 
@@ -215,7 +215,6 @@ pub struct SliceHeader {
 	/// Specifies the coding type of the slice according to Table 7-6.
 	pub slice_type: SliceType,
 
-	// Specifies the picture parameter set in use
 	/// `pic_parameter_set_id`.
 	pub pic_parameter_set_id: u8,
 
@@ -248,8 +247,8 @@ pub struct SliceHeader {
 	/// `log2_max_pic_order_cnt_lsb_minus4` + 4 bits.
 	pub pic_order_cnt_lsb: u16,
 
-	///  Specifies the picture order count difference between the bottom field
-	///  and the top field of a coded frame as follows
+	/// Specifies the picture order count difference between the bottom field
+	/// and the top field of a coded frame.
 	pub delta_pic_order_cnt_bottom: i32,
 
 	/// The first entry specifies the picture order count difference from the
@@ -264,13 +263,13 @@ pub struct SliceHeader {
 	pub pic_order_cnt_bit_size: usize,
 
 	/// Shall be equal to 0 for slices and slice data partitions belonging to
-	/// the primary coded picture. The value of `redundant_pic_cnt shall` be
+	/// the primary coded picture. The value of `redundant_pic_cnt` shall be
 	/// greater than 0 for coded slices or coded slice data partitions of a
 	/// redundant coded picture
 	pub redundant_pic_cnt: u8,
 
 	/// Specifies the method used in the decoding process to derive motion
-	/// vectors and reference indices for inter prediction >
+	/// vectors and reference indices for inter prediction.
 	pub direct_spatial_mv_pred_flag: bool,
 
 	/// If set, specifies that the syntax element `num_ref_idx_l0_active_minus1`
@@ -956,7 +955,9 @@ impl Sps {
 		Level::try_from(self.level_idc).ok()
 	}
 
-	/// `MaxDpbFrames` (A.3.1), `None` when the level is unknown.
+	/// The DPB size in frames: the larger of the level's `MaxDpbFrames` (A.3.1) and
+	/// `max_num_ref_frames`, or `max(1, max_dec_frame_buffering)` when the VUI carries
+	/// bitstream restrictions. `None` when the level is unknown.
 	pub fn max_dpb_frames(&self) -> Option<usize> {
 		let mut max_dpb_frames = std::cmp::max(self.level_dpb_frames()?, self.max_num_ref_frames.into());
 
@@ -971,8 +972,8 @@ impl Sps {
 	fn level_limits(&self) -> Option<Level> {
 		let level = self.level()?;
 		let profile = self.profile_idc;
-		// A.3.1 and A.3.2: Level 1b for Baseline, Constrained Baseline and Main
-		// profile if level_idc == 11 and constraint_set3_flag == 1
+		// A.3.1 and A.3.2: Level 1b for Baseline, Constrained Baseline, Main and
+		// Extended profile if level_idc == 11 and constraint_set3_flag == 1
 		if level == Level::L1_1 && matches!(profile, 66 | 77 | 88) && self.constraint_set3_flag {
 			return Some(Level::L1B);
 		}
@@ -1052,7 +1053,7 @@ impl Sps {
 	}
 }
 
-// TODO: Replace with builder
+// Hand-written: `[i32; 255]` has no `Default`.
 impl Default for Sps {
 	fn default() -> Self {
 		Self {
@@ -1140,12 +1141,7 @@ impl SpsBuilder {
 
 	/// Crops output pictures by counts of luma samples.
 	pub fn frame_crop(self, top: u32, bottom: u32, left: u32, right: u32) -> Self {
-		let sub_width_c = if self.0.chroma_format_idc > 2 { 1 } else { 2 };
-		let sub_height_c = if self.0.chroma_format_idc > 1 { 1 } else { 2 };
-
-		let crop_unit_x = sub_width_c;
-		let crop_unit_y = sub_height_c * (if self.0.frame_mbs_only_flag { 1 } else { 2 });
-
+		let (crop_unit_x, crop_unit_y) = self.0.crop_unit_x_y();
 		self.frame_crop_offsets(
 			top / crop_unit_y,
 			bottom / crop_unit_y,
@@ -1315,7 +1311,7 @@ impl SpsBuilder {
 		self = self.vui_parameters_present();
 		// important to set these before setting the restriction flag as max_num_reorder_frames
 		// only produces the default values we need when that flag is false
-		// The level the builder was given is always a known one.
+		// An unknown level (never set with `level_idc`) infers no reordering.
 		self.0.vui_parameters.max_num_reorder_frames = self.0.max_num_reorder_frames().unwrap_or_default();
 		self.0.vui_parameters.max_dec_frame_buffering = self.0.vui_parameters.max_num_reorder_frames;
 		self.0.vui_parameters.bitstream_restriction_flag = true;
@@ -1530,7 +1526,7 @@ pub struct Vui {
 	/// conformance) are present.
 	pub nal_hrd_parameters_present_flag: bool,
 	/* if nal_hrd_parameters_present_flag */
-	/// The NAL HDR parameters
+	/// The NAL HRD parameters
 	pub nal_hrd_parameters: Hrd,
 	/// Specifies that VCL HRD parameters (pertaining to all bitstream
 	/// conformance) are present.
@@ -1971,7 +1967,7 @@ impl Parser {
 
 	fn parse_sps_scaling_lists(r: &mut BitReader, sps: &mut Sps) -> Result<()> {
 		let scaling_lists4x4 = &mut sps.scaling_lists_4x4;
-		let scaling_lisst8x8 = &mut sps.scaling_lists_8x8;
+		let scaling_list8x8 = &mut sps.scaling_lists_8x8;
 
 		// Parse scaling_list4x4
 		for i in 0..6 {
@@ -1995,13 +1991,13 @@ impl Parser {
 			let seq_scaling_list_present_flag = r.read_bit()?;
 			if seq_scaling_list_present_flag {
 				let mut use_default = false;
-				Parser::parse_scaling_list(r, &mut scaling_lisst8x8[i], &mut use_default)?;
+				Parser::parse_scaling_list(r, &mut scaling_list8x8[i], &mut use_default)?;
 
 				if use_default {
-					Parser::fill_default_scaling_list_8x8(&mut scaling_lisst8x8[i], i);
+					Parser::fill_default_scaling_list_8x8(&mut scaling_list8x8[i], i);
 				}
 			} else {
-				Parser::fill_fallback_scaling_list_8x8(scaling_lisst8x8, i, &DEFAULT_8X8_INTRA, &DEFAULT_8X8_INTER);
+				Parser::fill_fallback_scaling_list_8x8(scaling_list8x8, i, &DEFAULT_8X8_INTRA, &DEFAULT_8X8_INTER);
 			}
 		}
 		Ok(())
@@ -2543,7 +2539,7 @@ impl Parser {
 			pt.luma_weight_l0[usize::from(i)] = default_luma_weight;
 		}
 
-		// When luma_weight_l1_flag is equal to 1, luma_weight_l1[i] shall be
+		// When luma_weight_l1_flag is equal to 0, luma_weight_l1[i] shall be
 		// inferred to be equal to 2 ^ luma_log2_weight_denom for
 		// RefPicList1[i].
 		if header.slice_type.is_b() {
@@ -2865,6 +2861,30 @@ mod tests {
 		let mut bytes = Vec::new();
 		sps.write(3, &mut bytes)?;
 		Sps::parse(&bytes[4..])
+	}
+
+	/// 7-19 and 7-20: a monochrome picture crops in single luma samples, not 4:2:0's pairs.
+	#[test]
+	fn monochrome_crops_by_luma_sample() {
+		let sps = SpsBuilder::new()
+			.chroma_format_idc(0)
+			.frame_mbs_only_flag(true)
+			.resolution(100, 66)
+			.build();
+		assert_eq!((sps.frame_crop_right_offset, sps.frame_crop_bottom_offset), (12, 14));
+		assert_eq!(sps.visible_rectangle().max, Point { x: 100, y: 66 });
+	}
+
+	/// A failed write appends nothing, rather than leaving half a NAL unit.
+	#[test]
+	fn a_failed_write_appends_nothing() {
+		let sps = SpsBuilder::new().chroma_format_idc(1).frame_mbs_only_flag(true).build();
+		let mut pps = (*PpsBuilder::new(sps).build()).clone();
+		pps.num_slice_groups_minus1 = 1;
+
+		let mut out = vec![0xaa];
+		assert!(pps.write(3, &mut out).is_err());
+		assert_eq!(out, [0xaa]);
 	}
 
 	/// 7.4.2.1.1.1: a scaling list delta outside its range fails the SPS.
