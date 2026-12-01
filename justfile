@@ -63,20 +63,41 @@ v4l2:
 
 # Time the default members' bench targets with swole, on one core: `just bench` alone,
 # `just bench <commit>` beside that commit's, printing each change. Pass swole's options after
-# the commit, and Cargo's after `--`, such as `just bench main -- -p kodecs-h264-reference` for
-# the OpenH264 and FFmpeg decoders.
+# the commit, and Cargo's after `--`. OpenH264's and FFmpeg's are `just bench-reference`'s.
 [positional-arguments]
 bench *args:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	# Only kodecs-h264-reference's benches read the conformance archives.
-	if [[ " $* " == *kodecs-h264-reference* || " $* " == *" --workspace "* ]]; then
-		{{conformance}}
-	fi
 	swole bench "$@"
 
+# Time kodecs-h264-reference's OpenH264 and FFmpeg decoders like `just bench`, which leaves them
+# out because they read the conformance archives: `just bench-reference [commit] [swole options]`.
+[positional-arguments]
+bench-reference *args:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	for arg in "$@"; do
+		if [[ $arg == -- ]]; then
+			echo 'just bench-reference selects its own Cargo packages; it takes no `--`' >&2
+			exit 1
+		fi
+	done
+	{{conformance}}
+	swole bench "$@" -- -p kodecs-h264-reference
+
+# Prove kodecs-h264-spike's parsers and kernel contracts with Verus, in the flake's .#verus
+# shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
+# so elsewhere this skips, saying so, and the merge queue proves it.
+verify:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	if [ "$(uname -s)" != Linux ]; then
+		echo "just verify: skipped, as Verus runs only on Linux; the merge queue runs it" >&2
+		exit 0
+	fi
+	nix develop .#verus --command cargo verus verify --locked -p kodecs-h264-spike \
+		--target-dir "${CARGO_TARGET_DIR:-target}/verus"
+
 # The gate the merge queue runs (queue-build.yml); run it before pushing.
-ci: check test
+ci: check test verify
 
 # Fix what the checks can fix themselves.
 fix:

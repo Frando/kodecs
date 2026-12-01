@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
 	sys::nvEncodeAPI::{
-		GUID, NV_ENC_BUFFER_FORMAT, NV_ENC_CONFIG, NV_ENC_INITIALIZE_PARAMS, NV_ENC_PARAMS_RC_MODE, NV_ENC_PIC_FLAGS,
+		NV_ENC_BUFFER_FORMAT, NV_ENC_CONFIG, NV_ENC_INITIALIZE_PARAMS, NV_ENC_PARAMS_RC_MODE, NV_ENC_PIC_FLAGS,
 		NV_ENC_PIC_PARAMS, NV_ENC_PIC_PARAMS_VER, NV_ENC_PIC_STRUCT, NV_ENC_RECONFIGURE_PARAMS,
 		NV_ENC_RECONFIGURE_PARAMS_VER,
 	},
@@ -38,7 +38,6 @@ pub struct Session {
 	pub(crate) width: u32,
 	pub(crate) height: u32,
 	pub(crate) buffer_format: NV_ENC_BUFFER_FORMAT,
-	pub(crate) encode_guid: GUID,
 
 	/// The parameters the session was initialized with, retained so
 	/// [`reconfigure`](Self::reconfigure) can resubmit them with one field
@@ -46,9 +45,8 @@ pub struct Session {
 	/// delta.
 	pub(crate) init: NV_ENC_INITIALIZE_PARAMS,
 
-	/// Owned copy of the encode config `init.encodeConfig` points at. Boxed so
-	/// the pointer survives moving the `Session`, and owned because the caller's
-	/// config is borrowed only for the duration of `start_session`. `None` when
+	/// The encode config `init.encodeConfig` points at, taken from the
+	/// `EncoderInitParams`. Boxed so the pointer survives moving the `Session`. `None` when
 	/// the caller supplied no config (NVENC then uses preset defaults, which we
 	/// can't resubmit because we never saw them).
 	pub(crate) config: Option<Box<NV_ENC_CONFIG>>,
@@ -67,7 +65,6 @@ impl Debug for Session {
 			.field("width", &self.width)
 			.field("height", &self.height)
 			.field("buffer_format", &self.buffer_format)
-			.field("encode_guid", &self.encode_guid)
 			.finish_non_exhaustive()
 	}
 }
@@ -466,6 +463,9 @@ impl<I> CompletionDriver for SdkDriver<I> {
 	}
 }
 
+/// A finished submission's bitstream bytes, with its buffers handed back.
+type Finished<D> = (Vec<u8>, <D as CompletionDriver>::Input, <D as CompletionDriver>::Output);
+
 #[derive(Debug)]
 struct Pending<D: CompletionDriver> {
 	driver: D,
@@ -481,7 +481,7 @@ impl<D: CompletionDriver> Pending<D> {
 		}
 	}
 
-	fn finish(&mut self) -> Result<(Vec<u8>, D::Input, D::Output), EncodeError> {
+	fn finish(&mut self) -> Result<Finished<D>, EncodeError> {
 		let (input, mut output) = self.buffers.take().expect("submission buffers");
 		// Wait without sending end-of-stream: flushing here would end the
 		// session, while the caller may still submit further frames.
@@ -765,8 +765,10 @@ mod tests {
 
 	fn refuse_explicit(set: fn(&mut NV_ENC_CONFIG)) {
 		let encoder = encoder();
-		let mut config = NV_ENC_CONFIG::default();
-		config.frameIntervalP = 1;
+		let mut config = NV_ENC_CONFIG {
+			frameIntervalP: 1,
+			..Default::default()
+		};
 		set(&mut config);
 		let mut init = EncoderInitParams::new(NV_ENC_CODEC_H264_GUID, 320, 240);
 		// SAFETY: this config holds no borrowed extension pointers.

@@ -22,8 +22,8 @@ Check first:
 - Nightly (V4L2) and Fuzz had not run yet. Time their first runs, and check whether fuzzing's cold ASan build or its 300 s budget dominates.
 - For each of these that has landed since this run, whether it kept its cost out of the merge gate:
   - kodecs-h264's conformance harness (`kodecs-h264-harness` and `kodecs-h264-reference`, [moq-dev/kodecs#18](https://github.com/moq-dev/kodecs/pull/18)): `just test` checks every conformance stream through a Nix fixed-output fetch (1.6 GB from the ITU when the runner's store lacks it; 21 s compile-cold and 6 s warm `just ci` when it landed), and keeps OpenH264 and libavcodec out of the gate in a non-default member. Check that the runner's store keeps the archives, and the nightly `reference` job's time, most of it the ITU fetch.
-  - The opus differential harness (`quest/m1/opus-safe/harness.md`, [moq-dev/kodecs#19](https://github.com/moq-dev/kodecs/pull/19)): C libopus built from a tarball, and the RFC 8251 test vectors.
-  - The Verus and Kani spike (`quest/m1/kodecs-h264/spike.md`, [moq-dev/kodecs#17](https://github.com/moq-dev/kodecs/pull/17)): `just verify`'s time, if it joins the gate, and whether its shells come from a binary cache.
+  - The opus differential harness (`kodecs-opus-harness`, [moq-dev/kodecs#19](https://github.com/moq-dev/kodecs/pull/19)): C libopus built from a tarball, and the RFC 8251 test vectors.
+  - The Verus spike ([moq-dev/kodecs#17](https://github.com/moq-dev/kodecs/pull/17), verdict in `quest/m1/kodecs-h264/decoder/README.md`): `just verify` is in the gate through the `.#verus` shell; time it, and check whether that shell's toolchain and Verus come from a binary cache.
   - Nightly benches (`quest/m1/bench-nightly.md`): their hosted runtime.
 
 Rejected:

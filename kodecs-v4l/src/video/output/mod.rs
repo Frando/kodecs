@@ -1,7 +1,6 @@
 pub mod parameters;
 pub use parameters::Parameters;
 
-use std::convert::TryFrom;
 use std::{io, mem};
 
 use crate::buffer::Type;
@@ -28,7 +27,7 @@ impl Output for Device {
 				..mem::zeroed()
 			};
 			v4l2::ioctl(
-				self.handle().fd(),
+				self.handle.fd(),
 				v4l2::vidioc::VIDIOC_G_PARM,
 				&mut v4l2_params as *mut _ as *mut std::os::raw::c_void,
 			)?;
@@ -46,7 +45,7 @@ impl Output for Device {
 				},
 			};
 			v4l2::ioctl(
-				self.handle().fd(),
+				self.handle.fd(),
 				v4l2::vidioc::VIDIOC_S_PARM,
 				&mut v4l2_params as *mut _ as *mut std::os::raw::c_void,
 			)?;

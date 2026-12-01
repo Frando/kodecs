@@ -1,0 +1,30 @@
+# The libFuzzer harness that diffs kodecs-opus's decoder against C libopus 1.3.1.
+# `just fuzz opus_decode` drives it, inside the dev shell for the C library, and fuzz.yml
+# runs it nightly for five minutes.
+#
+# The target body lives in kodecs-opus-harness's `fuzz` module, not here, so the crate's own
+# tests replay the regressions on stable.
+[package]
+name = "kodecs-opus-harness-fuzz"
+version = "0.0.0"
+license = "MIT OR Apache-2.0"
+publish = false
+edition = "2024"
+autobins = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[[bin]]
+name = "opus_decode"
+path = "fuzz_targets/opus_decode.rs"
+test = false
+doc = false
+bench = false
+
+[dependencies]
+kodecs-opus-harness = { path = "..", features = ["fuzz"] }
+libfuzzer-sys = "0.4"
+
+# Its own workspace: it builds on nightly, apart from the crates.
+[workspace]

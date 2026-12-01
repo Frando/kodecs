@@ -82,11 +82,75 @@
               };
           in
           pkgs.linkFarm "h264-conformance" (map fetch entries);
+
+        # C libopus, which kodecs-opus-harness loads to check Opus implementations against.
+        # Built as unsafe-libopus's c2rust input was, without SIMD or runtime CPU detection,
+        # and without FMA contraction, which Rust never does, so scalar float code in Rust can
+        # match it bit for bit. opus_compare, an extra program, is the RFC's conformance check.
+        libopus-reference =
+          { version, hash }:
+          pkgs.stdenv.mkDerivation {
+            pname = "libopus-reference";
+            inherit version;
+            src = pkgs.fetchurl {
+              url = "https://downloads.xiph.org/releases/opus/opus-${version}.tar.gz";
+              inherit hash;
+            };
+            configureFlags = [
+              "--disable-static"
+              "--disable-doc"
+              "--disable-asm"
+              "--disable-rtcd"
+              "--disable-intrinsics"
+              "--enable-extra-programs"
+            ];
+            env.NIX_CFLAGS_COMPILE = "-ffp-contract=off";
+            postInstall = ''
+              install -Dm755 opus_compare $out/bin/opus_compare
+            '';
+          };
+        # The version kodecs-opus transpiles.
+        libopus-1_3_1 = libopus-reference {
+          version = "1.3.1";
+          hash = "sha256-ZbWOHiWyoRQVcBRzaj2d/qrY1BvhyBeYZvFEovtE/50=";
+        };
+        # The version opus-pure ports.
+        libopus-1_6_1 = libopus-reference {
+          version = "1.6.1";
+          hash = "sha256-b/y1kyB76SWE3xWzJGbtZLvsmRCfAHyCIF8BlFckEaE=";
+        };
+        # RFC 8251's decoder test vectors.
+        opus-testvectors = pkgs.fetchzip {
+          url = "https://opus-codec.org/static/testvectors/opus_testvectors-rfc8251.tar.gz";
+          hash = "sha256-nywaHvTvy1wbHJEStaTB+KmLGs/3qmEqNQ5O167FgeM=";
+        };
       in
       {
         # The quest CLI alone, to validate the tree without the full shell.
         packages.quest = quest-cli;
         packages.h264-conformance = h264-conformance;
+
+        # `just verify`'s Verus, on its own pinned toolchain (nix/verus.nix), so the
+        # default shell never fetches it. Verus releases only for Linux; elsewhere the
+        # shell refuses to start.
+        devShells.verus =
+          if pkgs.stdenv.hostPlatform.isLinux then
+            let
+              verus = pkgs.callPackage ./nix/verus.nix { inherit (pkgs) rust-bin; };
+            in
+            pkgs.mkShell {
+              packages = [
+                verus
+                verus.toolchain
+              ];
+            }
+          else
+            pkgs.mkShell {
+              shellHook = ''
+                echo "the .#verus shell needs Linux: Verus releases only for it" >&2
+                exit 1
+              '';
+            };
 
         devShells.default = pkgs.mkShell {
           packages = [
@@ -103,7 +167,17 @@
             pkgs.ffmpeg-headless
             pkgs.pkg-config
             pkgs.rustPlatform.bindgenHook
-          ];
+          ]
+          # openh264-sys2 assembles OpenH264's x86 SIMD kernels with NASM and, without it,
+          # silently builds the C++ fallbacks, which would understate the baseline the bench
+          # holds kodecs-h264 to.
+          ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isx86 pkgs.nasm;
+
+          # kodecs-opus-harness's tests, fuzz target, and benches read these, and fail without them.
+          KODECS_LIBOPUS_1_3_1 = "${libopus-1_3_1}/lib/libopus${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
+          KODECS_LIBOPUS_1_6_1 = "${libopus-1_6_1}/lib/libopus${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
+          KODECS_OPUS_COMPARE = "${libopus-1_3_1}/bin/opus_compare";
+          KODECS_OPUS_TESTVECTORS = "${opus-testvectors}";
 
           # The pinned toolchain goes on PATH ahead of the Cargo shim `mbx setup`
           # installs, so put the shim back in front: a bare `cargo` here then

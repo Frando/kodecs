@@ -5,41 +5,6 @@ use std::{io, path::Path};
 
 use crate::v4l2::vidioc;
 
-mod detail {
-	use crate::v4l2::vidioc;
-
-	pub unsafe fn open(path: *const std::os::raw::c_char, flags: i32) -> std::os::raw::c_int {
-		libc::open(path, flags)
-	}
-	pub unsafe fn ioctl(
-		fd: std::os::raw::c_int,
-		request: vidioc::_IOC_TYPE,
-		argp: *mut std::os::raw::c_void,
-	) -> std::os::raw::c_int {
-		/*
-		 * It turns out the libc crate (and libc itself!) defines ioctl() with
-		 * different, incompatible argument types on different platforms. To
-		 * hack around this without conditional compilation, use syscall()
-		 * instead as a drop-in replacement. Details:
-		 * https://github.com/rust-lang/libc/issues/1036
-		 */
-		libc::syscall(libc::SYS_ioctl, fd, request, argp) as std::os::raw::c_int
-	}
-	pub unsafe fn mmap(
-		start: *mut std::os::raw::c_void,
-		length: usize,
-		prot: std::os::raw::c_int,
-		flags: std::os::raw::c_int,
-		fd: std::os::raw::c_int,
-		offset: libc::off_t,
-	) -> *mut std::os::raw::c_void {
-		libc::mmap(start, length, prot, flags, fd, offset)
-	}
-	pub unsafe fn munmap(start: *mut std::os::raw::c_void, length: usize) -> std::os::raw::c_int {
-		libc::munmap(start, length)
-	}
-}
-
 /// Opens the device node at `path`, closed when the returned fd drops.
 ///
 /// In case of errors, the last OS error will be reported, aka errno on Linux.
@@ -61,7 +26,7 @@ pub fn open<P: AsRef<Path>>(path: P, flags: i32) -> io::Result<OwnedFd> {
 	let c_path = CString::new(path.as_ref().as_os_str().as_bytes())
 		.map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
 
-	let fd = unsafe { detail::open(c_path.as_ptr(), flags) };
+	let fd = unsafe { libc::open(c_path.as_ptr(), flags) };
 	if fd == -1 {
 		Err(io::Error::last_os_error())
 	} else {
@@ -70,7 +35,7 @@ pub fn open<P: AsRef<Path>>(path: P, flags: i32) -> io::Result<OwnedFd> {
 	}
 }
 
-/// A convenience wrapper around v4l2_ioctl.
+/// Calls the `ioctl` syscall.
 ///
 /// In case of errors, the last OS error will be reported, aka errno on Linux.
 ///
@@ -111,7 +76,10 @@ pub unsafe fn ioctl(
 	request: vidioc::_IOC_TYPE,
 	argp: *mut std::os::raw::c_void,
 ) -> io::Result<()> {
-	let ret = detail::ioctl(fd, request, argp);
+	// libc declares ioctl() with different argument types per platform, so call it
+	// through syscall() rather than conditionally compiling the cast
+	// (https://github.com/rust-lang/libc/issues/1036).
+	let ret = unsafe { libc::syscall(libc::SYS_ioctl, fd, request, argp) };
 
 	if ret == -1 {
 		Err(io::Error::last_os_error())
@@ -120,7 +88,7 @@ pub unsafe fn ioctl(
 	}
 }
 
-/// A convenience wrapper around v4l2_mmap.
+/// Calls `mmap(2)`.
 ///
 /// In case of errors, the last OS error will be reported, aka errno on Linux.
 ///
@@ -165,7 +133,7 @@ pub unsafe fn mmap(
 	fd: std::os::raw::c_int,
 	offset: libc::off_t,
 ) -> io::Result<*mut std::os::raw::c_void> {
-	let ret = detail::mmap(start, length, prot, flags, fd, offset);
+	let ret = unsafe { libc::mmap(start, length, prot, flags, fd, offset) };
 	if ret as usize == usize::MAX {
 		Err(io::Error::last_os_error())
 	} else {
@@ -173,7 +141,7 @@ pub unsafe fn mmap(
 	}
 }
 
-/// A convenience wrapper around v4l2_munmap.
+/// Calls `munmap(2)`.
 ///
 /// In case of errors, the last OS error will be reported, aka errno on Linux.
 ///
@@ -210,7 +178,7 @@ pub unsafe fn mmap(
 /// }
 /// ```
 pub unsafe fn munmap(start: *mut std::os::raw::c_void, length: usize) -> io::Result<()> {
-	let ret = detail::munmap(start, length);
+	let ret = unsafe { libc::munmap(start, length) };
 	if ret == -1 {
 		Err(io::Error::last_os_error())
 	} else {

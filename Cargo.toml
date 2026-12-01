@@ -4,8 +4,10 @@ members = [
     "kodecs-h264",
     "kodecs-h264-harness",
     "kodecs-h264-reference",
+    "kodecs-h264-spike",
     "kodecs-nvenc",
     "kodecs-opus",
+    "kodecs-opus-harness",
     "kodecs-rtmp",
     "kodecs-v4l",
 ]
@@ -14,8 +16,10 @@ members = [
 default-members = [
     "kodecs-h264",
     "kodecs-h264-harness",
+    "kodecs-h264-spike",
     "kodecs-nvenc",
     "kodecs-opus",
+    "kodecs-opus-harness",
     "kodecs-rtmp",
     "kodecs-v4l",
 ]
@@ -38,9 +42,12 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 # kodecs-h264-harness inflates over a gigabyte of conformance streams in every `just test`, and
 # kodecs-h264-reference decodes them through OpenH264, which unoptimized takes five times as long.
+# kodecs-opus-harness decodes minutes of RFC 8251 test vectors through kodecs-opus's transpiled C,
+# which runs tens of times slower unoptimized.
 [profile.dev.package]
 crc32fast.opt-level = 3
 kodecs-h264-harness.opt-level = 3
 kodecs-h264-reference.opt-level = 3
+kodecs-opus.opt-level = 1
 openh264-sys2.opt-level = 3
 zlib-rs.opt-level = 3

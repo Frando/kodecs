@@ -1,5 +1,5 @@
-//! RTMP timestamps are 32 byte unsigned integers representing the number of milliseconds from
-//! and unknown epoch.
+//! RTMP timestamps are 32-bit unsigned integers representing the number of milliseconds from
+//! an unknown epoch.
 //!
 //! Since it's meant to support streams that can go on forever, timestamps have to work with
 //! time values that overflow and underflow a 32 bit integer but still be able to do comparisons.
@@ -125,7 +125,7 @@ impl Ord for RtmpTimestamp {
 
 impl PartialOrd for RtmpTimestamp {
 	fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-		Some(compare(&self.value, &other.value))
+		Some(self.cmp(other))
 	}
 }
 
@@ -149,7 +149,7 @@ impl PartialOrd<u32> for RtmpTimestamp {
 
 impl PartialOrd<RtmpTimestamp> for u32 {
 	fn partial_cmp(&self, other: &RtmpTimestamp) -> Option<Ordering> {
-		Some(compare(&self, &other.value))
+		Some(compare(self, &other.value))
 	}
 }
 
@@ -196,7 +196,7 @@ mod tests {
 
 	#[test]
 	fn can_add_timestamps_that_overflow_u32() {
-		let time1 = RtmpTimestamp::new(u32::max_value());
+		let time1 = RtmpTimestamp::new(u32::MAX);
 		let time2 = RtmpTimestamp::new(60);
 		let result = time1 + time2;
 
@@ -205,7 +205,7 @@ mod tests {
 
 	#[test]
 	fn can_add_number_to_timestamp_that_overflows_u32() {
-		let time = RtmpTimestamp::new(u32::max_value());
+		let time = RtmpTimestamp::new(u32::MAX);
 		let result = time + 60;
 
 		assert_eq!(result.value, 59);
@@ -234,7 +234,7 @@ mod tests {
 		let time2 = RtmpTimestamp::new(50);
 		let result = time1 - time2;
 
-		assert_eq!(result.value, u32::max_value() - 49);
+		assert_eq!(result.value, u32::MAX - 49);
 	}
 
 	#[test]
@@ -242,7 +242,7 @@ mod tests {
 		let time = RtmpTimestamp::new(0);
 		let result = time - 50;
 
-		assert_eq!(result.value, u32::max_value() - 49);
+		assert_eq!(result.value, u32::MAX - 49);
 	}
 
 	#[test]

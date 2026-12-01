@@ -1,0 +1,323 @@
+//! Checks Opus implementations against C libopus, bit for bit.
+//!
+//! Every implementation sits behind the same [`Decode`] and [`Encode`] traits, built from an
+//! [`Implementation`]: kodecs-opus, C libopus itself, or a candidate to replace kodecs-opus's
+//! transpiled internals. [`stream`] encodes the streams moq-audio produces, [`Pattern`] loses
+//! and resets them as a network does, and [`decode`] plays one through a decoder the way
+//! moq-audio does, so two implementations' output compares sample for sample.
+//!
+//! C libopus loads at runtime from the paths the Nix dev shell exports (see [`libopus`]), so
+//! two versions can share one process. Everything here fails loudly without them.
+
+pub mod libopus;
+mod pure;
+pub mod stream;
+pub mod vectors;
+
+#[cfg(feature = "fuzz")]
+pub mod fuzz;
+
+use std::fmt;
+
+pub use kodecs_opus::{Application, Error, Mapping, Signal};
+
+/// Samples per channel in the longest Opus packet, 120 ms at 48 kHz.
+pub const MAX_FRAME: usize = 5760;
+
+/// A decoder, as moq-audio drives one.
+pub trait Decode {
+	/// Decode `packet` into interleaved `pcm`, returning the samples per channel written.
+	///
+	/// An empty `packet` was lost, and conceals as many samples as `pcm` holds.
+	fn decode(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize, Error>;
+
+	/// Forget all history, keeping the gain.
+	fn reset(&mut self) -> Result<(), Error>;
+}
+
+/// An encoder, as moq-audio drives one.
+pub trait Encode {
+	/// Encode one frame of interleaved `pcm` into `packet`, returning its length.
+	fn encode(&mut self, pcm: &[f32], packet: &mut [u8]) -> Result<usize, Error>;
+
+	/// Forget all history, keeping every setting.
+	fn reset(&mut self) -> Result<(), Error>;
+}
+
+/// What a decoder outputs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecoderConfig {
+	pub sample_rate: u32,
+	pub mapping: Mapping,
+	/// Output gain in Q7.8 dB, as an OpusHead carries it.
+	pub gain: i16,
+}
+
+/// How an encoder codes, with the settings moq-audio's encoder exposes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EncoderConfig {
+	pub sample_rate: u32,
+	/// 1 or 2, or more for a family 1 surround stream, which only C libopus encodes here.
+	pub channels: u8,
+	pub application: Application,
+	pub signal: Signal,
+	pub dtx: bool,
+	/// Bits per second, for the whole stream.
+	pub bitrate: u32,
+}
+
+/// A C libopus release this harness loads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Version {
+	/// The release kodecs-opus transpiles.
+	V1_3_1,
+	/// The release opus-pure ports.
+	V1_6_1,
+}
+
+impl fmt::Display for Version {
+	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+		f.write_str(match self {
+			Self::V1_3_1 => "1.3.1",
+			Self::V1_6_1 => "1.6.1",
+		})
+	}
+}
+
+/// An Opus implementation under test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Implementation {
+	/// This repository's crate: libopus 1.3.1 transpiled by c2rust.
+	KodecsOpus,
+	/// C libopus itself.
+	Libopus(Version),
+	/// The pure-Rust [opus-pure](https://crates.io/crates/opus-pure), a port of libopus 1.6.1.
+	OpusPure,
+}
+
+impl Implementation {
+	/// Every implementation, references included.
+	pub const ALL: [Self; 4] = [
+		Self::KodecsOpus,
+		Self::Libopus(Version::V1_3_1),
+		Self::Libopus(Version::V1_6_1),
+		Self::OpusPure,
+	];
+
+	/// The C release this implementation ports, which it must match bit for bit.
+	pub const fn reference(self) -> Version {
+		match self {
+			Self::KodecsOpus => Version::V1_3_1,
+			Self::Libopus(version) => version,
+			Self::OpusPure => Version::V1_6_1,
+		}
+	}
+
+	/// A decoder for `config`.
+	pub fn decoder(self, config: &DecoderConfig) -> Result<Box<dyn Decode>, Error> {
+		Ok(match self {
+			Self::KodecsOpus => {
+				let mut decoder = kodecs_opus::Decoder::new(config.sample_rate, &config.mapping)?;
+				decoder.set_gain(config.gain)?;
+				Box::new(KodecsDecoder { inner: decoder })
+			}
+			Self::Libopus(version) => Box::new(libopus::Library::load(version).decoder(config)?),
+			Self::OpusPure => Box::new(pure::Decoder::new(config)?),
+		})
+	}
+
+	/// An encoder for `config`.
+	pub fn encoder(self, config: &EncoderConfig) -> Result<Box<dyn Encode>, Error> {
+		Ok(match self {
+			Self::KodecsOpus => {
+				let mut encoder = kodecs_opus::Encoder::new(config.sample_rate, config.channels, config.application)?;
+				encoder.set_bitrate(config.bitrate)?;
+				encoder.set_signal(config.signal)?;
+				encoder.set_dtx(config.dtx)?;
+				Box::new(KodecsEncoder { inner: encoder })
+			}
+			Self::Libopus(version) => Box::new(libopus::Library::load(version).encoder(config)?),
+			Self::OpusPure => Box::new(pure::Encoder::new(config)?),
+		})
+	}
+}
+
+impl fmt::Display for Implementation {
+	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+		match self {
+			Self::KodecsOpus => f.write_str("kodecs-opus"),
+			Self::Libopus(version) => write!(f, "libopus-{version}"),
+			Self::OpusPure => f.write_str("opus-pure"),
+		}
+	}
+}
+
+struct KodecsDecoder {
+	inner: kodecs_opus::Decoder,
+}
+
+impl Decode for KodecsDecoder {
+	fn decode(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize, Error> {
+		self.inner.decode_float(packet, pcm)
+	}
+
+	fn reset(&mut self) -> Result<(), Error> {
+		self.inner.reset()
+	}
+}
+
+struct KodecsEncoder {
+	inner: kodecs_opus::Encoder,
+}
+
+impl Encode for KodecsEncoder {
+	fn encode(&mut self, pcm: &[f32], packet: &mut [u8]) -> Result<usize, Error> {
+		self.inner.encode_float(pcm, packet)
+	}
+
+	fn reset(&mut self) -> Result<(), Error> {
+		self.inner.reset()
+	}
+}
+
+/// What happens to a stream on its way to the decoder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Pattern {
+	/// Every packet arrives.
+	Clean,
+	/// Isolated packets go missing.
+	Single,
+	/// Runs of 6 packets go missing.
+	Burst,
+	/// One run of 10 packets goes missing.
+	Long,
+	/// The decoder resets halfway, as moq-audio's does on a discontinuity.
+	Reset,
+}
+
+impl Pattern {
+	pub const ALL: [Self; 5] = [Self::Clean, Self::Single, Self::Burst, Self::Long, Self::Reset];
+
+	/// Whether the packet at `index` is lost.
+	pub fn lost(self, index: usize) -> bool {
+		match self {
+			Self::Clean | Self::Reset => false,
+			Self::Single => index % 9 == 4,
+			Self::Burst => (20..26).contains(&index) || (60..66).contains(&index),
+			Self::Long => (30..40).contains(&index),
+		}
+	}
+}
+
+impl fmt::Display for Pattern {
+	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+		f.write_str(match self {
+			Self::Clean => "clean",
+			Self::Single => "single",
+			Self::Burst => "burst",
+			Self::Long => "long",
+			Self::Reset => "reset",
+		})
+	}
+}
+
+/// Decode `packets` through `decoder` under `pattern`, as moq-audio does, returning the
+/// interleaved output.
+///
+/// A lost packet conceals as many samples as the last packet that decoded held; a loss
+/// before any packet decoded has no length to conceal, so it is skipped.
+pub fn decode(
+	decoder: &mut dyn Decode,
+	channels: usize,
+	packets: &[Vec<u8>],
+	pattern: Pattern,
+) -> Result<Vec<f32>, Error> {
+	let mut out = Vec::new();
+	let mut pcm = vec![0.0; MAX_FRAME * channels];
+	let mut last = None;
+	for (index, packet) in packets.iter().enumerate() {
+		if pattern == Pattern::Reset && index == packets.len() / 2 {
+			decoder.reset()?;
+			last = None;
+		}
+		let samples = if pattern.lost(index) {
+			let Some(last) = last else { continue };
+			decoder.decode(&[], &mut pcm[..last * channels])?
+		} else {
+			let samples = decoder.decode(packet, &mut pcm)?;
+			last = Some(samples);
+			samples
+		};
+		out.extend_from_slice(&pcm[..samples * channels]);
+	}
+	Ok(out)
+}
+
+/// How two decodes of the same stream differ.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Diff {
+	/// Samples whose bits differ, counting any length mismatch as differing.
+	pub differing: usize,
+	/// The index of the first differing sample.
+	pub first: Option<usize>,
+	/// The largest absolute difference.
+	pub max: f32,
+	/// The signal to noise ratio in dB of `actual` against `expected`, infinite when equal.
+	/// Samples one has past the other's end count as noise.
+	pub snr: f64,
+}
+
+impl Diff {
+	/// Compare `actual` against `expected`.
+	pub fn new(expected: &[f32], actual: &[f32]) -> Self {
+		let mut diff = Self {
+			differing: expected.len().abs_diff(actual.len()),
+			..Self::default()
+		};
+		let (mut signal, mut noise) = (0.0f64, 0.0f64);
+		for (index, (&e, &a)) in expected.iter().zip(actual).enumerate() {
+			signal += f64::from(e) * f64::from(e);
+			noise += (f64::from(e) - f64::from(a)).powi(2);
+			if e.to_bits() != a.to_bits() {
+				diff.differing += 1;
+				diff.first.get_or_insert(index);
+				diff.max = diff.max.max((e - a).abs());
+			}
+		}
+		let common = expected.len().min(actual.len());
+		for &e in &expected[common..] {
+			signal += f64::from(e) * f64::from(e);
+			noise += f64::from(e) * f64::from(e);
+		}
+		for &a in &actual[common..] {
+			noise += f64::from(a) * f64::from(a);
+		}
+		if diff.differing > 0 && diff.first.is_none() {
+			diff.first = Some(common);
+		}
+		diff.snr = if noise == 0.0 {
+			f64::INFINITY
+		} else {
+			10.0 * (signal / noise).log10()
+		};
+		diff
+	}
+
+	/// Whether the two are bit for bit equal.
+	pub fn exact(&self) -> bool {
+		self.differing == 0
+	}
+}
+
+impl fmt::Display for Diff {
+	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+		match self.first {
+			None => f.write_str("exact"),
+			Some(first) => write!(
+				f,
+				"{} samples differ from {first}, max {:.3e}, SNR {:.1} dB",
+				self.differing, self.max, self.snr
+			),
+		}
+	}
+}

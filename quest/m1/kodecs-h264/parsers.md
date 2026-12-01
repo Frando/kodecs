@@ -13,8 +13,10 @@ violation the old parser accepted.
 
 ## Plan
 
-- Start from what survives the [spike](/quest/m1/kodecs-h264/spike.md), and
-  cover every field moq-dev/moq reads today: moq-mux (catalog, VUI,
+- Start from the spike's parsers in `kodecs-h264-spike/` (its README lists
+  the differences fuzzing found, and the
+  [decoder epic's](/quest/m1/kodecs-h264/decoder/README.md) Plan its verdict),
+  and cover every field moq-dev/moq reads today: moq-mux (catalog, VUI,
   parameter-set ids, SEI recovery points, MPEG-TS timing), moq-video (color,
   output order), and moq-vaapi (its decoder's SPS, PPS, and slice headers).
 - Keep the public names those callers use where the new shape allows. Record
@@ -29,7 +31,16 @@ violation the old parser accepted.
   builders, and writer at once.
 - The derived code remains until relicense deletes it, so the crate stays
   BSD-3-Clause until then.
-
-## Required
-
-- [Spike](/quest/m1/kodecs-h264/spike.md) - the proof approach and first parsers this finishes
+- The spike's fuzz corpus wasn't committed: grow it by running the spike's
+  differential target (its README has the command) before moving the parsers
+  out. Delete the spike's parser modules and its differential target once
+  they have moved, and have `just verify` verify kodecs-h264 as well as the
+  spike, whose `mc` module and its proofs stay for
+  [baseline](/quest/m1/kodecs-h264/decoder/baseline.md).
+- The spike refuses a NAL unit whose last byte is zero (7.4.1). Annex B
+  framing strips those as trailing zeros, but length-prefixed (avcC) input
+  keeps a muxer's padding, so trim trailing zeros at the API boundary the
+  same way.
+- Decided 2026-12-01 (maintainer, /quest-run): ✅ plain Rust with erased
+  proof attributes, as kio does, so downstream builds compile no Verus crate
+  (rejected: `verus! {}` blocks with `vstd` as a dependency).
