@@ -45,7 +45,7 @@ v4l2:
 
 # Time every bench target with swole, on one core: `just bench` alone, `just bench <commit>`
 # beside that commit's, printing each change. Pass swole's options after the commit, and
-# Cargo's after `--`, such as `just bench main -- -p kodecs-h264-harness`.
+# Cargo's after `--`, such as `just bench main -- -p kodecs-rtmp`.
 [positional-arguments]
 bench *args:
 	swole bench "$@"
