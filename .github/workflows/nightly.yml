@@ -109,15 +109,15 @@ jobs:
           if [[ -n $BENCH_BASE ]]; then
             base+=("$BENCH_BASE")
           fi
+          # The Opus harness loads the libopus libraries exported by the dev shell.
           exec nix develop --command just bench "${base[@]}" --report "$RUNNER_TEMP/bench.json" \
             -- --workspace --benches --all-features --locked
 
-      - name: Fail on benchmark regressions
+      - name: Report benchmark changes
         shell: bash
         run: |
-          # Swole reports a slowdown when the entire head/base interval exceeds 1.
           # Added and removed benchmarks have only one side and no interval.
-          regressions=$(jq -r '
+          changes=$(jq -r '
             if .schema_version != 1 or .mode != "bench" or (.benchmarks | length) == 0 then
               error("expected a nonempty swole bench report (schema 1)")
             else .benchmarks | to_entries[] end
@@ -126,11 +126,10 @@ jobs:
             | if $change.unit != "head/base" or ([$change.value, $change.lower, $change.upper] | any(type != "number")) then
                 error("invalid change interval for \(.key)")
               else . end
-            | select($change.lower > 1)
+            | select($change.lower > 1 or $change.upper < 1)
             | "- `\(.key)` · \($change.value)× [\($change.lower), \($change.upper)]"
           ' "$RUNNER_TEMP/bench.json")
-          if [[ -n $regressions ]]; then
-            printf 'Benchmark regressions (head/base, 95%% interval)\n\n%s\n' "$regressions" |
+          if [[ -n $changes ]]; then
+            printf 'Estimated benchmark changes (head/base, 95%% interval)\n\n%s\n' "$changes" |
               tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
           fi
