@@ -1,0 +1,13 @@
+# Sessions read time only through kio's ambient clock, so a simulated clock drives them in tests.
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "read the ambient clock: kio::clock::now()" },
+    { path = "std::time::Instant::elapsed", reason = "read the ambient clock: kio::clock::Instant::elapsed()" },
+    { path = "std::time::SystemTime::now", reason = "read the ambient clock: kio::clock::wall()" },
+    { path = "std::time::SystemTime::elapsed", reason = "wall time never measures elapsed time" },
+    { path = "std::thread::sleep", reason = "sleep on the ambient clock: kio::clock::sleep()" },
+]
+
+disallowed-types = [
+    { path = "std::time::SystemTime", reason = "use kio::clock::Wall" },
+    { path = "std::time::Instant", reason = "use kio::clock::Instant" },
+]
