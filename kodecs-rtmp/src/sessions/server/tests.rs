@@ -86,6 +86,169 @@ fn a_stream_has_one_authorization_and_cannot_be_replaced() {
 	assert!(session.accept_request(1).is_err());
 }
 
+/// A rejected connection answers `_error` with the application's code and ends the session,
+/// so nothing the peer sends afterward reaches authorization.
+#[test]
+fn a_rejected_connection_authorizes_nothing_after() {
+	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
+	let payload = create_connect_message(TEST_APP_NAME.to_owned(), 0, 0, 0.0);
+	let packet = serializer.serialize(&payload, true, false).unwrap();
+	let results = session.handle_input(&packet.bytes).unwrap();
+	let (_, events) = split_results(&mut deserializer, results);
+	let [ServerSessionEvent::ConnectionRequested { request_id, .. }] = events[..] else {
+		panic!("expected a connection request, got {events:?}");
+	};
+
+	let results = session
+		.reject_request(request_id, "NetConnection.Connect.Rejected", "bad key")
+		.unwrap();
+	let (responses, events) = split_results(&mut deserializer, results);
+	assert!(events.is_empty());
+	verify_is_error(&responses, 1.0, 0, "NetConnection.Connect.Rejected", "bad key");
+	assert!(session.accept_request(request_id).is_err());
+	assert!(session.reject_request(request_id, "again", "again").is_err());
+
+	for (name, stream_id) in [("createStream", 0), ("publish", 1), ("play", 1)] {
+		let (responses, events) = send_command(name, stream_id, &mut session, &mut serializer, &mut deserializer);
+		assert!(
+			events.is_empty(),
+			"{name} after a rejected connection raised {events:?}"
+		);
+		assert!(
+			matches!(&responses[..], [(_, RtmpMessage::Amf0Command { command_name, .. })] if command_name == "_error")
+		);
+	}
+}
+
+/// A rejected publish or play answers `_error` on its stream and ends the session, so a retry
+/// on the same connection reaches no authorization either.
+#[test]
+fn a_rejected_stream_request_authorizes_no_retry() {
+	for name in ["publish", "play"] {
+		let (mut deserializer, mut serializer, mut session) = common_basic_setup();
+		perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
+		let stream_id = create_active_stream(&mut session, &mut serializer, &mut deserializer);
+		let (_, events) = send_command(name, stream_id, &mut session, &mut serializer, &mut deserializer);
+		let request_id = match events[..] {
+			[ServerSessionEvent::PublishStreamRequested { request_id, .. }]
+			| [ServerSessionEvent::PlayStreamRequested { request_id, .. }] => request_id,
+			_ => panic!("expected a {name} request, got {events:?}"),
+		};
+
+		let results = session
+			.reject_request(request_id, "NetStream.Publish.BadName", "taken")
+			.unwrap();
+		let (responses, _) = split_results(&mut deserializer, results);
+		verify_is_error(&responses, 0.0, stream_id, "NetStream.Publish.BadName", "taken");
+		assert!(session.accept_request(request_id).is_err());
+
+		let (_, events) = send_command(name, stream_id, &mut session, &mut serializer, &mut deserializer);
+		assert!(events.is_empty(), "a {name} retry after rejection raised {events:?}");
+	}
+}
+
+/// A peer's SetChunkSize applies to the chunks after it in the same read: OBS sends one right
+/// before messages longer than the default 128-byte chunk.
+#[test]
+fn a_peer_chunk_size_applies_within_the_read() {
+	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
+	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
+	let stream_id = create_active_stream(&mut session, &mut serializer, &mut deserializer);
+	start_publishing(
+		TEST_STREAM_KEY,
+		stream_id,
+		&mut session,
+		&mut serializer,
+		&mut deserializer,
+	);
+
+	let mut input = BytesMut::from(
+		&serializer
+			.set_max_chunk_size(4096, RtmpTimestamp::new(0))
+			.unwrap()
+			.bytes[..],
+	);
+	let video = Bytes::from(vec![7_u8; 3000]);
+	let payload = RtmpMessage::VideoData { data: video.clone() }
+		.into_message_payload(RtmpTimestamp::new(1234), stream_id)
+		.unwrap();
+	let packet = serializer.serialize(&payload, false, false).unwrap();
+	// One chunk at the new size; at the default it would be 24.
+	assert!(packet.bytes.len() < video.len() + 20);
+	input.extend_from_slice(&packet.bytes);
+
+	let results = session.handle_input(&input).unwrap();
+	let (_, events) = split_results(&mut deserializer, results);
+	assert!(
+		matches!(&events[..], [ServerSessionEvent::VideoDataReceived { data, .. }] if *data == video),
+		"{events:?}"
+	);
+}
+
+/// Sends the command `name` on `stream_id` with a stream key and the arguments it needs.
+fn send_command(
+	name: &str,
+	stream_id: u32,
+	session: &mut ServerSession,
+	serializer: &mut ChunkSerializer,
+	deserializer: &mut ChunkDeserializer,
+) -> (Vec<(MessagePayload, RtmpMessage)>, Vec<ServerSessionEvent>) {
+	let additional_arguments = match name {
+		"createStream" => Vec::new(),
+		"publish" => vec![
+			Amf0Value::Utf8String(TEST_STREAM_KEY.to_owned()),
+			Amf0Value::Utf8String("live".to_owned()),
+		],
+		_ => vec![Amf0Value::Utf8String(TEST_STREAM_KEY.to_owned())],
+	};
+	let message = RtmpMessage::Amf0Command {
+		command_name: name.to_owned(),
+		transaction_id: 5.0,
+		command_object: Amf0Value::Null,
+		additional_arguments,
+	};
+	let payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
+	let packet = serializer.serialize(&payload, true, false).unwrap();
+	let results = session.handle_input(&packet.bytes).unwrap();
+	split_results(deserializer, results)
+}
+
+/// Asserts `responses` is one `_error` for `transaction_id` on `stream_id`, carrying `code` and
+/// `description`.
+fn verify_is_error(
+	responses: &[(MessagePayload, RtmpMessage)],
+	transaction_id: f64,
+	stream_id: u32,
+	code: &str,
+	description: &str,
+) {
+	let [
+		(
+			payload,
+			RtmpMessage::Amf0Command {
+				command_name,
+				transaction_id: id,
+				additional_arguments,
+				..
+			},
+		),
+	] = responses
+	else {
+		panic!("expected one command, got {responses:?}");
+	};
+	assert_eq!(command_name, "_error");
+	assert_eq!(*id, transaction_id);
+	assert_eq!(payload.message_stream_id, stream_id);
+	let [Amf0Value::Object(properties)] = &additional_arguments[..] else {
+		panic!("expected a status object, got {additional_arguments:?}");
+	};
+	assert_eq!(properties.get("code"), Some(&Amf0Value::Utf8String(code.to_owned())));
+	assert_eq!(
+		properties.get("description"),
+		Some(&Amf0Value::Utf8String(description.to_owned()))
+	);
+}
+
 #[test]
 fn new_config_creates_initial_responses() {
 	let config = get_basic_config();
