@@ -1,7 +1,7 @@
 //! The differential fuzz target's body: the same NAL units through the new parsers and
 //! kodecs-h264's cros-codecs-derived ones, failing where they disagree.
 //!
-//! A disagreement is tolerated only where [`explained`] confirms, from the old parser's own
+//! A disagreement is tolerated only where an `explain_*` function confirms, from the old parser's own
 //! values, that the new parser refused for a reason the specification gives: the difference is
 //! then a violation the old parser accepts, listed in the crate's README.
 
@@ -43,16 +43,18 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 		// parses, so accepts forbidden sequences where they fall after it, as in slice data.
 		if bytes[0] & 0x80 != 0 || forbidden(&bytes[1..]) {
 			if unit != Err(Error::Range) {
-				return Err(format!("NAL {index} ({kind:?}): parsed despite breaking 7.4.1: {unit:?}"));
+				return Err(format!(
+					"NAL {index} ({kind:?}): parsed despite breaking 7.4.1: {unit:?}"
+				));
 			}
-			if kind == old::NaluType::Sps {
-				if let Ok(theirs) = old.parse_sps(&nalu) {
-					tainted_sps[usize::from(theirs.seq_parameter_set_id)] = true;
-				}
-			} else if kind == old::NaluType::Pps {
-				if let Ok(theirs) = old.parse_pps(&nalu) {
-					tainted_pps[usize::from(theirs.pic_parameter_set_id)] = true;
-				}
+			if kind == old::NaluType::Sps
+				&& let Ok(theirs) = old.parse_sps(&nalu)
+			{
+				tainted_sps[usize::from(theirs.seq_parameter_set_id)] = true;
+			} else if kind == old::NaluType::Pps
+				&& let Ok(theirs) = old.parse_pps(&nalu)
+			{
+				tainted_pps[usize::from(theirs.pic_parameter_set_id)] = true;
 			}
 			continue;
 		}
@@ -60,10 +62,17 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 		match kind {
 			old::NaluType::Sps => {
 				let theirs = old.parse_sps(&nalu).cloned();
-				let explained = check("SPS", &unit, &theirs, |ours| match (ours, &theirs) {
-					(Unit::Sps(id), Ok(theirs)) => sps(new.sps(*id).unwrap(), theirs),
-					_ => Err(format!("SPS parsed to {ours:?}")),
-				}, |err, theirs| explain_sps(err, theirs)).map_err(at)?;
+				let explained = check(
+					"SPS",
+					&unit,
+					&theirs,
+					|ours| match (ours, &theirs) {
+						(Unit::Sps(id), Ok(theirs)) => sps(new.sps(*id).unwrap(), theirs),
+						_ => Err(format!("SPS parsed to {ours:?}")),
+					},
+					|err, theirs| explain_sps(err, theirs),
+				)
+				.map_err(at)?;
 				if let Ok(theirs) = &theirs {
 					tainted_sps[usize::from(theirs.seq_parameter_set_id)] = explained;
 				}
@@ -78,10 +87,17 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 					tainted_pps[usize::from(id)] = true;
 					continue;
 				}
-				let explained = check("PPS", &unit, &theirs, |ours| match (ours, &theirs) {
-					(Unit::Pps(id), Ok(theirs)) => pps(new.pps(*id).unwrap(), theirs),
-					_ => Err(format!("PPS parsed to {ours:?}")),
-				}, |err, theirs| explain_pps(err, theirs)).map_err(at)?;
+				let explained = check(
+					"PPS",
+					&unit,
+					&theirs,
+					|ours| match (ours, &theirs) {
+						(Unit::Pps(id), Ok(theirs)) => pps(new.pps(*id).unwrap(), theirs),
+						_ => Err(format!("PPS parsed to {ours:?}")),
+					},
+					|err, theirs| explain_pps(err, theirs),
+				)
+				.map_err(at)?;
 				if let Ok(theirs) = &theirs {
 					tainted_pps[usize::from(theirs.pic_parameter_set_id)] = explained;
 				}
@@ -96,10 +112,17 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 				}
 				let theirs = old.parse_slice_header(nalu.clone()).map(|slice| slice.header);
 				let pps_of = |header: &old::SliceHeader| old.get_pps(header.pic_parameter_set_id).cloned();
-				check("slice header", &unit, &theirs, |ours| match (ours, &theirs) {
-					(Unit::Slice(ours), Ok(theirs)) => slice(ours, theirs, &pps_of(theirs).unwrap()),
-					_ => Err(format!("slice parsed to {ours:?}")),
-				}, |err, theirs| explain_slice(err, bytes, theirs, &pps_of(theirs).unwrap())).map_err(at)?;
+				check(
+					"slice header",
+					&unit,
+					&theirs,
+					|ours| match (ours, &theirs) {
+						(Unit::Slice(ours), Ok(theirs)) => slice(ours, theirs, &pps_of(theirs).unwrap()),
+						_ => Err(format!("slice parsed to {ours:?}")),
+					},
+					|err, theirs| explain_slice(err, bytes, theirs, &pps_of(theirs).unwrap()),
+				)
+				.map_err(at)?;
 			}
 			_ => {}
 		}
@@ -119,12 +142,16 @@ fn check<T: std::fmt::Debug>(
 	match (ours, theirs) {
 		(Ok(ours), Ok(_)) => equal(ours).map(|()| false).map_err(|field| format!("{what}: {field}")),
 		(Err(_), Err(_)) => Ok(false),
-		(Ok(ours), Err(err)) => Err(format!("{what}: the old parser refused ({err}) what parsed to {ours:?}")),
+		(Ok(ours), Err(err)) => Err(format!(
+			"{what}: the old parser refused ({err}) what parsed to {ours:?}"
+		)),
 		(Err(err), Ok(theirs)) if explained(*err, theirs) => Ok(true),
 		(Err(err), Ok(theirs)) => {
 			let mut theirs = format!("{theirs:?}");
 			theirs.truncate(3000);
-			Err(format!("{what}: refused ({err:?}) what the old parser read as {theirs}"))
+			Err(format!(
+				"{what}: refused ({err:?}) what the old parser read as {theirs}"
+			))
 		}
 	}
 }
@@ -152,16 +179,28 @@ fn sps(ours: &Sps, theirs: &old::Sps) -> Result<(), String> {
 	}
 	same!("level_idc", ours.level_idc, theirs.level_idc);
 	same!("seq_parameter_set_id", ours.id, theirs.seq_parameter_set_id);
-	same!("seq_scaling_matrix_present_flag", ours.scaling.is_some(), theirs.seq_scaling_matrix_present_flag);
+	same!(
+		"seq_scaling_matrix_present_flag",
+		ours.scaling.is_some(),
+		theirs.seq_scaling_matrix_present_flag
+	);
 	if let Some(m) = &ours.scaling {
 		same!("scaling lists 4x4", m.lists_4x4, theirs.scaling_lists_4x4.concat());
 		same!("scaling lists 8x8", m.lists_8x8, theirs.scaling_lists_8x8[..2].concat());
 	}
-	same!("log2_max_frame_num_minus4", ours.log2_max_frame_num - 4, theirs.log2_max_frame_num_minus4);
+	same!(
+		"log2_max_frame_num_minus4",
+		ours.log2_max_frame_num - 4,
+		theirs.log2_max_frame_num_minus4
+	);
 	match &ours.pic_order_cnt {
 		PicOrderCnt::Lsb { log2_max_lsb } => {
 			same!("pic_order_cnt_type", 0, theirs.pic_order_cnt_type);
-			same!("log2_max_pic_order_cnt_lsb_minus4", log2_max_lsb - 4, theirs.log2_max_pic_order_cnt_lsb_minus4);
+			same!(
+				"log2_max_pic_order_cnt_lsb_minus4",
+				log2_max_lsb - 4,
+				theirs.log2_max_pic_order_cnt_lsb_minus4
+			);
 		}
 		PicOrderCnt::Cycle {
 			delta_always_zero,
@@ -170,8 +209,16 @@ fn sps(ours: &Sps, theirs: &old::Sps) -> Result<(), String> {
 			offset_for_ref_frame,
 		} => {
 			same!("pic_order_cnt_type", 1, theirs.pic_order_cnt_type);
-			same!("delta_pic_order_always_zero_flag", *delta_always_zero, theirs.delta_pic_order_always_zero_flag);
-			same!("offset_for_non_ref_pic", *offset_for_non_ref_pic, theirs.offset_for_non_ref_pic);
+			same!(
+				"delta_pic_order_always_zero_flag",
+				*delta_always_zero,
+				theirs.delta_pic_order_always_zero_flag
+			);
+			same!(
+				"offset_for_non_ref_pic",
+				*offset_for_non_ref_pic,
+				theirs.offset_for_non_ref_pic
+			);
 			same!(
 				"offset_for_top_to_bottom_field",
 				*offset_for_top_to_bottom_field,
@@ -191,9 +238,21 @@ fn sps(ours: &Sps, theirs: &old::Sps) -> Result<(), String> {
 		ours.gaps_in_frame_num_allowed,
 		theirs.gaps_in_frame_num_value_allowed_flag
 	);
-	same!("pic_width_in_mbs_minus1", ours.width_mbs - 1, u32::from(theirs.pic_width_in_mbs_minus1));
-	same!("pic_height_in_map_units_minus1", ours.height_mbs - 1, u32::from(theirs.pic_height_in_map_units_minus1));
-	same!("direct_8x8_inference_flag", ours.direct_8x8_inference, theirs.direct_8x8_inference_flag);
+	same!(
+		"pic_width_in_mbs_minus1",
+		ours.width_mbs - 1,
+		u32::from(theirs.pic_width_in_mbs_minus1)
+	);
+	same!(
+		"pic_height_in_map_units_minus1",
+		ours.height_mbs - 1,
+		u32::from(theirs.pic_height_in_map_units_minus1)
+	);
+	same!(
+		"direct_8x8_inference_flag",
+		ours.direct_8x8_inference,
+		theirs.direct_8x8_inference_flag
+	);
 	same!("frame_cropping_flag", ours.crop.is_some(), theirs.frame_cropping_flag);
 	if let Some(crop) = ours.crop {
 		same!(
@@ -207,7 +266,11 @@ fn sps(ours: &Sps, theirs: &old::Sps) -> Result<(), String> {
 			]
 		);
 	}
-	same!("vui_parameters_present_flag", ours.vui.is_some(), theirs.vui_parameters_present_flag);
+	same!(
+		"vui_parameters_present_flag",
+		ours.vui.is_some(),
+		theirs.vui_parameters_present_flag
+	);
 	if let Some(vui) = &ours.vui {
 		let theirs = &theirs.vui_parameters;
 		same!(
@@ -218,45 +281,94 @@ fn sps(ours: &Sps, theirs: &old::Sps) -> Result<(), String> {
 		if let Some(ar) = vui.aspect_ratio {
 			same!("aspect_ratio_idc", ar.idc, theirs.aspect_ratio_idc);
 			if ar.idc == 255 {
-				same!("sar", (ar.sar_width, ar.sar_height), (theirs.sar_width, theirs.sar_height));
+				same!(
+					"sar",
+					(ar.sar_width, ar.sar_height),
+					(theirs.sar_width, theirs.sar_height)
+				);
 			}
 		}
-		same!("overscan_info_present_flag", vui.overscan_appropriate.is_some(), theirs.overscan_info_present_flag);
+		same!(
+			"overscan_info_present_flag",
+			vui.overscan_appropriate.is_some(),
+			theirs.overscan_info_present_flag
+		);
 		if let Some(appropriate) = vui.overscan_appropriate {
-			same!("overscan_appropriate_flag", appropriate, theirs.overscan_appropriate_flag);
+			same!(
+				"overscan_appropriate_flag",
+				appropriate,
+				theirs.overscan_appropriate_flag
+			);
 		}
-		same!("video_signal_type_present_flag", vui.video_signal.is_some(), theirs.video_signal_type_present_flag);
+		same!(
+			"video_signal_type_present_flag",
+			vui.video_signal.is_some(),
+			theirs.video_signal_type_present_flag
+		);
 		if let Some(signal) = vui.video_signal {
 			same!("video_format", signal.video_format, theirs.video_format);
 			same!("video_full_range_flag", signal.full_range, theirs.video_full_range_flag);
-			same!("colour_description_present_flag", signal.colour.is_some(), theirs.colour_description_present_flag);
+			same!(
+				"colour_description_present_flag",
+				signal.colour.is_some(),
+				theirs.colour_description_present_flag
+			);
 			if let Some(c) = signal.colour {
 				same!(
 					"colour description",
 					(c.primaries, c.transfer, c.matrix),
-					(theirs.colour_primaries, theirs.transfer_characteristics, theirs.matrix_coefficients)
+					(
+						theirs.colour_primaries,
+						theirs.transfer_characteristics,
+						theirs.matrix_coefficients
+					)
 				);
 			}
 		}
-		same!("chroma_loc_info_present_flag", vui.chroma_loc.is_some(), theirs.chroma_loc_info_present_flag);
+		same!(
+			"chroma_loc_info_present_flag",
+			vui.chroma_loc.is_some(),
+			theirs.chroma_loc_info_present_flag
+		);
 		if let Some(loc) = vui.chroma_loc {
 			same!(
 				"chroma_sample_loc_type",
 				loc,
-				[theirs.chroma_sample_loc_type_top_field, theirs.chroma_sample_loc_type_bottom_field]
+				[
+					theirs.chroma_sample_loc_type_top_field,
+					theirs.chroma_sample_loc_type_bottom_field
+				]
 			);
 		}
-		same!("timing_info_present_flag", vui.timing.is_some(), theirs.timing_info_present_flag);
+		same!(
+			"timing_info_present_flag",
+			vui.timing.is_some(),
+			theirs.timing_info_present_flag
+		);
 		if let Some(t) = vui.timing {
 			same!(
 				"timing",
 				(t.num_units_in_tick, t.time_scale, t.fixed_frame_rate),
-				(theirs.num_units_in_tick, theirs.time_scale, theirs.fixed_frame_rate_flag)
+				(
+					theirs.num_units_in_tick,
+					theirs.time_scale,
+					theirs.fixed_frame_rate_flag
+				)
 			);
 		}
 		for (name, ours, present, theirs) in [
-			("nal_hrd", &vui.nal_hrd, theirs.nal_hrd_parameters_present_flag, &theirs.nal_hrd_parameters),
-			("vcl_hrd", &vui.vcl_hrd, theirs.vcl_hrd_parameters_present_flag, &theirs.vcl_hrd_parameters),
+			(
+				"nal_hrd",
+				&vui.nal_hrd,
+				theirs.nal_hrd_parameters_present_flag,
+				&theirs.nal_hrd_parameters,
+			),
+			(
+				"vcl_hrd",
+				&vui.vcl_hrd,
+				theirs.vcl_hrd_parameters_present_flag,
+				&theirs.vcl_hrd_parameters,
+			),
 		] {
 			same!(name, ours.is_some(), present);
 			if let Some(h) = ours {
@@ -268,7 +380,11 @@ fn sps(ours: &Sps, theirs: &old::Sps) -> Result<(), String> {
 					same!(
 						"cpb",
 						(cpb.bit_rate_value_minus1, cpb.cpb_size_value_minus1, cpb.cbr),
-						(theirs.bit_rate_value_minus1[i], theirs.cpb_size_value_minus1[i], theirs.cbr_flag[i])
+						(
+							theirs.bit_rate_value_minus1[i],
+							theirs.cpb_size_value_minus1[i],
+							theirs.cbr_flag[i]
+						)
 					);
 				}
 				same!(
@@ -291,8 +407,16 @@ fn sps(ours: &Sps, theirs: &old::Sps) -> Result<(), String> {
 		if vui.nal_hrd.is_some() || vui.vcl_hrd.is_some() {
 			same!("low_delay_hrd_flag", vui.low_delay_hrd, theirs.low_delay_hrd_flag);
 		}
-		same!("pic_struct_present_flag", vui.pic_struct_present, theirs.pic_struct_present_flag);
-		same!("bitstream_restriction_flag", vui.restriction.is_some(), theirs.bitstream_restriction_flag);
+		same!(
+			"pic_struct_present_flag",
+			vui.pic_struct_present,
+			theirs.pic_struct_present_flag
+		);
+		same!(
+			"bitstream_restriction_flag",
+			vui.restriction.is_some(),
+			theirs.bitstream_restriction_flag
+		);
 		if let Some(b) = vui.restriction {
 			same!(
 				"bitstream_restriction",
@@ -323,7 +447,11 @@ fn sps(ours: &Sps, theirs: &old::Sps) -> Result<(), String> {
 fn pps(ours: &Pps, theirs: &old::Pps) -> Result<(), String> {
 	same!("pic_parameter_set_id", ours.id, theirs.pic_parameter_set_id);
 	same!("seq_parameter_set_id", ours.sps_id, theirs.sps.seq_parameter_set_id);
-	same!("entropy_coding_mode_flag", ours.entropy_coding_mode, theirs.entropy_coding_mode_flag);
+	same!(
+		"entropy_coding_mode_flag",
+		ours.entropy_coding_mode,
+		theirs.entropy_coding_mode_flag
+	);
 	same!(
 		"bottom_field_pic_order_in_frame_present_flag",
 		ours.bottom_field_pic_order_in_frame_present,
@@ -331,23 +459,61 @@ fn pps(ours: &Pps, theirs: &old::Pps) -> Result<(), String> {
 	);
 	same!(
 		"num_ref_idx_default_active_minus1",
-		(ours.num_ref_idx_l0_default_active - 1, ours.num_ref_idx_l1_default_active - 1),
-		(theirs.num_ref_idx_l0_default_active_minus1, theirs.num_ref_idx_l1_default_active_minus1)
+		(
+			ours.num_ref_idx_l0_default_active - 1,
+			ours.num_ref_idx_l1_default_active - 1
+		),
+		(
+			theirs.num_ref_idx_l0_default_active_minus1,
+			theirs.num_ref_idx_l1_default_active_minus1
+		)
 	);
 	same!("weighted_pred_flag", ours.weighted_pred, theirs.weighted_pred_flag);
-	same!("weighted_bipred_idc", ours.weighted_bipred_idc, theirs.weighted_bipred_idc);
-	same!("pic_init_qp_minus26", ours.pic_init_qp - 26, i32::from(theirs.pic_init_qp_minus26));
-	same!("pic_init_qs_minus26", ours.pic_init_qs - 26, i32::from(theirs.pic_init_qs_minus26));
-	same!("chroma_qp_index_offset", ours.chroma_qp_index_offset, i32::from(theirs.chroma_qp_index_offset));
+	same!(
+		"weighted_bipred_idc",
+		ours.weighted_bipred_idc,
+		theirs.weighted_bipred_idc
+	);
+	same!(
+		"pic_init_qp_minus26",
+		ours.pic_init_qp - 26,
+		i32::from(theirs.pic_init_qp_minus26)
+	);
+	same!(
+		"pic_init_qs_minus26",
+		ours.pic_init_qs - 26,
+		i32::from(theirs.pic_init_qs_minus26)
+	);
+	same!(
+		"chroma_qp_index_offset",
+		ours.chroma_qp_index_offset,
+		i32::from(theirs.chroma_qp_index_offset)
+	);
 	same!(
 		"deblocking_filter_control_present_flag",
 		ours.deblocking_filter_control_present,
 		theirs.deblocking_filter_control_present_flag
 	);
-	same!("constrained_intra_pred_flag", ours.constrained_intra_pred, theirs.constrained_intra_pred_flag);
-	same!("redundant_pic_cnt_present_flag", ours.redundant_pic_cnt_present, theirs.redundant_pic_cnt_present_flag);
-	same!("transform_8x8_mode_flag", ours.transform_8x8_mode, theirs.transform_8x8_mode_flag);
-	same!("pic_scaling_matrix_present_flag", ours.scaling.is_some(), theirs.pic_scaling_matrix_present_flag);
+	same!(
+		"constrained_intra_pred_flag",
+		ours.constrained_intra_pred,
+		theirs.constrained_intra_pred_flag
+	);
+	same!(
+		"redundant_pic_cnt_present_flag",
+		ours.redundant_pic_cnt_present,
+		theirs.redundant_pic_cnt_present_flag
+	);
+	same!(
+		"transform_8x8_mode_flag",
+		ours.transform_8x8_mode,
+		theirs.transform_8x8_mode_flag
+	);
+	same!(
+		"pic_scaling_matrix_present_flag",
+		ours.scaling.is_some(),
+		theirs.pic_scaling_matrix_present_flag
+	);
 	if let Some(m) = &ours.scaling {
 		same!("scaling lists 4x4", m.lists_4x4, theirs.scaling_lists_4x4.concat());
 		if ours.transform_8x8_mode {
@@ -376,13 +542,33 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 	if let Some(id) = ours.idr_pic_id {
 		same!("idr_pic_id", id, u32::from(theirs.idr_pic_id));
 	}
-	same!("pic_order_cnt_lsb", ours.pic_order_cnt_lsb, u32::from(theirs.pic_order_cnt_lsb));
-	same!("delta_pic_order_cnt_bottom", ours.delta_pic_order_cnt_bottom, theirs.delta_pic_order_cnt_bottom);
-	same!("delta_pic_order_cnt", ours.delta_pic_order_cnt, theirs.delta_pic_order_cnt);
+	same!(
+		"pic_order_cnt_lsb",
+		ours.pic_order_cnt_lsb,
+		u32::from(theirs.pic_order_cnt_lsb)
+	);
+	same!(
+		"delta_pic_order_cnt_bottom",
+		ours.delta_pic_order_cnt_bottom,
+		theirs.delta_pic_order_cnt_bottom
+	);
+	same!(
+		"delta_pic_order_cnt",
+		ours.delta_pic_order_cnt,
+		theirs.delta_pic_order_cnt
+	);
 	same!("redundant_pic_cnt", ours.redundant_pic_cnt, theirs.redundant_pic_cnt);
-	same!("direct_spatial_mv_pred_flag", ours.direct_spatial_mv_pred, theirs.direct_spatial_mv_pred_flag);
+	same!(
+		"direct_spatial_mv_pred_flag",
+		ours.direct_spatial_mv_pred,
+		theirs.direct_spatial_mv_pred_flag
+	);
 	if kind != SliceType::I {
-		same!("num_ref_idx_l0_active_minus1", ours.num_ref_idx_l0_active - 1, theirs.num_ref_idx_l0_active_minus1);
+		same!(
+			"num_ref_idx_l0_active_minus1",
+			ours.num_ref_idx_l0_active - 1,
+			theirs.num_ref_idx_l0_active_minus1
+		);
 		let modifications = |ours: &Option<Vec<crate::slice::Modification>>,
 		                     flag: bool,
 		                     theirs: &[old::RefPicListModification]|
@@ -391,7 +577,11 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 			let ours = ours.as_deref().unwrap_or_default();
 			same!("ref_pic_list_modification count", ours.len(), theirs.len());
 			for (ours, theirs) in ours.iter().zip(theirs) {
-				same!("modification_of_pic_nums_idc", ours.idc, theirs.modification_of_pic_nums_idc);
+				same!(
+					"modification_of_pic_nums_idc",
+					ours.idc,
+					theirs.modification_of_pic_nums_idc
+				);
 				let value = match ours.idc {
 					2 => theirs.long_term_pic_num,
 					_ => theirs.abs_diff_pic_num_minus1,
@@ -406,7 +596,11 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 			&theirs.ref_pic_list_modification_l0,
 		)?;
 		if kind == SliceType::B {
-			same!("num_ref_idx_l1_active_minus1", ours.num_ref_idx_l1_active - 1, theirs.num_ref_idx_l1_active_minus1);
+			same!(
+				"num_ref_idx_l1_active_minus1",
+				ours.num_ref_idx_l1_active - 1,
+				theirs.num_ref_idx_l1_active_minus1
+			);
 			modifications(
 				&ours.modification_l1,
 				theirs.ref_pic_list_modification_flag_l1,
@@ -417,7 +611,11 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 	if let Some(w) = &ours.weights {
 		let t = &theirs.pred_weight_table;
 		same!("luma_log2_weight_denom", w.luma_log2_denom, t.luma_log2_weight_denom);
-		same!("chroma_log2_weight_denom", w.chroma_log2_denom, t.chroma_log2_weight_denom);
+		same!(
+			"chroma_log2_weight_denom",
+			w.chroma_log2_denom,
+			t.chroma_log2_weight_denom
+		);
 		for (i, w) in w.l0.iter().enumerate() {
 			same!(
 				"l0 weight",
@@ -451,9 +649,17 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 				(*no_output, *long_term),
 				(m.no_output_of_prior_pics_flag, m.long_term_reference_flag)
 			),
-			Marking::Sliding => same!("adaptive_ref_pic_marking_mode_flag", false, m.adaptive_ref_pic_marking_mode_flag),
+			Marking::Sliding => same!(
+				"adaptive_ref_pic_marking_mode_flag",
+				false,
+				m.adaptive_ref_pic_marking_mode_flag
+			),
 			Marking::Adaptive(ops) => {
-				same!("adaptive_ref_pic_marking_mode_flag", true, m.adaptive_ref_pic_marking_mode_flag);
+				same!(
+					"adaptive_ref_pic_marking_mode_flag",
+					true,
+					m.adaptive_ref_pic_marking_mode_flag
+				);
 				same!("mmco count", ops.len(), m.inner.len());
 				for (op, theirs) in ops.iter().zip(&m.inner) {
 					let ours = match *op {
@@ -473,7 +679,11 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 						ours,
 						(
 							theirs.memory_management_control_operation,
-							if matches!(ours.0, 1 | 3) { theirs.difference_of_pic_nums_minus1 } else { 0 },
+							if matches!(ours.0, 1 | 3) {
+								theirs.difference_of_pic_nums_minus1
+							} else {
+								0
+							},
 							if ours.0 == 2 { theirs.long_term_pic_num } else { 0 },
 							if matches!(ours.0, 3 | 4 | 6) { value } else { 0 }
 						)
@@ -496,7 +706,10 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 	same!(
 		"slice offsets",
 		(ours.slice_alpha_c0_offset_div2, ours.slice_beta_offset_div2),
-		(i32::from(theirs.slice_alpha_c0_offset_div2), i32::from(theirs.slice_beta_offset_div2))
+		(
+			i32::from(theirs.slice_alpha_c0_offset_div2),
+			i32::from(theirs.slice_beta_offset_div2)
+		)
 	);
 	Ok(())
 }
@@ -524,7 +737,8 @@ fn explain_sps(err: Error, theirs: &old::Sps) -> bool {
 			.map(u64::from);
 			// Table A-1 has no such level.
 			Limits::new(theirs.profile_idc, theirs.constraint_set3_flag, theirs.level_idc).is_err()
-				|| (theirs.frame_cropping_flag && (2 * (crop[0] + crop[1]) >= width || 2 * (crop[2] + crop[3]) >= height))
+				|| (theirs.frame_cropping_flag
+					&& (2 * (crop[0] + crop[1]) >= width || 2 * (crop[2] + crop[3]) >= height))
 				|| (theirs.vui_parameters_present_flag
 					&& vui.timing_info_present_flag
 					&& (vui.num_units_in_tick == 0 || vui.time_scale == 0))
@@ -574,16 +788,26 @@ fn explain_slice(err: Error, nal: &[u8], theirs: &old::SliceHeader, pps: &old::P
 		// slice data, or no rbsp_slice_trailing_bits.
 		Error::Eof | Error::NoStopBit => {
 			let rbsp = old::unescape(&nal[1..]);
-			let stop = rbsp.iter().rposition(|&byte| byte != 0).map(|at| 8 * at + 7 - rbsp[at].trailing_zeros() as usize);
+			let stop = rbsp
+				.iter()
+				.rposition(|&byte| byte != 0)
+				.map(|at| 8 * at + 7 - rbsp[at].trailing_zeros() as usize);
 			stop.is_none_or(|stop| theirs.header_bit_size - 8 >= stop)
 		}
 		Error::Range => {
 			let max_pic_num = 1u32 << (sps.log2_max_frame_num_minus4 + 4);
-			let frame_mbs = (u32::from(sps.pic_width_in_mbs_minus1) + 1) * (u32::from(sps.pic_height_in_map_units_minus1) + 1);
+			let frame_mbs =
+				(u32::from(sps.pic_width_in_mbs_minus1) + 1) * (u32::from(sps.pic_height_in_map_units_minus1) + 1);
 			let qp = 26 + i32::from(pps.pic_init_qp_minus26) + i32::from(theirs.slice_qp_delta);
 			let lists = [
-				(theirs.num_ref_idx_l0_active_minus1, &theirs.ref_pic_list_modification_l0),
-				(theirs.num_ref_idx_l1_active_minus1, &theirs.ref_pic_list_modification_l1),
+				(
+					theirs.num_ref_idx_l0_active_minus1,
+					&theirs.ref_pic_list_modification_l0,
+				),
+				(
+					theirs.num_ref_idx_l1_active_minus1,
+					&theirs.ref_pic_list_modification_l1,
+				),
 			];
 			let marking = &theirs.dec_ref_pic_marking;
 			let refs = u32::from(sps.max_num_ref_frames);
@@ -593,11 +817,20 @@ fn explain_slice(err: Error, nal: &[u8], theirs: &old::SliceHeader, pps: &old::P
 				|| lists.iter().any(|(minus1, ops)| {
 					*minus1 > 15
 						|| ops.len() > usize::from(*minus1) + 1
-						|| ops.iter().any(|op| op.modification_of_pic_nums_idc < 2 && op.abs_diff_pic_num_minus1 >= max_pic_num)
-				})
-				|| marking.inner.len() > 2 * sps.max_num_ref_frames as usize + 3
-				|| (4..=6).any(|op| marking.inner.iter().filter(|m| m.memory_management_control_operation == op).count() > 1)
-				|| marking.inner.iter().any(|op| match op.memory_management_control_operation {
+						|| ops
+							.iter()
+							.any(|op| op.modification_of_pic_nums_idc < 2 && op.abs_diff_pic_num_minus1 >= max_pic_num)
+				}) || marking.inner.len() > 2 * sps.max_num_ref_frames as usize + 3
+				|| (4..=6).any(|op| {
+					marking
+						.inner
+						.iter()
+						.filter(|m| m.memory_management_control_operation == op)
+						.count() > 1
+				}) || marking
+				.inner
+				.iter()
+				.any(|op| match op.memory_management_control_operation {
 					3 | 6 => op.long_term_frame_idx >= refs,
 					4 => op.max_long_term_frame_idx.to_value_plus1() > refs,
 					_ => false,

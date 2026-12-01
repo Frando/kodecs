@@ -8,6 +8,9 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [dependencies]
 # The cros-codecs-derived parsers, which the differential fuzz target checks these against.
 kodecs-h264 = { path = "../kodecs-h264" }
@@ -16,6 +19,3 @@ vstd = "=0.0.0-2026-11-22-0344"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(verus_keep_ghost)", "cfg(verus_keep_ghost_body)", "cfg(verus_only)"] }
-
-[package.metadata.verus]
-verify = true

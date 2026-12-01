@@ -18,7 +18,12 @@ fn main() {
 				let bytes = nalu.as_ref();
 				let mut unit = format!("{:?}", parser.parse(bytes));
 				unit.truncate(200);
-				println!("{:?} {} bytes {:02x?}: {unit}", nalu.header.type_, bytes.len(), &bytes[..bytes.len().min(12)]);
+				println!(
+					"{:?} {} bytes {:02x?}: {unit}",
+					nalu.header.type_,
+					bytes.len(),
+					&bytes[..bytes.len().min(12)]
+				);
 			}
 		}
 		match kodecs_h264_spike::fuzz::compare(&data) {

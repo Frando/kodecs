@@ -23,7 +23,10 @@ fn time(iters: u32, mut f: impl FnMut(u32)) -> f64 {
 }
 
 fn main() {
-	let isas: Vec<Isa> = [Kernels::Scalar, Kernels::Intrinsics, Kernels::Asm].into_iter().filter_map(Isa::new).collect();
+	let isas: Vec<Isa> = [Kernels::Scalar, Kernels::Intrinsics, Kernels::Asm]
+		.into_iter()
+		.filter_map(Isa::new)
+		.collect();
 	let (width, height) = (1920, 1088);
 	let mut seed = 0x1234_5678_9abc_def0u64;
 	let mut next = move || {
@@ -40,20 +43,38 @@ fn main() {
 	println!("16x16 kernels through `filter`, ns per block:");
 	println!("{:<12} {:>8} {:>8} {:>8}", "", "H", "V", "HV");
 	// Footprints inside the plane, spread over it so the cache sees a real working set.
-	let origins: Vec<usize> = (0..4096).map(|_| {
-		let x = (next() % (width as u64 - 32)) as usize + 32;
-		let y = (next() % (height as u64 - 32)) as usize + 32;
-		y * stride + x
-	}).collect();
+	let origins: Vec<usize> = (0..4096)
+		.map(|_| {
+			let x = (next() % (width as u64 - 32)) as usize + 32;
+			let y = (next() % (height as u64 - 32)) as usize + 32;
+			y * stride + x
+		})
+		.collect();
 	for &isa in &isas {
 		let mut row = Vec::new();
 		for kind in [Filter::H, Filter::V, Filter::Hv] {
 			row.push(time(1 << 20, |i| {
 				let origin = origins[i as usize & 4095];
-				filter(isa, kind, black_box(&mut dst), 16, black_box(&plane.data), origin, stride, 16, 16);
+				filter(
+					isa,
+					kind,
+					black_box(&mut dst),
+					16,
+					black_box(&plane.data),
+					origin,
+					stride,
+					16,
+					16,
+				);
 			}));
 		}
-		println!("{:<12} {:>8.1} {:>8.1} {:>8.1}", format!("{:?}", isa.kernels()), row[0], row[1], row[2]);
+		println!(
+			"{:<12} {:>8.1} {:>8.1} {:>8.1}",
+			format!("{:?}", isa.kernels()),
+			row[0],
+			row[1],
+			row[2]
+		);
 	}
 
 	#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
@@ -64,15 +85,41 @@ fn main() {
 		let out = dst.as_mut_ptr();
 		let direct = time(1 << 20, |i| {
 			// SAFETY: each origin's footprint is inside the plane, and the CPU has AVX2.
-			unsafe { asm::hv16(black_box(out), 16, data.add(origins[i as usize & 4095] + 2 * stride + 2), stride, 16) }
+			unsafe {
+				asm::hv16(
+					black_box(out),
+					16,
+					data.add(origins[i as usize & 4095] + 2 * stride + 2),
+					stride,
+					16,
+				)
+			}
 		});
 		let direct_intrinsics = time(1 << 20, |i| {
 			// SAFETY: as above.
-			unsafe { intrinsics::hv16(black_box(out), 16, data.add(origins[i as usize & 4095] + 2 * stride + 2), stride, 16) }
+			unsafe {
+				intrinsics::hv16(
+					black_box(out),
+					16,
+					data.add(origins[i as usize & 4095] + 2 * stride + 2),
+					stride,
+					16,
+				)
+			}
 		});
 		let asm_isa = Isa::new(Kernels::Asm).unwrap();
 		let wrapped = time(1 << 20, |i| {
-			filter(asm_isa, Filter::Hv, black_box(&mut dst), 16, black_box(&plane.data), origins[i as usize & 4095], stride, 16, 16);
+			filter(
+				asm_isa,
+				Filter::Hv,
+				black_box(&mut dst),
+				16,
+				black_box(&plane.data),
+				origins[i as usize & 4095],
+				stride,
+				16,
+				16,
+			);
 		});
 		println!("asm, called directly:        {direct:.1}");
 		println!("intrinsics, called directly: {direct_intrinsics:.1}");

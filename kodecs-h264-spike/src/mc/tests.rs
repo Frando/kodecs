@@ -22,13 +22,26 @@ impl Rng {
 
 /// Every kernel set this CPU runs.
 fn isas() -> Vec<Isa> {
-	[Kernels::Scalar, Kernels::Intrinsics, Kernels::Asm].into_iter().filter_map(Isa::new).collect()
+	[Kernels::Scalar, Kernels::Intrinsics, Kernels::Asm]
+		.into_iter()
+		.filter_map(Isa::new)
+		.collect()
 }
 
 /// 8.4.2.2.1 read literally, sample by sample: every reference sample through Clip3 into the
 /// picture (8-228, 8-229), then Table 8-12.
 #[allow(clippy::too_many_arguments, reason = "the block, spelled out")]
-fn reference(samples: &[u8], width: usize, height: usize, x: usize, y: usize, w: usize, h: usize, mvx: i32, mvy: i32) -> Vec<u8> {
+fn reference(
+	samples: &[u8],
+	width: usize,
+	height: usize,
+	x: usize,
+	y: usize,
+	w: usize,
+	h: usize,
+	mvx: i32,
+	mvy: i32,
+) -> Vec<u8> {
 	let at = |x: i64, y: i64| {
 		let x = x.clamp(0, width as i64 - 1) as usize;
 		let y = y.clamp(0, height as i64 - 1) as usize;
@@ -87,7 +100,17 @@ fn kernels_match_scalar() {
 		let origin = rng.below((stride * (rows - h - 5) - 21) as u64) as usize;
 		for kind in [Filter::Copy, Filter::H, Filter::V, Filter::Hv] {
 			let mut want = vec![0; 256];
-			filter(Isa::new(Kernels::Scalar).unwrap(), kind, &mut want, 16, &src, origin, stride, 16, h);
+			filter(
+				Isa::new(Kernels::Scalar).unwrap(),
+				kind,
+				&mut want,
+				16,
+				&src,
+				origin,
+				stride,
+				16,
+				h,
+			);
 			for isa in isas() {
 				let mut got = vec![0; 256];
 				filter(isa, kind, &mut got, 16, &src, origin, stride, 16, h);
@@ -123,7 +146,10 @@ fn predict_matches_spec() {
 		for isa in isas() {
 			let mut got = vec![0; w * h];
 			predict(isa, &mut got, w, &plane, x, y, w, h, mvx, mvy);
-			assert_eq!(got, want, "{isa:?} {width}x{height} block {w}x{h} at ({x}, {y}) mv ({mvx}, {mvy})");
+			assert_eq!(
+				got, want,
+				"{isa:?} {width}x{height} block {w}x{h} at ({x}, {y}) mv ({mvx}, {mvy})"
+			);
 		}
 	}
 }

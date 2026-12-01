@@ -134,7 +134,14 @@ pub mod intrinsics {
 		unsafe {
 			for y in 0..h {
 				let s = src.add(y * src_stride).sub(2 * src_stride);
-				let p = [s, s.add(src_stride), s.add(2 * src_stride), s.add(3 * src_stride), s.add(4 * src_stride), s.add(5 * src_stride)];
+				let p = [
+					s,
+					s.add(src_stride),
+					s.add(2 * src_stride),
+					s.add(3 * src_stride),
+					s.add(4 * src_stride),
+					s.add(5 * src_stride),
+				];
 				store_half(dst.add(y * dst_stride), tap6(p));
 			}
 		}
@@ -162,13 +169,22 @@ pub mod intrinsics {
 			for y in 0..h {
 				win[5] = row(y + 5);
 				let pair = |a: __m256i, b: __m256i, c: __m256i| {
-					(_mm256_madd_epi16(_mm256_unpacklo_epi16(a, b), c), _mm256_madd_epi16(_mm256_unpackhi_epi16(a, b), c))
+					(
+						_mm256_madd_epi16(_mm256_unpacklo_epi16(a, b), c),
+						_mm256_madd_epi16(_mm256_unpackhi_epi16(a, b), c),
+					)
 				};
 				let (lo0, hi0) = pair(win[0], win[1], c01);
 				let (lo1, hi1) = pair(win[2], win[3], c23);
 				let (lo2, hi2) = pair(win[4], win[5], c45);
-				let lo = _mm256_srai_epi32::<10>(_mm256_add_epi32(_mm256_add_epi32(lo0, lo1), _mm256_add_epi32(lo2, round)));
-				let hi = _mm256_srai_epi32::<10>(_mm256_add_epi32(_mm256_add_epi32(hi0, hi1), _mm256_add_epi32(hi2, round)));
+				let lo = _mm256_srai_epi32::<10>(_mm256_add_epi32(
+					_mm256_add_epi32(lo0, lo1),
+					_mm256_add_epi32(lo2, round),
+				));
+				let hi = _mm256_srai_epi32::<10>(_mm256_add_epi32(
+					_mm256_add_epi32(hi0, hi1),
+					_mm256_add_epi32(hi2, round),
+				));
 				let words = _mm256_packs_epi32(lo, hi);
 				let packed = _mm_packus_epi16(_mm256_castsi256_si128(words), _mm256_extracti128_si256::<1>(words));
 				_mm_storeu_si128(dst.add(y * dst_stride).cast(), packed);
