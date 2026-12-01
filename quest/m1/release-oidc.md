@@ -9,9 +9,10 @@ on crates.io, so no long-lived crates.io credential remains.
 
 ## Plan
 
-- Each crate's trusted publisher must exist first, or its next publish fails;
-  a crate added later first-publishes by a token the maintainer supplies once,
-  then gets its own trusted-publisher quest.
+- All five crates have their trusted publisher (moq-dev/kodecs, `release.yml`,
+  environment `publish`), added and verified on 2026-12-01. A crate added later
+  first-publishes by a token the maintainer supplies once, then gets its own
+  trusted-publisher quest before its next publish, which fails without one.
 - release-plz's native OIDC exchange needs no separate authentication
   Action. The workflow's `permissions` is `contents: read`; add a job-level
   block with `id-token: write` and `contents: read` (the GitHub App token
@@ -20,11 +21,3 @@ on crates.io, so no long-lived crates.io credential remains.
   token (a `Maintainer (action):` step, needing the crates.io login).
 - moq-dev/moq's `quest/m3/release-rs-oidc.md` plans the same switch for moq's
   `release-rs.yml`.
-
-## Required
-
-- [kodecs-h264](/quest/m1/kodecs-h264-trusted-publisher.md) - its trusted publisher
-- [kodecs-nvenc](/quest/m1/kodecs-nvenc-trusted-publisher.md) - its trusted publisher
-- [kodecs-opus](/quest/m1/kodecs-opus-trusted-publisher.md) - its trusted publisher
-- [kodecs-rtmp](/quest/m1/kodecs-rtmp-trusted-publisher.md) - its trusted publisher
-- [kodecs-v4l](/quest/m1/kodecs-v4l-trusted-publisher.md) - its trusted publisher
