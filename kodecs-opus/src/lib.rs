@@ -8,8 +8,6 @@
 //! README lists differ), and so a safe implementation can replace it without
 //! changing this API.
 
-extern crate core;
-
 mod encoder;
 mod error;
 mod multistream;
@@ -21,27 +19,11 @@ pub use multistream::{Decoder, Mapping};
 
 // The transpiled C below is unlinted, so it stays as upstream wrote it.
 #[allow(warnings, clippy::all, reason = "transpiled C, kept as upstream wrote it")]
-#[allow(
-	dangerous_implicit_autorefs,
-	reason = "every autoref is through a live, aligned pointer, as upstream compiled it"
-)]
 mod externs;
 #[allow(warnings, clippy::all, reason = "transpiled C, kept as upstream wrote it")]
-#[allow(
-	dangerous_implicit_autorefs,
-	reason = "every autoref is through a live, aligned pointer, as upstream compiled it"
-)]
 mod varargs;
 
 #[allow(warnings, clippy::all, reason = "transpiled C, kept as upstream wrote it")]
-#[allow(
-	dangerous_implicit_autorefs,
-	reason = "every autoref is through a live, aligned pointer, as upstream compiled it"
-)]
-#[allow(non_camel_case_types)]
-#[allow(non_snake_case)]
-#[allow(non_upper_case_globals)]
-#[allow(unused_assignments)]
 mod celt {
 	pub mod bands;
 	pub mod celt;
@@ -60,16 +42,6 @@ mod celt {
 	pub mod pitch;
 	pub mod quant_bands;
 	pub mod rate;
-	// pub mod tests {
-	//     pub mod test_unit_cwrs32;
-	//     pub mod test_unit_dft;
-	//     pub mod test_unit_entropy;
-	//     pub mod test_unit_laplace;
-	//     pub mod test_unit_mathops;
-	//     pub mod test_unit_mdct;
-	//     pub mod test_unit_rotation;
-	//     pub mod test_unit_types;
-	// } // mod tests
 	pub mod vq;
 	// stuff for structs that do not have a clear home, named after the header files
 	pub mod float_cast;
@@ -80,10 +52,6 @@ mod celt {
 	dangerous_implicit_autorefs,
 	reason = "every autoref is through a live, aligned pointer, as upstream compiled it"
 )]
-#[allow(non_camel_case_types)]
-#[allow(non_snake_case)]
-#[allow(non_upper_case_globals)]
-#[allow(unused_assignments)]
 mod silk {
 	pub mod A2NLSF;
 	pub mod CNG;
@@ -194,14 +162,6 @@ mod silk {
 } // mod silk
 
 #[allow(warnings, clippy::all, reason = "transpiled C, kept as upstream wrote it")]
-#[allow(
-	dangerous_implicit_autorefs,
-	reason = "every autoref is through a live, aligned pointer, as upstream compiled it"
-)]
-#[allow(non_camel_case_types)]
-#[allow(non_snake_case)]
-#[allow(non_upper_case_globals)]
-#[allow(unused_assignments)]
 mod src {
 	pub mod analysis;
 	pub mod mapping_matrix;
