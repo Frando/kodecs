@@ -25,13 +25,13 @@ so the optimizer may break it at any time. The fixing PR lists each culprit unde
 - **SILK init and reset build zeroed references.** `silk_init_decoder` memsets
   `silk_decoder_state` (`kodecs-opus/src/silk/init_decoder.rs:15`), which holds `&'static`
   table fields (`structs.rs:79-89`), on every init and reset (`opus_decoder.rs:147`, `:386`,
-  `:918`; `dec_API.rs:56`, `:100`). Make those fields `Option<&'static ...>` set by
+  `:918`; `dec_API.rs:59`, `:102`). Make those fields `Option<&'static ...>` set by
   `silk_decoder_set_fs`, or write a complete typed default state through a raw pointer
   (`ptr::write`) before any reference to it exists: `opus_decoder_init` zeroes the whole
   allocation first, and `silk_InitDecoder` (`dec_API.rs:56-59`) already forms `&mut` over each
   zeroed channel state, so a typed default written only inside `silk_init_decoder` is too late. Caused by [moq-dev/moq#9578](https://github.com/moq-dev/moq/pull/9578) (found
   by reviewer).
-- **Decoding borrows the caller's packet as `&mut`.** The safe `decode_float(&self, packet:
+- **Decoding borrows the caller's packet as `&mut`.** The safe `decode_float(&mut self, packet:
   &[u8])` passes `packet.as_ptr()` down, and `kodecs-opus/src/src/opus_decoder.rs:297` and
   `kodecs-opus/src/celt/celt_decoder.rs:925` turn it into `&mut [u8]` through
   `from_raw_parts_mut`, because `ec_ctx.buf` is `&'a mut [u8]` (`entcode.rs:16`) and

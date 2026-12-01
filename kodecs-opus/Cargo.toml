@@ -14,7 +14,7 @@ keywords = ["opus", "audio", "codec"]
 categories = ["multimedia::audio", "multimedia::encoding"]
 
 [features]
-# Prints the entropy coder's calls, for finding where a decode diverges from C libopus.
+# Prints the range encoder's calls, for finding where an encode diverges from C libopus.
 ent-dump = ["dep:hex"]
 
 [dependencies]
