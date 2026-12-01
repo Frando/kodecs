@@ -30,7 +30,6 @@ type EncodeFloat = unsafe extern "C" fn(*mut c_void, *const f32, c_int, *mut u8,
 pub struct Library {
 	/// Kept loaded, in a static, for as long as the functions below are called.
 	_library: libloading::Library,
-	version: Version,
 	decoder_create: unsafe extern "C" fn(i32, c_int, c_int, c_int, *const u8, *mut c_int) -> *mut c_void,
 	decode_float: unsafe extern "C" fn(*mut c_void, *const u8, i32, *mut f32, c_int, c_int) -> c_int,
 	decoder_ctl: Ctl,
@@ -77,18 +76,17 @@ impl Library {
 				"{var} names {}, another release",
 				path.display()
 			);
-			Self::bind(library, version)
+			Self::bind(library)
 		})
 	}
 
 	/// The entry points of `library`, which the result keeps loaded.
-	fn bind(library: libloading::Library, version: Version) -> Self {
+	fn bind(library: libloading::Library) -> Self {
 		// SAFETY: each type matches the prototype in libopus's public headers, which have
 		// not changed between 1.3.1 and 1.6.1, and the library moves into the result, which
 		// lives in a static and is never dropped.
 		unsafe {
 			Self {
-				version,
 				decoder_create: symbol(&library, "opus_multistream_decoder_create"),
 				decode_float: symbol(&library, "opus_multistream_decode_float"),
 				decoder_ctl: symbol(&library, "opus_multistream_decoder_ctl"),
@@ -104,11 +102,6 @@ impl Library {
 				_library: library,
 			}
 		}
-	}
-
-	/// The release this is.
-	pub fn version(&self) -> Version {
-		self.version
 	}
 
 	/// A multistream decoder, which decodes family 0 too, as moq-audio's does.
@@ -236,15 +229,12 @@ impl Decode for Decoder {
 	fn decode(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize, Error> {
 		let len = i32::try_from(packet.len()).map_err(|_| Error::BadArg)?;
 		let frame_size = c_int::try_from(pcm.len() / self.channels).map_err(|_| Error::BadArg)?;
-		// A lost packet is a null pointer to libopus, as kodecs-opus's wrapper passes it.
-		let data = if packet.is_empty() {
-			std::ptr::null()
-		} else {
-			packet.as_ptr()
-		};
+		// A lost packet is a zero length, which libopus conceals without reading `packet`, as
+		// kodecs-opus's wrapper passes it.
 		// SAFETY: `inner` is live, libopus reads `len` bytes of `packet` and writes at most
 		// `frame_size * channels` samples, within `pcm`.
-		let samples = unsafe { (self.library.decode_float)(self.inner, data, len, pcm.as_mut_ptr(), frame_size, 0) };
+		let samples =
+			unsafe { (self.library.decode_float)(self.inner, packet.as_ptr(), len, pcm.as_mut_ptr(), frame_size, 0) };
 		Ok(check(samples)? as usize)
 	}
 

@@ -9,6 +9,7 @@
 
 use std::f32::consts::TAU;
 use std::fmt;
+use std::sync::OnceLock;
 
 use crate::libopus::Library;
 use crate::{Application, DecoderConfig, EncoderConfig, Error, Implementation, Mapping, Signal, Version};
@@ -185,6 +186,14 @@ pub const SPECS: &[Spec] = &[
 		mode: Mode::Celt,
 	},
 	Spec {
+		name: "celt-40ms",
+		encoder: music(2, 96_000),
+		frame: 1920,
+		source: Source::Music,
+		seconds: 3,
+		mode: Mode::Celt,
+	},
+	Spec {
 		name: "celt-auto",
 		encoder: EncoderConfig {
 			sample_rate: 48_000,
@@ -280,9 +289,23 @@ impl Spec {
 
 	/// The stream C libopus 1.3.1 encodes, which every decoder is checked on: it is the
 	/// release moq-audio's encoder transpiles, so these are the packets moq-audio sends.
-	pub fn reference(&self) -> Stream {
-		self.encode(Implementation::Libopus(Version::V1_3_1))
-			.unwrap_or_else(|err| panic!("C libopus 1.3.1 failed to encode {self}: {err}"))
+	///
+	/// Every spec's is encoded once a process, on first use.
+	pub fn reference(&self) -> &'static Stream {
+		static STREAMS: OnceLock<Vec<Stream>> = OnceLock::new();
+		let streams = STREAMS.get_or_init(|| {
+			SPECS
+				.iter()
+				.map(|spec| {
+					spec.encode(Implementation::Libopus(Version::V1_3_1))
+						.unwrap_or_else(|err| panic!("C libopus 1.3.1 failed to encode {spec}: {err}"))
+				})
+				.collect()
+		});
+		streams
+			.iter()
+			.find(|stream| stream.spec == *self)
+			.expect("only the specs in SPECS have references")
 	}
 }
 

@@ -7,10 +7,10 @@
 use kodecs_opus_harness::stream::SPECS;
 use kodecs_opus_harness::{Diff, Implementation, Pattern, Version, decode, vectors};
 
-/// Each candidate against its reference, plus libopus 1.6.1 against 1.3.1 for scale.
+/// Each candidate against the release it ports, plus libopus 1.6.1 against 1.3.1 for scale.
 const PAIRS: [(Implementation, Version); 3] = [
-	(Implementation::KodecsOpus, Version::V1_3_1),
-	(Implementation::OpusPure, Version::V1_6_1),
+	(Implementation::KodecsOpus, Implementation::KodecsOpus.reference()),
+	(Implementation::OpusPure, Implementation::OpusPure.reference()),
 	(Implementation::Libopus(Version::V1_6_1), Version::V1_3_1),
 ];
 
@@ -47,8 +47,10 @@ fn main() {
 	}
 
 	println!("## RFC 8251 test vectors\n");
+	println!("`opus_compare` quality is the better of the vector's two references.\n");
+	// Created here, so it fails rather than write through anything already at the path.
 	let scratch = std::env::temp_dir().join(format!("kodecs-opus-report-{}", std::process::id()));
-	std::fs::create_dir_all(&scratch).unwrap();
+	std::fs::create_dir(&scratch).unwrap();
 	for (implementation, version) in PAIRS {
 		println!("### {implementation} against libopus {version}\n");
 		println!(
@@ -59,7 +61,7 @@ fn main() {
 			let mut cells = Vec::new();
 			for channels in [1, 2] {
 				let actual = vectors::decode(implementation, number, channels).unwrap();
-				let verdict = vectors::compare(number, channels, &vectors::to_i16(&actual), &scratch);
+				let verdict = vectors::compare(number, channels, &vectors::to_i16(&actual), &scratch, true);
 				let quality = verdict.quality.map_or("-".into(), |quality| format!("{quality:.1}%"));
 				cells.push(format!("{} {quality}", if verdict.pass { "pass" } else { "FAIL" }));
 				let reference = vectors::decode(Implementation::Libopus(version), number, channels).unwrap();
@@ -69,7 +71,7 @@ fn main() {
 		}
 		println!();
 	}
-	std::fs::remove_dir_all(&scratch).ok();
+	std::fs::remove_dir(&scratch).unwrap();
 
 	println!("## Encoding moq-audio's settings\n");
 	println!("Packets identical to the reference's, of all the stream's packets.\n");

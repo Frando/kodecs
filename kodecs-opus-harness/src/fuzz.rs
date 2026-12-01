@@ -67,7 +67,10 @@ pub fn decode(data: &[u8]) {
 		let (packet, tail) = tail.split_at(len.min(tail.len()));
 		rest = tail;
 		let room = if packet.is_empty() {
-			let Some(last) = last else { continue };
+			let Some(last) = last else {
+				index += 1;
+				continue;
+			};
 			last
 		} else {
 			MAX_FRAME
@@ -90,8 +93,9 @@ pub fn decode(data: &[u8]) {
 	}
 }
 
-/// Seeds for each target, keyed by name: every reference stream, framed as the target reads
-/// it, in each of the layouts it decodes as.
+/// Seeds for each target, keyed by name: 64 packets of every reference stream, framed as the
+/// target reads it, with isolated losses. The window spans 1.6 to 2.9 s, so speech streams
+/// cover the move into silence, where DTX streams switch to comfort noise.
 pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
 	let mut seeds = Vec::new();
 	for spec in SPECS {
@@ -102,7 +106,8 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
 			_ => 2,
 		};
 		let mut data = vec![selector];
-		for (index, packet) in stream.packets.iter().take(64).enumerate() {
+		let start = stream.packets.len() * 16 / (spec.seconds * 10);
+		for (index, packet) in stream.packets.iter().skip(start).take(64).enumerate() {
 			let packet: &[u8] = if index % 9 == 4 { &[] } else { packet };
 			data.extend_from_slice(&(packet.len() as u16).to_le_bytes());
 			data.extend_from_slice(packet);

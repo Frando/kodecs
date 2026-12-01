@@ -128,11 +128,12 @@ pub(crate) fn coarse_energy(
 	} else {
 		(ALPHA[lm], BETA[lm])
 	};
-	let budget = dec.len() as u32 * 8;
+	// Signed, as in libopus: a hostile frame's symbols can run past its end.
+	let budget = dec.len() as i32 * 8;
 	let mut prev = vec![0.0f32; energy.len()];
 	for band in start..end {
 		for (channel, energy) in energy.iter_mut().enumerate() {
-			let tell = dec.tell();
+			let tell = dec.tell() as i32;
 			let q = if budget - tell >= 15 {
 				let i = 2 * band.min(20);
 				laplace(dec, u32::from(model[i]) << 7, u32::from(model[i + 1]) << 6)

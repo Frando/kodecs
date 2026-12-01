@@ -20,8 +20,8 @@ on moq-audio's encoder streams, clean and through loss.
 
 | | (a) in place | (b) opus-pure | (c) clean port | (d) from the RFCs |
 |---|---|---|---|---|
-| Decoder bit-exact to its C release | yes, every stream, pattern, and vector | SILK only; hybrid and CELT differ at 128 to 137 dB, DTX and CELT concealment at 13 to 89 dB | by construction, once done | no: the RFC leaves the float DSP to the reference code |
-| Encoder packets match its C release | all 13 settings | almost none | by construction, once done | not required, not expected |
+| Decoder bit-exact to its C release | yes, every stream, pattern, and vector | SILK only; hybrid and CELT differ at 128 to 137 dB, DTX and CELT concealment at 13 to 99 dB | by construction, once done | no: the RFC leaves the float DSP to the reference code |
+| Encoder packets match its C release | all 14 settings | almost none | by construction, once done | not required, not expected |
 | `unsafe` in codec logic | 456 `unsafe` keywords today, 0 when done | 164, SIMD intrinsics inline in 10 codec modules | 0 | 0 |
 | Decode CPU against scalar C | +7% to +38% today | +15% to +26% (with SIMD) | unknown, likely near (a) | unknown |
 | Encode CPU against scalar C | -2% to +5% today | -32% to -4% (with SIMD) | unknown | unknown |
@@ -40,10 +40,10 @@ the bar without becoming (c).
 
 `cargo run --release -p kodecs-opus-harness --example report` prints the full tables; this
 summarizes them. Each candidate is held to the C release it ports: kodecs-opus to 1.3.1,
-opus-pure to 1.6.1. The streams are the 14 `stream::SPECS`, C libopus 1.3.1's encodes of
-moq-audio's settings (SILK, hybrid, and CELT; mono, stereo, and 5.1; DTX; 10, 20, and 60 ms
-frames), each decoded at 48 kHz clean, with isolated losses, with bursts of 6, with a run of
-10, and with a reset halfway.
+opus-pure to 1.6.1. The streams are the 15 `stream::SPECS`, C libopus 1.3.1's encodes of
+moq-audio's settings (SILK, hybrid, and CELT; mono, stereo, and 5.1; DTX; 10, 20, 40, and 60 ms
+frames, the 40 ms CELT packets holding two frames each), each decoded at 48 kHz clean, with
+isolated losses, with bursts of 6, with a run of 10, and with a reset halfway.
 
 | | kodecs-opus against 1.3.1 | opus-pure against 1.6.1 | libopus 1.6.1 against 1.3.1 |
 |---|---|---|---|
@@ -52,14 +52,16 @@ frames), each decoded at 48 kHz clean, with isolated losses, with bursts of 6, w
 | Hybrid streams, clean | exact | 129 to 132 dB | 131 to 134 dB |
 | Hybrid through loss | exact | 128 to 133 dB | 17 to 45 dB |
 | CELT streams, clean | exact | 137 dB | 138 to 139 dB |
-| CELT through loss | exact | 48 to 89 dB | 13 to 36 dB |
+| CELT through loss | exact | 48 to 99 dB | 13 to 36 dB |
 | 5.1 surround through loss | exact | fails: `InvalidPacket` on every lost packet | 19 to 24 dB |
-| RFC 8251 vectors, `opus_compare` | all pass, 96.2% to 100% | all pass, but mono 01 at 39.2% and 09 at 6.4% | all pass |
+| RFC 8251 vectors, `opus_compare` | all pass, 96.2% to 100% | all pass, 96.2% to 100% | all pass |
 | RFC 8251 vectors, against the C decode | exact | exact on 02 to 04 only | differs on 9 of 12 |
-| Encoded packets | 2,416 of 2,416 identical | at most 1 a stream, besides DTX frames | 1% to 38% identical |
+| Encoded packets | 2,491 of 2,491 identical | at most 1 a stream, besides DTX frames | 0% to 38% identical |
 
 The last column is for scale: libopus changed its float output between 1.3.1 and 1.6.1, so
-bit-exactness only holds against the release a candidate ports.
+bit-exactness only holds against the release a candidate ports. Each vector's `opus_compare`
+quality is the better of its two references, as `run_vectors.sh` passes on either; the vector
+check covers PCM only, not the final range the `.bit` files also carry.
 
 opus-pure's own README says its CELT and hybrid decode reorder floating-point sums for its SIMD
 kernels, and calls bit-exact CELT concealment impossible. kodecs-opus shows it is possible when

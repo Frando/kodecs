@@ -105,7 +105,7 @@ impl Implementation {
 	];
 
 	/// The C release this implementation ports, which it must match bit for bit.
-	pub fn reference(self) -> Version {
+	pub const fn reference(self) -> Version {
 		match self {
 			Self::KodecsOpus => Version::V1_3_1,
 			Self::Libopus(version) => version,
@@ -263,6 +263,7 @@ pub struct Diff {
 	/// The largest absolute difference.
 	pub max: f32,
 	/// The signal to noise ratio in dB of `actual` against `expected`, infinite when equal.
+	/// Samples one has past the other's end count as noise.
 	pub snr: f64,
 }
 
@@ -283,8 +284,16 @@ impl Diff {
 				diff.max = diff.max.max((e - a).abs());
 			}
 		}
+		let common = expected.len().min(actual.len());
+		for &e in &expected[common..] {
+			signal += f64::from(e) * f64::from(e);
+			noise += f64::from(e) * f64::from(e);
+		}
+		for &a in &actual[common..] {
+			noise += f64::from(a) * f64::from(a);
+		}
 		if diff.differing > 0 && diff.first.is_none() {
-			diff.first = Some(expected.len().min(actual.len()));
+			diff.first = Some(common);
 		}
 		diff.snr = if noise == 0.0 {
 			f64::INFINITY

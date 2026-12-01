@@ -12,7 +12,7 @@ release it ports. [CANDIDATES.md](CANDIDATES.md) compares them for the opus-safe
 `just test` runs, inside the dev shell:
 
 - `tests/decode.rs`: kodecs-opus decodes the streams moq-audio's encoder produces (SILK,
-  hybrid, CELT; mono, stereo, 5.1; DTX; 10, 20, and 60 ms) exactly as C libopus 1.3.1 does,
+  hybrid, CELT; mono, stereo, 5.1; DTX; 10, 20, 40, and 60 ms) exactly as C libopus 1.3.1 does,
   clean, through isolated, burst, and long losses, across a reset, and with an output gain.
 - `tests/encode.rs`: kodecs-opus encodes moq-audio's settings into the same packets as C
   libopus 1.3.1.

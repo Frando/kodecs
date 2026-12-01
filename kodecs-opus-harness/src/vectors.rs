@@ -84,7 +84,7 @@ pub fn to_i16(pcm: &[f32]) -> Vec<i16> {
 pub struct Verdict {
 	/// Whether it compares favorably to either reference decode.
 	pub pass: bool,
-	/// `opus_compare`'s quality, in percent, against the better reference.
+	/// `opus_compare`'s quality, in percent, against the better reference of those run.
 	pub quality: Option<f64>,
 }
 
@@ -92,9 +92,13 @@ pub struct Verdict {
 /// vector's references, passing if either does (as `run_vectors.sh` does). `scratch` is a
 /// directory for the decode's file.
 ///
+/// This checks PCM only: the vectors' `.bit` files also carry each packet's final range,
+/// which `run_vectors.sh` has `opus_demo` verify and this does not.
+///
 /// Each comparison takes seconds, so the reference made at the same channel count goes
-/// first, and the other runs only if it fails.
-pub fn compare(number: usize, channels: u8, pcm: &[i16], scratch: &Path) -> Verdict {
+/// first, and unless `best` asks for the better quality of both, the other runs only if
+/// it fails.
+pub fn compare(number: usize, channels: u8, pcm: &[i16], scratch: &Path, best: bool) -> Verdict {
 	let decoded = scratch.join(format!("testvector{number:02}-{channels}.sw"));
 	let bytes: Vec<u8> = pcm.iter().flat_map(|sample| sample.to_le_bytes()).collect();
 	std::fs::write(&decoded, bytes).unwrap_or_else(|err| panic!("writing {}: {err}", decoded.display()));
@@ -126,7 +130,7 @@ pub fn compare(number: usize, channels: u8, pcm: &[i16], scratch: &Path) -> Verd
 		if let Some(quality) = quality {
 			verdict.quality = Some(verdict.quality.map_or(quality, |best: f64| best.max(quality)));
 		}
-		if verdict.pass {
+		if verdict.pass && !best {
 			break;
 		}
 	}

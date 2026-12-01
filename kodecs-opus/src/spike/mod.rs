@@ -7,5 +7,4 @@ mod celt_frame;
 mod pvq;
 mod range;
 
-#[cfg(test)]
 mod compare;

@@ -65,7 +65,7 @@ fn decoding(case: Case) -> Decoding {
 	Decoding {
 		decoder,
 		pcm: vec![0.0; MAX_FRAME * stream.mapping.table.len()],
-		packets: stream.packets,
+		packets: stream.packets.clone(),
 	}
 }
 
@@ -112,5 +112,9 @@ fn encode(input: &mut Encoding) -> usize {
 }
 
 fn main() {
-	swole::main();
+	// `cargo test --all-targets` runs this target too, without `--bench`; coding every stream
+	// there would only repeat the tests, slowly.
+	if std::env::args().any(|arg| arg == "--bench") {
+		swole::main();
+	}
 }
