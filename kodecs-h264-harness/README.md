@@ -6,8 +6,9 @@ kodecs-h264. Unpublished.
 - [`conformance.txt`](conformance.txt) lists every conformance stream in kodecs-h264's scope
   (Baseline, Main, and High; progressive, 8-bit, 4:2:0, one slice group) with its sha256.
   `flake.nix` fetches each archive into the Nix store, so a host fetches them from the ITU
-  once (1.6 GB) and its store, or a binary cache holding them, serves them after; the dev shell points
-  `$KODECS_H264_CONFORMANCE` at them. Outside the dev shell the tests fail without it.
+  once (1.6 GB) and its store, or a binary cache holding them, serves them after. `just test`,
+  `just reference`, and `just bench` point `$KODECS_H264_CONFORMANCE` at them; a bare
+  `cargo test` fails without it.
 - `conformance::Archive::check` decodes a stream through any `Decoder` and fails on the first
   picture that differs from the stream's reference output, or on a wrong picture count.
 - `tests/conformance.rs`, part of `just test`, needs no decoder: kodecs-h264's parser splits

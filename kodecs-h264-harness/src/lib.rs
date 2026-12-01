@@ -12,7 +12,7 @@ mod error;
 mod split;
 
 pub use error::{Error, Result};
-pub use split::{AccessUnits, access_units};
+pub use split::{AccessUnit, AccessUnits, access_units};
 
 /// An H.264 decoder fed one access unit at a time.
 ///

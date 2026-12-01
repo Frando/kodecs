@@ -8,22 +8,32 @@ use kodecs_h264::{Nalu, NaluType, Parser, SliceHeader};
 
 use crate::Result;
 
-/// An Annex B stream's access units, as byte ranges of it, each from its first NAL unit's start
-/// code to the next unit's.
+/// One access unit of an Annex B stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AccessUnits(pub Vec<Range<usize>>);
+pub struct AccessUnit {
+	/// Its bytes in the stream, from its first NAL unit's start code to the next unit's.
+	pub range: Range<usize>,
+	/// The width and height its picture is output at, as its SPS crops it (7.4.2.1.1), unless
+	/// no slice header in it parsed.
+	pub size: Option<(usize, usize)>,
+}
+
+/// An Annex B stream's access units, in decode order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessUnits(pub Vec<AccessUnit>);
 
 impl AccessUnits {
 	/// Each access unit's bytes.
 	pub fn iter<'a>(&'a self, stream: &'a [u8]) -> impl Iterator<Item = &'a [u8]> {
-		self.0.iter().map(|range| &stream[range.clone()])
+		self.0.iter().map(|unit| &stream[unit.range.clone()])
 	}
 }
 
 /// Splits `stream` into access units.
 ///
 /// A slice header that fails to parse is an error when `strict`; otherwise the slice joins the
-/// access unit before it, as a decoder fed a corrupt stream would see it.
+/// access unit before it, as a decoder fed a corrupt stream would see it, and a stream in which
+/// none parses is one access unit, so a decoder is still fed every byte.
 pub fn access_units(stream: &[u8], strict: bool) -> Result<AccessUnits> {
 	let mut parser = Parser::default();
 	let mut cursor = Cursor::new(stream);
@@ -31,6 +41,8 @@ pub fn access_units(stream: &[u8], strict: bool) -> Result<AccessUnits> {
 	let mut start = 0;
 	// The first slice of the current access unit's primary picture, once it has one.
 	let mut picture: Option<First> = None;
+	// The output size of that picture.
+	let mut size = None;
 
 	loop {
 		let nalu = match Nalu::next(&mut cursor) {
@@ -52,7 +64,10 @@ pub fn access_units(stream: &[u8], strict: bool) -> Result<AccessUnits> {
 			NaluType::Sps | NaluType::Pps | NaluType::AuDelimiter | NaluType::Sei
 		) || (14..=18).contains(&kind.value());
 		if opens && picture.take().is_some() {
-			units.push(start..begin);
+			units.push(AccessUnit {
+				range: start..begin,
+				size: size.take(),
+			});
 			start = begin;
 		}
 
@@ -67,13 +82,20 @@ pub fn access_units(stream: &[u8], strict: bool) -> Result<AccessUnits> {
 				let this = First::new(&slice.header, slice.nalu.header.ref_idc, kind == NaluType::SliceIdr);
 				match &picture {
 					Some(first) if first.differs(&this, &parser) => {
-						units.push(start..begin);
+						units.push(AccessUnit {
+							range: start..begin,
+							size: size.take(),
+						});
 						start = begin;
 					}
 					Some(_) => return,
 					None => {}
 				}
 				picture = Some(this);
+				size = parser.get_pps(slice.header.pic_parameter_set_id).map(|pps| {
+					let rect = pps.sps.visible_rectangle();
+					((rect.max.x - rect.min.x) as usize, (rect.max.y - rect.min.y) as usize)
+				});
 			}),
 			_ => Ok(()),
 		};
@@ -85,10 +107,18 @@ pub fn access_units(stream: &[u8], strict: bool) -> Result<AccessUnits> {
 	}
 
 	if picture.is_some() {
-		units.push(start..stream.len());
+		units.push(AccessUnit {
+			range: start..stream.len(),
+			size,
+		});
 	} else if let Some(last) = units.last_mut() {
 		// Trailing NAL units with no picture after them stay with the last one.
-		last.end = stream.len();
+		last.range.end = stream.len();
+	} else if !strict && !stream.is_empty() {
+		units.push(AccessUnit {
+			range: 0..stream.len(),
+			size: None,
+		});
 	}
 	Ok(AccessUnits(units))
 }
@@ -168,11 +198,44 @@ mod tests {
 			let stream = fixture(name);
 			let units = access_units(&stream, true).unwrap();
 			assert_eq!(units.0.len(), pictures, "{name}");
-			assert_eq!(units.0.first().unwrap().start, 0, "{name}");
-			assert_eq!(units.0.last().unwrap().end, stream.len(), "{name}");
+			assert_eq!(units.0.first().unwrap().range.start, 0, "{name}");
+			assert_eq!(units.0.last().unwrap().range.end, stream.len(), "{name}");
 			for pair in units.0.windows(2) {
-				assert_eq!(pair[0].end, pair[1].start, "{name}");
+				assert_eq!(pair[0].range.end, pair[1].range.start, "{name}");
+			}
+			assert!(units.0.iter().all(|unit| unit.size.is_some()), "{name}");
+		}
+	}
+
+	/// A stream whose slices never parse is still one access unit when lenient, so a decoder fed
+	/// it sees every byte, and an error when strict.
+	#[test]
+	fn unparsed() {
+		// The fixture without its parameter sets, so no slice header can parse.
+		let fixture = fixture("idr_64x64_blue_2f.h264");
+		let mut cursor = Cursor::new(&fixture[..]);
+		let mut starts = Vec::new();
+		while let Ok(nalu) = Nalu::next(&mut cursor) {
+			let header = cursor.position() as usize;
+			let begin = header - 3 - usize::from(header >= 4 && fixture[header - 4] == 0);
+			starts.push((begin, nalu.header.type_));
+		}
+		let mut stream = Vec::new();
+		for (index, &(begin, kind)) in starts.iter().enumerate() {
+			let end = starts.get(index + 1).map_or(fixture.len(), |next| next.0);
+			if !matches!(kind, NaluType::Sps | NaluType::Pps) {
+				stream.extend_from_slice(&fixture[begin..end]);
 			}
 		}
+		assert!(stream.len() < fixture.len());
+		let lenient = access_units(&stream, false).unwrap();
+		assert_eq!(
+			lenient.0,
+			[AccessUnit {
+				range: 0..stream.len(),
+				size: None,
+			}]
+		);
+		assert!(access_units(&stream, true).is_err());
 	}
 }

@@ -3,7 +3,7 @@
 # (frame_mbs_only_flag), with one slice group. The rest of the suite (Extended, interlaced,
 # monochrome, 4:2:2, 10-bit, 4:4:4, SVC, MVC, and Baseline's slice groups) is out of scope.
 #
-# flake.nix fetches each archive into the dev shell's $KODECS_H264_CONFORMANCE, so a new line
+# flake.nix fetches each archive, and `just test` points $KODECS_H264_CONFORMANCE at them, so a new line
 # here needs only its sha256 (`curl -sL <url> | sha256sum`).
 #
 # <archive under https://www.itu.int/wftp3/av-arch/jvt-site/draft_conformance/> <sha256> <bitstream> <reference output>

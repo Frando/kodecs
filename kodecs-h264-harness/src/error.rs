@@ -16,8 +16,8 @@ pub enum Error {
 	#[error("unsupported picture: {0}")]
 	Unsupported(String),
 
-	/// `$KODECS_H264_CONFORMANCE`, where the dev shell puts the conformance archives, is unset.
-	#[error("KODECS_H264_CONFORMANCE is unset: run inside `nix develop`, or point it at the archives")]
+	/// `$KODECS_H264_CONFORMANCE`, which `just test` points at the conformance archives, is unset.
+	#[error("KODECS_H264_CONFORMANCE is unset: run through `just test`, or point it at the archives")]
 	Unconfigured,
 
 	/// Reading a file failed.

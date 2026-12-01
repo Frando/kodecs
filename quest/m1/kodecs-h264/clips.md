@@ -31,6 +31,6 @@ Decided 2026-12-01 (maintainer, /quest-run): ✅ Backblaze B2 (rejected: GitHub 
   hardware encoders' output depends on the GPU and driver, so encode those once
   on hosts that have them (`every-host --list`) and host the result.
 - Fetch the clips as `flake.nix` fetches the conformance archives (`fetchurl` pinned by
-  sha256, exported to the dev shell), and generalize `conformance::Archive` into a clip
+  sha256, built by the `just bench` recipe), and generalize `conformance::Archive` into a clip
   that is a bitstream alone, without a reference output, rather than adding a second
   fetch path.

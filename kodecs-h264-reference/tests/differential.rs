@@ -1,5 +1,5 @@
-//! The differential fuzz target over its checked-in corpus: kodecs-h264's test streams, and
-//! each input the fuzzer found failing, under `kodecs-h264/fuzz/regressions/differential/`.
+//! The differential fuzz target over its checked-in corpus: kodecs-h264's test streams, linked as
+//! `tests/data`, and each input the fuzzer found failing, under `fuzz/regressions/differential/`.
 
 use std::path::Path;
 
@@ -7,7 +7,7 @@ use kodecs_h264_reference::fuzz::differential;
 
 #[test]
 fn corpus() {
-	let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kodecs-h264");
+	let root = Path::new(env!("CARGO_MANIFEST_DIR"));
 	let mut inputs = 0;
 	for dir in [root.join("tests/data"), root.join("fuzz/regressions/differential")] {
 		// Skip only a missing directory, so an unreadable one fails instead of passing empty.

@@ -1,9 +1,9 @@
 //! The ITU-T H.264.1 conformance streams in kodecs-h264's scope, and checking a decoder's output
 //! against their reference output bit for bit.
 //!
-//! The archives are listed by URL and sha256 in `conformance.txt` rather than committed. The
-//! dev shell fetches each one into the Nix store, which checks its sha256, and points
-//! `$KODECS_H264_CONFORMANCE` at them.
+//! The archives are listed by URL and sha256 in `conformance.txt` rather than committed.
+//! `flake.nix` fetches each one into the Nix store, which checks its sha256, and `just test`
+//! points `$KODECS_H264_CONFORMANCE` at them.
 
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -131,6 +131,19 @@ fn compare(stream: &[u8], units: &AccessUnits, decoder: &mut dyn Decoder, refere
 		let Some(picture) = decoder.receive()? else {
 			return Ok(false);
 		};
+		// The reference holds no sizes, so check each picture's against its access unit's SPS,
+		// which the reference's layout then confirms.
+		let unit = usize::try_from(picture.id).ok().and_then(|id| units.0.get(id));
+		let want = unit.and_then(|unit| unit.size);
+		if want != Some((picture.width, picture.height)) {
+			return Err(Error::Mismatch {
+				picture: *pictures,
+				detail: format!(
+					"output {}x{} for access unit {}, whose SPS crops to {want:?}",
+					picture.width, picture.height, picture.id
+				),
+			});
+		}
 		expected.resize(picture.i420_len(), 0);
 		let read = read_full(reference, &mut expected).map_err(|source| io(Path::new("reference"), source))?;
 		if read < expected.len() {
@@ -174,7 +187,14 @@ fn compare(stream: &[u8], units: &AccessUnits, decoder: &mut dyn Decoder, refere
 		.read_to_end(&mut rest)
 		.map_err(|source| io(Path::new("reference"), source))?;
 	if !rest.is_empty() {
-		let size = expected.len().max(1);
+		// Sized as the last picture output, or with none, as the first access unit's SPS says.
+		let first = units.0.first().and_then(|unit| unit.size);
+		let first = first.map(|(w, h)| w * h + 2 * w.div_ceil(2) * h.div_ceil(2));
+		let size = if expected.is_empty() {
+			first.unwrap_or(1)
+		} else {
+			expected.len()
+		};
 		return Err(Error::Count {
 			decoded: pictures,
 			expected: pictures + rest.len().div_ceil(size),

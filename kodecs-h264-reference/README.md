@@ -7,7 +7,7 @@ Unpublished, and outside the workspace's default members, so `just ci` never bui
 
 - `tests/conformance.rs` checks both against every conformance stream, each with the exact
   list of streams it fails, so one that starts passing fails the test too.
-- `kodecs-h264/fuzz`'s `differential` target feeds the same bytes to a candidate decoder and to
+- `fuzz/`'s `differential` target feeds the same bytes to a candidate decoder and to
   FFmpeg failing on every error it detects, and fails where FFmpeg decodes cleanly and the
   candidate's pictures differ. Its body is `fuzz::differential`; `tests/differential.rs`
   replays its checked-in corpus.

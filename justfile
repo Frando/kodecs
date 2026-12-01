@@ -2,6 +2,10 @@
 
 export RUST_BACKTRACE := "1"
 
+# The conformance archives (flake.nix's h264-conformance) for the recipes whose tests and
+# benches read them, built or substituted on first use; set it to use another copy.
+conformance := 'export KODECS_H264_CONFORMANCE="${KODECS_H264_CONFORMANCE:-$(nix build --no-link --print-out-paths .#h264-conformance)}"'
+
 # List the available recipes.
 default:
 	just --list
@@ -30,6 +34,7 @@ check:
 test:
 	#!/usr/bin/env bash
 	set -euo pipefail
+	{{conformance}}
 	cargo test --all-targets --all-features --locked
 	cargo test --doc --all-features --locked
 
@@ -37,6 +42,9 @@ test:
 # queue leaves it to this recipe and the nightly: it checks both against the conformance
 # streams and replays the differential fuzz target's corpus.
 reference:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	{{conformance}}
 	cargo clippy -p kodecs-h264-reference --all-targets --locked -- -D warnings
 	RUSTDOCFLAGS="-D warnings" cargo doc -p kodecs-h264-reference --no-deps --locked
 	cargo test -p kodecs-h264-reference --all-targets --locked
@@ -58,6 +66,9 @@ v4l2:
 # the OpenH264 and FFmpeg decoders.
 [positional-arguments]
 bench *args:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	{{conformance}}
 	swole bench "$@"
 
 # The gate the merge queue runs (queue-build.yml); run it before pushing.

@@ -15,3 +15,8 @@ this lands. It is already a swole `#[bench]` target, so reuse moq's approach:
 `swole bench <previous nightly> --report` on GitHub's runners, which a public
 repository may use for jobs nothing waits on. Decide whether results also feed
 Kixel Quest's trend series (moq's `sh/gh/bench-report.py`) or only fail the run.
+
+`just bench` covers the workspace's default members, which leave out
+`kodecs-h264-reference` (OpenH264 and FFmpeg, and kodecs-h264's own decode bench
+once [baseline](/quest/m1/kodecs-h264/decoder/baseline.md) adds it), so the
+nightly also runs `just bench <previous nightly> -- -p kodecs-h264-reference`.

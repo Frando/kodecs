@@ -20,6 +20,8 @@ pub struct OpenH264 {
 	/// The picture the last call output, which OpenH264 keeps until the next call.
 	ready: Option<([*mut u8; 3], SBufferInfo)>,
 	flushing: bool,
+	/// Whether `Initialize` succeeded, so `Drop` must `Uninitialize`.
+	initialized: bool,
 }
 
 impl OpenH264 {
@@ -31,10 +33,11 @@ impl OpenH264 {
 		if created != 0 || decoder.is_null() {
 			return Err(fail(created as i32));
 		}
-		let this = Self {
+		let mut this = Self {
 			decoder,
 			ready: None,
 			flushing: false,
+			initialized: false,
 		};
 
 		let mut params = SDecodingParam::default();
@@ -45,6 +48,7 @@ impl OpenH264 {
 		if initialized != 0 {
 			return Err(fail(initialized as i32));
 		}
+		this.initialized = true;
 		let mut quiet = WELS_LOG_QUIET;
 		// SAFETY: the trace level option reads one int.
 		let set = unsafe {
@@ -160,9 +164,12 @@ impl Decoder for OpenH264 {
 
 impl Drop for OpenH264 {
 	fn drop(&mut self) {
-		// SAFETY: the decoder was created and initialized in `new`, and is destroyed once.
+		// SAFETY: the decoder was created in `new`, uninitialized only if it was initialized,
+		// and destroyed once.
 		unsafe {
-			(self.vtable().Uninitialize.unwrap())(self.decoder);
+			if self.initialized {
+				(self.vtable().Uninitialize.unwrap())(self.decoder);
+			}
 			APILoader.WelsDestroyDecoder(self.decoder);
 		}
 	}

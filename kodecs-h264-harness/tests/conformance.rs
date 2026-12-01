@@ -4,25 +4,23 @@
 //! with what it is given.
 
 use std::collections::VecDeque;
-use std::io::Cursor;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use kodecs_h264::{Nalu, NaluType, Parser};
 use kodecs_h264_harness::conformance::{self, Archive};
-use kodecs_h264_harness::{Decoder, Error, Picture, Plane, Result};
+use kodecs_h264_harness::{AccessUnits, Decoder, Error, Picture, Plane, Result, access_units};
 
 /// A stand-in decoder that outputs, once flushed, one picture per access unit in decode order,
-/// sized by the SPS its first slice refers to and filled from the reference output.
+/// sized as the splitter found its SPS crops it, and filled from the reference output.
 ///
 /// Its samples match the reference by construction, so [`Archive::check`] passes only when the
-/// reference holds as many bytes as those pictures, each the size its SPS crops to. Decode order
-/// stands in for output order because only the sizes are compared, and none of the streams
-/// changes size within a coded video sequence.
+/// reference holds as many bytes as those pictures. Decode order stands in for output order
+/// because only the sizes are compared, and none of the streams changes size within a coded
+/// video sequence.
 struct Replay {
-	parser: Parser,
+	units: AccessUnits,
 	reference: Vec<u8>,
-	/// Each access unit's id and picture size, in decode order.
-	pending: VecDeque<(u64, usize, usize)>,
+	/// The ids sent, in decode order.
+	pending: VecDeque<u64>,
 	flushed: bool,
 	/// Bytes of the reference output already replayed.
 	at: usize,
@@ -32,7 +30,7 @@ struct Replay {
 impl Replay {
 	fn new(archive: &Archive) -> Result<Self> {
 		Ok(Self {
-			parser: Parser::default(),
+			units: access_units(&archive.bitstream()?, true)?,
 			reference: archive.reference()?,
 			pending: VecDeque::new(),
 			flushed: false,
@@ -43,29 +41,8 @@ impl Replay {
 }
 
 impl Decoder for Replay {
-	fn send(&mut self, au: &[u8], id: u64) -> Result<()> {
-		let mut cursor = Cursor::new(au);
-		let mut size = None;
-		loop {
-			let nalu = match Nalu::next(&mut cursor) {
-				Ok(nalu) => nalu,
-				Err(kodecs_h264::Error::NoStartCode) => break,
-				Err(err) => return Err(err.into()),
-			};
-			match nalu.header.type_ {
-				NaluType::Sps => drop(self.parser.parse_sps(&nalu)?),
-				NaluType::Pps => drop(self.parser.parse_pps(&nalu)?),
-				kind if kind.is_slice() && size.is_none() => {
-					let slice = self.parser.parse_slice_header(nalu)?;
-					let pps = self.parser.get_pps(slice.header.pic_parameter_set_id);
-					let rect = pps.expect("a parsed slice's PPS is known").sps.visible_rectangle();
-					size = Some(((rect.max.x - rect.min.x) as usize, (rect.max.y - rect.min.y) as usize));
-				}
-				_ => {}
-			}
-		}
-		let (width, height) = size.ok_or_else(|| Error::Unsupported("an access unit with no slice".into()))?;
-		self.pending.push_back((id, width, height));
+	fn send(&mut self, _au: &[u8], id: u64) -> Result<()> {
+		self.pending.push_back(id);
 		Ok(())
 	}
 
@@ -78,9 +55,12 @@ impl Decoder for Replay {
 		if !self.flushed {
 			return Ok(None);
 		}
-		let Some((id, width, height)) = self.pending.pop_front() else {
+		let Some(id) = self.pending.pop_front() else {
 			return Ok(None);
 		};
+		let (width, height) = self.units.0[id as usize]
+			.size
+			.ok_or_else(|| Error::Unsupported("an access unit with no parsed slice".into()))?;
 		let (luma, chroma) = (width * height, width.div_ceil(2) * height.div_ceil(2));
 		// Past the reference's end the picture is zeros, which the check reports as one the
 		// reference lacks.
@@ -92,20 +72,15 @@ impl Decoder for Replay {
 
 		let (y, uv) = self.picture.split_at(luma);
 		let (u, v) = uv.split_at(chroma);
+		let stride = width.div_ceil(2);
 		Ok(Some(Picture {
 			id,
 			width,
 			height,
 			planes: [
 				Plane { data: y, stride: width },
-				Plane {
-					data: u,
-					stride: width.div_ceil(2),
-				},
-				Plane {
-					data: v,
-					stride: width.div_ceil(2),
-				},
+				Plane { data: u, stride },
+				Plane { data: v, stride },
 			],
 		}))
 	}

@@ -58,7 +58,9 @@
 
         # The ITU-T H.264.1 conformance archives kodecs-h264-harness checks against, one
         # fixed-output fetch each, pinned by conformance.txt's sha256, so a host's store and
-        # the binary caches serve them instead of the ITU's slow server.
+        # the binary caches serve them instead of the ITU's slow server. Not in the dev shell,
+        # whose every user (release, fuzzing, V4L2) would fetch 1.6 GB; the justfile's test,
+        # reference, and bench recipes build it.
         h264-conformance =
           let
             lines = pkgs.lib.splitString "\n" (builtins.readFile ./kodecs-h264-harness/conformance.txt);
@@ -66,7 +68,9 @@
             fetch =
               line:
               let
-                fields = builtins.filter (field: field != "") (pkgs.lib.splitString " " line);
+                fields = builtins.filter (field: builtins.isString field && field != "") (
+                  builtins.split "[[:space:]]+" line
+                );
                 path = builtins.elemAt fields 0;
               in
               {
@@ -100,9 +104,6 @@
             pkgs.pkg-config
             pkgs.rustPlatform.bindgenHook
           ];
-
-          # kodecs-h264-harness's tests and kodecs-h264-reference's read the archives here.
-          KODECS_H264_CONFORMANCE = "${h264-conformance}";
 
           # The pinned toolchain goes on PATH ahead of the Cargo shim `mbx setup`
           # installs, so put the shim back in front: a bare `cargo` here then
