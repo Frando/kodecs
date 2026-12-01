@@ -37,13 +37,6 @@ violation the old parser accepted.
   they have moved, and have `just verify` verify kodecs-h264 as well as the
   spike, whose `mc` module and its proofs stay for
   [baseline](/quest/m1/kodecs-h264/decoder/baseline.md).
-
-## Waiting
-
-- Maintainer: How should kodecs-h264, a published crate, carry the Verus proofs
-  of its parsers? The spike wrote them in `verus! {}` blocks, which makes
-  `vstd` (pinned to an exact prerelease matching the Verus release) a
-  dependency of every build, including moq-dev/moq's.
-  - Plain Rust with erased proof attributes, as kio does (Recommended) - plain and downstream builds compile no Verus crate, rustfmt and clippy see ordinary Rust, and a separate verify crate compiles the same sources with `vstd`; specs are more verbose to write
-  - `verus! {}` blocks with `vstd` as a dependency, as the spike did - the least proof boilerplate, but every user compiles `vstd` and a Verus upgrade is a dependency bump in the published crate
-
+- Decided 2026-12-01 (maintainer, /quest-run): ✅ plain Rust with erased
+  proof attributes, as kio does, so downstream builds compile no Verus crate
+  (rejected: `verus! {}` blocks with `vstd` as a dependency).
