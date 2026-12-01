@@ -3,7 +3,7 @@
 //! The bindings contain many massive structs which are used as parameters to
 //! functions in the API. This module provides builders to simplify creating
 //! these struct. They each have a `new()` method which has the minimum required
-//! parameters for the struct. Other options
+//! parameters for the struct.
 
 use std::ffi::c_void;
 
@@ -80,6 +80,4 @@ impl NV_ENC_REGISTER_RESOURCE {
 		self.pitch = pitch;
 		self
 	}
-
-	// TODO: Add other options
 }

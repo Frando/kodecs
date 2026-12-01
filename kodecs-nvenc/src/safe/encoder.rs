@@ -43,7 +43,7 @@ use crate::sys::nvEncodeAPI::{
 pub struct Encoder {
 	pub(crate) ptr: *mut c_void,
 	pub(crate) api: &'static EncodeAPI,
-	// Used to fetch the device pointer for an externally allocated buffer
+	// Keeps the CUDA context the session was opened on alive for the encoder's lifetime.
 	pub(crate) ctx: Arc<CudaContext>,
 }
 
@@ -56,7 +56,6 @@ pub struct Encoder {
 ///
 /// The client must free all the input and output resources before
 /// destroying the encoder.
-/// If using events, they must also be unregistered.
 impl Drop for Encoder {
 	fn drop(&mut self) {
 		let _ = unsafe { (self.api.destroy_encoder)(self.ptr) }.result(self);
@@ -114,10 +113,6 @@ impl Encoder {
 			ctx: cuda_ctx,
 		})
 	}
-
-	// TODO:
-	// - Make Encoder generic in Device.
-	// - Add functions to create Encoder from other encode devices.
 
 	/// Get the encode GUIDs which the encoder supports.
 	///
@@ -465,12 +460,16 @@ impl Encoder {
 			None => std::ptr::null_mut(),
 		};
 
+		#[expect(
+			clippy::arc_with_non_send_sync,
+			reason = "the encoder is not `Send`, so `Rc` would do, but `EncoderInput::encoder` returns `&Arc<Encoder>` in the published API"
+		)]
+		let encoder = Arc::new(self);
 		Ok(Session {
-			encoder: Arc::new(self),
+			encoder,
 			width,
 			height,
 			buffer_format,
-			encode_guid: initialize_params.encodeGUID,
 			init,
 			config,
 			ended: false,
