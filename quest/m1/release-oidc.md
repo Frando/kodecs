@@ -5,7 +5,9 @@
 `release.yml` publishes through crates.io Trusted Publishing: the `release` job
 gets `id-token: write` and release-plz exchanges the GitHub OIDC token itself.
 `CARGO_REGISTRY_TOKEN` is removed from the `publish` environment and revoked
-on crates.io, so no long-lived crates.io credential remains.
+on crates.io, so no long-lived crates.io credential remains. A comment in
+`.release-plz.toml` states the new-crate first-publish step below, so it
+outlives this quest.
 
 ## Plan
 
@@ -34,4 +36,4 @@ on crates.io, so no long-lived crates.io credential remains.
 
 ## Waiting
 
-- moq-dev/moq: until moq-dev/moq's `quest/m2/kodecs/README.md` says a moved crate's first publish is the maintainer's manual publish, not the `Release` workflow, and that moq's dependency bump waits for it. Removing the token before that lands stalls the next move (kodecs-h265, kodecs-vaapi). Check the file on moq-dev/moq's `main`.
+- moq-dev/moq: until moq-dev/moq's `quest/m2/kodecs/README.md` says a moved crate lands with a `release = false` entry in kodecs' `.release-plz.toml`, that its first publish is the maintainer's manual publish rather than the `Release` workflow, that the entry is removed once its trusted publisher exists, and that moq's dependency bump waits for that publish. Removing the token before that lands stalls the next move (kodecs-h265, kodecs-vaapi). Check the file on moq-dev/moq's `main`.
