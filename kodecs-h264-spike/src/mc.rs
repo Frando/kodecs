@@ -335,10 +335,8 @@ fn apply(
     match second {
         None => filter(isa, kind, dst, dst_stride, src, origin + dy * stride + dx, stride, w, h),
         Some((kind2, dx2, dy2)) => {
-            let mut a: Vec<u8> = Vec::new();
-            let mut b: Vec<u8> = Vec::new();
-            a.resize(256, 0);
-            b.resize(256, 0);
+            let mut a = [0u8; 256];
+            let mut b = [0u8; 256];
             proof {
                 assert((h - 1) * 16 + w <= 256) by (nonlinear_arith)
                     requires
@@ -353,9 +351,9 @@ fn apply(
                         origin + (h + 5) * stride + w + 6 <= src.len(),
                 ;
             }
-            filter(isa, kind, a.as_mut_slice(), 16, src, origin + dy * stride + dx, stride, w, h);
-            filter(isa, kind2, b.as_mut_slice(), 16, src, origin + dy2 * stride + dx2, stride, w, h);
-            average(dst, dst_stride, a.as_slice(), b.as_slice(), w, h);
+            filter(isa, kind, &mut a, 16, src, origin + dy * stride + dx, stride, w, h);
+            filter(isa, kind2, &mut b, 16, src, origin + dy2 * stride + dx2, stride, w, h);
+            blend(isa, dst, dst_stride, &a, &b, w, h);
         },
     }
 }
@@ -436,6 +434,23 @@ fn clamp_i64(i: i64, len: usize) -> (r: usize)
     } else {
         i as usize
     }
+}
+
+/// `dst = (a + b + 1) >> 1` over a block, with `a` and `b` 16 apart: [`average`], or its SIMD
+/// twin for 16-wide blocks.
+#[verifier::external_body]
+fn blend(isa: Isa, dst: &mut [u8], dst_stride: usize, a: &[u8], b: &[u8], w: usize, h: usize)
+    requires
+        1 <= h <= 16,
+        w <= 16,
+        dst_stride >= w,
+        (h - 1) * dst_stride + w <= old(dst).len(),
+        a.len() == 256,
+        b.len() == 256,
+    ensures
+        final(dst).len() == old(dst).len(),
+{
+    blend_dispatch(isa, dst, dst_stride, a, b, w, h)
 }
 
 /// `dst = (a + b + 1) >> 1` over a block, with `a` and `b` 16 apart.
@@ -527,6 +542,19 @@ impl Isa {
 	pub fn kernels(self) -> Kernels {
 		self.kernels
 	}
+}
+
+/// [`blend`]'s body, outside Verus: it trusts the contract the call site proved.
+fn blend_dispatch(isa: Isa, dst: &mut [u8], dst_stride: usize, a: &[u8], b: &[u8], w: usize, h: usize) {
+	#[cfg(target_arch = "x86_64")]
+	if w == 16 && isa.kernels != Kernels::Scalar {
+		debug_assert!((h - 1) * dst_stride + w <= dst.len());
+		// SAFETY: `blend`'s precondition covers `h` rows of 16 in `dst`, `a`, and `b`, and
+		// `Isa::new` admits SIMD kernels only with AVX2.
+		unsafe { kernels::intrinsics::avg16(dst.as_mut_ptr(), dst_stride, a.as_ptr(), b.as_ptr(), h) };
+		return;
+	}
+	average(dst, dst_stride, a, b, w, h);
 }
 
 /// [`filter`]'s body, outside Verus: it trusts the contract the call site proved.

@@ -92,6 +92,22 @@ pub mod intrinsics {
 		}
 	}
 
+	/// `dst = (a + b + 1) >> 1` over `h` rows of 16, with `a` and `b` 16 apart.
+	///
+	/// # Safety
+	/// AVX2, and `h` rows of 16 at each pointer.
+	#[target_feature(enable = "avx2")]
+	pub unsafe fn avg16(dst: *mut u8, dst_stride: usize, a: *const u8, b: *const u8, h: usize) {
+		// SAFETY: the caller's contract.
+		unsafe {
+			for y in 0..h {
+				let a = _mm_loadu_si128(a.add(16 * y).cast());
+				let b = _mm_loadu_si128(b.add(16 * y).cast());
+				_mm_storeu_si128(dst.add(y * dst_stride).cast(), _mm_avg_epu8(a, b));
+			}
+		}
+	}
+
 	/// The horizontal half samples b of a 16-wide block.
 	///
 	/// # Safety
