@@ -117,7 +117,7 @@ Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
   dotprod, and SVE2), each with a scalar Rust twin (rejected: NASM with
   `x86inc.asm`, which adds a build-time tool and a `build.rs`; intrinsics only,
   which loses where LLVM spills registers: CABAC, 6-tap interpolation,
-  deblocking, SATD). The spike measured `global_asm!` 9 to 16% faster than
+  deblocking, SATD). The spike measured `global_asm!` 6 to 16% faster than
   intrinsics on luma 6-tap interpolation (verdict in the
   [decoder epic's](/quest/m1/kodecs-h264/decoder/README.md) Plan).
 - Verification: ✅ Verus and Kani where untrusted input has leverage: NAL,

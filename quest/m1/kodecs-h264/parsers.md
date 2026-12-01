@@ -37,6 +37,10 @@ violation the old parser accepted.
   they have moved, and have `just verify` verify kodecs-h264 as well as the
   spike, whose `mc` module and its proofs stay for
   [baseline](/quest/m1/kodecs-h264/decoder/baseline.md).
+- The spike refuses a NAL unit whose last byte is zero (7.4.1). Annex B
+  framing strips those as trailing zeros, but length-prefixed (avcC) input
+  keeps a muxer's padding, so trim trailing zeros at the API boundary the
+  same way.
 - Decided 2026-12-01 (maintainer, /quest-run): ✅ plain Rust with erased
   proof attributes, as kio does, so downstream builds compile no Verus crate
   (rejected: `verus! {}` blocks with `vstd` as a dependency).

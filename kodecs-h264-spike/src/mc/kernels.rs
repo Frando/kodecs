@@ -163,7 +163,8 @@ pub mod intrinsics {
 				let s = src.sub(2 * src_stride).add(r * src_stride);
 				tap6([s.sub(2), s.sub(1), s, s.add(1), s.add(2), s.add(3)])
 			};
-			let mut win = [row(0), row(1), row(2), row(3), row(4), row(0)];
+			// The last slot is filled at the top of each row.
+			let mut win = [row(0), row(1), row(2), row(3), row(4), _mm256_setzero_si256()];
 			// Word pairs (1, -5), (20, 20), and (-5, 1), for vpmaddwd.
 			let c01 = _mm256_set1_epi32(((-5i32) << 16) | 1);
 			let c23 = _mm256_set1_epi32((20 << 16) | 20);

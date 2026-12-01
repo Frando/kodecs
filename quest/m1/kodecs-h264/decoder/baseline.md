@@ -26,8 +26,11 @@ fuzz runs clean.
 - Luma motion compensation starts from `kodecs-h264-spike/`'s `mc` module:
   the written kernel contract, the Verus-proven `predict` with edge
   emulation, and the scalar, intrinsics, and `global_asm!` kernels with the
-  tests comparing them. Move it and its proofs in, then delete the spike
-  crate and drop it from `just verify`, which keeps verifying kodecs-h264.
+  tests comparing them. Move it and its proofs in, converting the proofs from
+  `verus! {}` blocks to the erased proof attributes
+  [parsers](/quest/m1/kodecs-h264/parsers.md) records, so kodecs-h264 gains no
+  `vstd` dependency. Then delete the spike crate and drop it from
+  `just verify`, which keeps verifying kodecs-h264.
 
 ## Required
 

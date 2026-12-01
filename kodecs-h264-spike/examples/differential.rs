@@ -14,7 +14,13 @@ fn main() {
 		if verbose {
 			let mut parser = kodecs_h264_spike::parser::Parser::new();
 			let mut cursor = Cursor::new(&data[..]);
-			while let Ok(nalu) = kodecs_h264::Nalu::next(&mut cursor) {
+			loop {
+				// As in `fuzz::compare`: skip an empty NAL unit, stop at the stream's end.
+				let nalu = match kodecs_h264::Nalu::next(&mut cursor) {
+					Ok(nalu) => nalu,
+					Err(kodecs_h264::Error::NoStartCode) => break,
+					Err(_) => continue,
+				};
 				let bytes = nalu.as_ref();
 				let mut unit = format!("{:?}", parser.parse(bytes));
 				unit.truncate(200);
