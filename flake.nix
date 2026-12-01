@@ -52,6 +52,21 @@
         # The quest CLI alone, to validate the tree without the full shell.
         packages.quest = quest-cli;
 
+        # `just verify`'s Verus, on its own pinned toolchain (nix/verus.nix), so the
+        # default shell never fetches it. Linux only, as Verus's release is.
+        devShells.verus = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
+          let
+            verus = pkgs.callPackage ./nix/verus.nix { inherit (pkgs) rust-bin; };
+          in
+          pkgs.mkShell {
+            packages = [
+              verus
+              verus.toolchain
+              pkgs.just
+            ];
+          }
+        );
+
         devShells.default = pkgs.mkShell {
           packages = [
             rust-toolchain

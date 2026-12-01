@@ -1,0 +1,19 @@
+[package]
+name = "kodecs-h264-spike"
+version = "0.0.0"
+description = "A throwaway spike: Verus-proven H.264 header parsers and an AVX2 motion compensation kernel"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Verus's specs and ghost types, erased outside Verus. Pinned to the release in nix/verus.nix.
+vstd = "=0.0.0-2026-11-22-0344"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(verus_keep_ghost)", "cfg(verus_keep_ghost_body)", "cfg(verus_only)"] }
+
+[package.metadata.verus]
+verify = true

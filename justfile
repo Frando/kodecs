@@ -35,6 +35,11 @@ v4l2:
 	[ "$(uname -s)" = Linux ] || { echo "just v4l2 needs Linux" >&2; exit 1; }
 	cargo test -p kodecs-v4l --lib --locked -- --ignored --test-threads=1 tests::vivid::
 
+# Prove kodecs-h264-spike's parsers and kernel contracts with Verus. Linux only:
+# `nix develop .#verus --command just verify`.
+verify:
+	cargo verus verify --locked -p kodecs-h264-spike --target-dir "${CARGO_TARGET_DIR:-target}/verus"
+
 # The gate the merge queue runs (queue-build.yml); run it before pushing.
 ci: check test
 
