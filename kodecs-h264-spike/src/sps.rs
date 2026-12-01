@@ -117,6 +117,22 @@ impl Hrd {
 		1 <= self.cpbs.len() <= 32
 	}
 
+	/// Whether both give the buffering period and picture timing SEI fields the same widths.
+	fn same_lengths(&self, other: &Hrd) -> bool {
+		self.initial_cpb_removal_delay_length_minus1 == other.initial_cpb_removal_delay_length_minus1
+			&& self.cpb_removal_delay_length_minus1 == other.cpb_removal_delay_length_minus1
+			&& self.dpb_output_delay_length_minus1 == other.dpb_output_delay_length_minus1
+			&& self.time_offset_length == other.time_offset_length
+	}
+
+	/// The CPB count of an HRD that may be absent, zero then.
+	fn cpb_count(hrd: &Option<Hrd>) -> usize {
+		match hrd {
+			Some(hrd) => hrd.cpbs.len(),
+			None => 0,
+		}
+	}
+
 	fn parse(r: &mut Reader) -> (res: Result<Hrd, Error>)
 		requires
 			old(r).wf(),
@@ -318,6 +334,14 @@ impl Vui {
 		} else {
 			false
 		};
+		// Both HRDs give the SEI field widths alike, and low delay allows one CPB each (E.2.2).
+		let lengths_differ = match (&nal_hrd, &vcl_hrd) {
+			(Some(nal), Some(vcl)) => !nal.same_lengths(vcl),
+			_ => false,
+		};
+		if lengths_differ || (low_delay_hrd && (Hrd::cpb_count(&nal_hrd) > 1 || Hrd::cpb_count(&vcl_hrd) > 1)) {
+			return Err(Error::Range);
+		}
 		let pic_struct_present = r.flag()?;
 		let restriction = if r.flag()? {
 			let motion_vectors_over_pic_boundaries = r.flag()?;
@@ -526,8 +550,13 @@ impl Sps {
 		let max_num_ref_frames = r.ue()?;
 		let gaps_in_frame_num_allowed = r.flag()?;
 		// Wider than any level allows: PicWidthInMbs * PicWidthInMbs <= 8 * MaxFS (A.3.1).
-		let width_mbs = r.ue_max(1054)? + 1;
-		let height_mbs = r.ue_max(1054)? + 1;
+		let width_minus1 = r.ue()?;
+		let height_minus1 = r.ue()?;
+		if width_minus1 > 1054 || height_minus1 > 1054 {
+			return Err(Error::Level);
+		}
+		let width_mbs = width_minus1 + 1;
+		let height_mbs = height_minus1 + 1;
 		if !r.flag()? {
 			// frame_mbs_only_flag: interlaced coding is out of scope.
 			return Err(Error::Unsupported);

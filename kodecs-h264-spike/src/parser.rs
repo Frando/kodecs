@@ -74,7 +74,8 @@ impl Parser {
 		ensures
 			final(self).wf(),
 	{
-		if nal.is_empty() || nal[0] & 0x80 != 0 {
+		// forbidden_zero_bit, and a zero last byte (7.4.1).
+		if nal.is_empty() || nal[0] & 0x80 != 0 || nal[nal.len() - 1] == 0 {
 			return Err(Error::Range);
 		}
 		let header = NalHeader { ref_idc: (nal[0] >> 5) & 3, unit_type: nal[0] & 0x1f };

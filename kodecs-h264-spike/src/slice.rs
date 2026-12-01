@@ -483,7 +483,7 @@ fn marking(r: &mut Reader, idr: bool, max_num_ref_frames: u8) -> (res: Result<Ma
 	// (after 3 made it long-term), and 4 to 6 once each, so more is redundant.
 	let max_ops = 2 * max_num_ref_frames as usize + 3;
 	let mut ops: Vec<Mmco> = Vec::new();
-	// Operations 4, 5, and 6 seen, as bits 4 to 6.
+	// Operations seen, as bits 1 to 6.
 	let mut seen: u8 = 0;
 	loop
 		invariant
@@ -499,13 +499,15 @@ fn marking(r: &mut Reader, idr: bool, max_num_ref_frames: u8) -> (res: Result<Ma
 		if ops.len() == max_ops {
 			return Err(Error::Range);
 		}
-		if op >= 4 {
-			let bit = 1u8 << op;
-			if seen & bit != 0 {
-				return Err(Error::Range);
-			}
-			seen |= bit;
+		let bit = 1u8 << op;
+		// 4, 5, and 6 at most once each; 5 never beside 1 to 3, nor after 6 (7.4.3.3).
+		if (op >= 4 && seen & bit != 0)
+			|| (op == 5 && seen & 0b0100_1110 != 0)
+			|| (op <= 3 && seen & 0b0010_0000 != 0)
+		{
+			return Err(Error::Range);
 		}
+		seen |= bit;
 		let mmco = match op {
 			1 => Mmco::ForgetShort(r.ue()?),
 			2 => Mmco::ForgetLong(r.ue()?),

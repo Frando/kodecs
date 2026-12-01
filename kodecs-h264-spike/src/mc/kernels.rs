@@ -2,7 +2,8 @@
 //! intrinsics, and AVX2 `global_asm!`.
 //!
 //! Every kernel has the same memory contract, which [`super::filter`] states and Verus proves
-//! each call meets: with `src` at the block's top-left integer sample G, it reads rows -2 to
+//! each of this crate's calls through it meets (a direct call, as in `mc_bench`, must meet it
+//! itself): with `src` at the block's top-left integer sample G, it reads rows -2 to
 //! `h + 2` and columns -2 to `w + 2` around the block, and writes `h` rows of `w` bytes from
 //! `dst`, `dst_stride` apart. The SIMD kernels take only `w == 16`.
 
@@ -197,6 +198,10 @@ pub mod intrinsics {
 }
 
 /// The hand-written AVX2 kernels, for `w == 16`, in the System V calling convention.
+///
+/// # Safety
+/// Each needs AVX2, the module's memory contract, and `h > 0`: a loop runs its first row before
+/// testing the count.
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 pub mod asm {
 	unsafe extern "sysv64" {

@@ -36,7 +36,14 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 	let mut shared_pps = [false; 256];
 	let mut cursor = Cursor::new(data);
 	let mut index = 0;
-	while let Ok(nalu) = old::Nalu::next(&mut cursor) {
+	loop {
+		// An empty NAL unit between two start codes is an error that leaves the cursor past its
+		// start code, so the units after it still get compared.
+		let nalu = match old::Nalu::next(&mut cursor) {
+			Ok(nalu) => nalu,
+			Err(old::Error::NoStartCode) => break,
+			Err(_) => continue,
+		};
 		index += 1;
 		let at = |mismatch: String| format!("NAL {index}: {mismatch}");
 		let bytes = nalu.as_ref();
@@ -766,6 +773,7 @@ fn explain_sps(err: Error, theirs: &old::Sps) -> bool {
 				|| (theirs.vui_parameters_present_flag
 					&& vui.timing_info_present_flag
 					&& (vui.num_units_in_tick == 0 || vui.time_scale == 0))
+				|| (theirs.vui_parameters_present_flag && hrd_conflict(vui))
 		}
 		Error::Unsupported => {
 			theirs.chroma_format_idc != 1
@@ -796,6 +804,26 @@ fn explain_sps(err: Error, theirs: &old::Sps) -> bool {
 		}
 		_ => false,
 	}
+}
+
+/// Whether the VUI's HRDs break E.2.2: the two give different SEI field widths, or low delay
+/// comes with more than one CPB.
+fn hrd_conflict(vui: &old::Vui) -> bool {
+	let (nal, vcl) = (&vui.nal_hrd_parameters, &vui.vcl_hrd_parameters);
+	let lengths = |hrd: &old::Hrd| {
+		(
+			hrd.initial_cpb_removal_delay_length_minus1,
+			hrd.cpb_removal_delay_length_minus1,
+			hrd.dpb_output_delay_length_minus1,
+			hrd.time_offset_length,
+		)
+	};
+	let present = [
+		(vui.nal_hrd_parameters_present_flag, nal),
+		(vui.vcl_hrd_parameters_present_flag, vcl),
+	];
+	(vui.nal_hrd_parameters_present_flag && vui.vcl_hrd_parameters_present_flag && lengths(nal) != lengths(vcl))
+		|| (vui.low_delay_hrd_flag && present.iter().any(|(on, hrd)| *on && hrd.cpb_cnt_minus1 > 0))
 }
 
 /// Whether the old parser's PPS breaks the rule `err` names.
@@ -852,7 +880,17 @@ fn explain_slice(err: Error, nal: &[u8], theirs: &old::SliceHeader, pps: &old::P
 						.iter()
 						.filter(|m| m.memory_management_control_operation == op)
 						.count() > 1
-				}) || marking
+				}) || {
+				// 5 beside any of 1 to 3, or after a 6 (7.4.3.3).
+				let ops: Vec<u8> = marking
+					.inner
+					.iter()
+					.map(|m| m.memory_management_control_operation)
+					.collect();
+				ops.iter()
+					.position(|&op| op == 5)
+					.is_some_and(|five| ops.iter().any(|op| (1..=3).contains(op)) || ops[..five].contains(&6))
+			} || marking
 				.inner
 				.iter()
 				.any(|op| match op.memory_management_control_operation {
