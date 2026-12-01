@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0]
 
-First release as `nvenk`, continuing `moq-nvenc` 0.1.2 from moq-dev/moq; the
+First release as `kodecs-nvenc`, continuing `moq-nvenc` 0.1.2 from moq-dev/moq; the
 `moq-nvenc` entries below are that crate's releases. See `MIGRATE.md`.
 
 ### Changed

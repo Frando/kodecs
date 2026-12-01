@@ -1,4 +1,4 @@
-# nvenk
+# kodecs-nvenc
 
 Rust bindings for the NVIDIA Video Codec SDK (NVENC + NVDEC). Formerly
 published as `moq-nvenc`; [moq-video](https://crates.io/crates/moq-video) uses

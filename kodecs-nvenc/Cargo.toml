@@ -1,5 +1,5 @@
 [package]
-name = "nvenk"
+name = "kodecs-nvenc"
 version = "0.1.0"
 # Upstream's edition, kept so the vendored bindings stay close to it.
 edition = "2021"

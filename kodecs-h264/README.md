@@ -1,4 +1,4 @@
-# k264
+# kodecs-h264
 
 H.264 bitstream syntax for Rust: NAL units, sequence parameter sets with their
 VUI and HRD, picture parameter sets, and slice headers, both parsed and written.
