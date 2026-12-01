@@ -10,7 +10,7 @@ Check first:
 
 - Published versions against every quest that names one: `curl -s -A kodecs-audit https://crates.io/api/v1/crates/<crate> | jq -r .crate.max_version` for each workspace crate.
 - moq-dev/moq's open kodecs PRs (`gh pr list -R moq-dev/moq --search kodecs`): their quests sometimes track kodecs work (trusted publishers, `release.yml`), which belongs here.
-- Quest text written while a PR was open ("until #N lands") goes stale when it merges; search for `until` near `#[0-9]`, `pull/`, or `lands` (`rg -nU 'until\s+[^.]*?(#[0-9]|pull/|lands)' quest`, which also matches across wrapped lines) and check each PR's state.
+- Quest text written while a PR was open ("until #N lands") goes stale when it merges; search for `until` near `#[0-9]`, `pull/`, or `lands` (`rg -nU 'until[^\n]*(\n[^\n]*)?(#[0-9]|pull/|lands)' quest`, which also matches text wrapped onto the next line) and check each PR's state.
 
 No `Required` on m1: m1 also holds kodecs-h264's decoder, which would hold this audit for months (as [audit-invariants](/quest/m2/audit-invariants.md) notes).
 

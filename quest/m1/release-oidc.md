@@ -7,8 +7,9 @@ gets `id-token: write` and release-plz exchanges the GitHub OIDC token itself.
 `CARGO_REGISTRY_TOKEN` is removed from the `publish` environment and revoked
 on crates.io, so no long-lived crates.io credential remains.
 `AGENTS.md`'s new-crate line also requires the crate's `[[package]]`
-`release = false` entry in `.release-plz.toml` until its manual first publish,
-removed by its trusted-publisher quest, so the rule outlives this quest.
+`release = false` entry in `.release-plz.toml` until its manual first publish
+and trusted publisher, whose quest removes the entry after configuring the
+publisher, so the rule outlives this quest.
 
 ## Plan
 
