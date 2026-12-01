@@ -1,33 +1,39 @@
-//! Safe bindings for the kernel's Video4Linux 2 (v4l2) API, forked from the
-//! `v4l` crate with the `videodev2.h` bindings checked in, so a build needs
-//! neither libclang nor the kernel headers. Device operations use Linux V4L2
-//! directly. The public API is available on Linux.
-//!
-//! # Overview
-//!
-//! Open a device with [`Device::with_path`] or use [`Device::new`] with the index in
-//! its path, such as `0` for `/dev/video0`.
-//!
-//! The streaming API supports [memory mapping](https://docs.kernel.org/userspace-api/media/v4l/mmap.html)
-//! with [`io::mmap::Stream`] and [user pointers](https://docs.kernel.org/userspace-api/media/v4l/userp.html)
-//! with [`io::userptr::Stream`]. MMAP maps driver-allocated buffers into the process.
-//! USERPTR queues buffers allocated by the stream in userspace.
-//!
-//! Capture a frame from `/dev/video0` using memory-mapped buffers.
-//!
-//! ```no_run
-//! use kodecs_v4l::buffer::Type;
-//! use kodecs_v4l::io::{mmap::Stream, traits::CaptureStream};
-//! use kodecs_v4l::Device;
-//!
-//! let dev = Device::new(0)?;
-//! let mut stream = Stream::with_buffers(&dev, Type::VideoCapture, 4)?;
-//! let (buf, meta) = stream.next()?;
-//! let frame = buf.get(..meta.bytesused as usize).ok_or(std::io::ErrorKind::InvalidData)?;
-//! println!("Frame size: {}, seq: {}, timestamp: {}", frame.len(), meta.sequence, meta.timestamp);
-//! # Ok::<(), std::io::Error>(())
-//! ```
-//!
+// The crate is empty off Linux, so its docs, whose links and example need the
+// API, apply only there.
+#![cfg_attr(not(target_os = "linux"), doc = "Video4Linux 2 bindings, available only on Linux.")]
+#![cfg_attr(
+	target_os = "linux",
+	doc = r#"Safe bindings for the kernel's Video4Linux 2 (v4l2) API, forked from the
+`v4l` crate with the `videodev2.h` bindings checked in, so a build needs
+neither libclang nor the kernel headers. Device operations use Linux V4L2
+directly.
+
+# Overview
+
+Open a device with [`Device::with_path`] or use [`Device::new`] with the index in
+its path, such as `0` for `/dev/video0`.
+
+The streaming API supports [memory mapping](https://docs.kernel.org/userspace-api/media/v4l/mmap.html)
+with [`io::mmap::Stream`] and [user pointers](https://docs.kernel.org/userspace-api/media/v4l/userp.html)
+with [`io::userptr::Stream`]. MMAP maps driver-allocated buffers into the process.
+USERPTR queues buffers allocated by the stream in userspace.
+
+Capture a frame from `/dev/video0` using memory-mapped buffers.
+
+```no_run
+use kodecs_v4l::buffer::Type;
+use kodecs_v4l::io::{mmap::Stream, traits::CaptureStream};
+use kodecs_v4l::Device;
+
+let dev = Device::new(0)?;
+let mut stream = Stream::with_buffers(&dev, Type::VideoCapture, 4)?;
+let (buf, meta) = stream.next()?;
+let frame = buf.get(..meta.bytesused as usize).ok_or(std::io::ErrorKind::InvalidData)?;
+println!("Frame size: {}, seq: {}, timestamp: {}", frame.len(), meta.sequence, meta.timestamp);
+# Ok::<(), std::io::Error>(())
+```
+"#
+)]
 #![cfg(target_os = "linux")]
 
 pub mod sys;

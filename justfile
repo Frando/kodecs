@@ -93,6 +93,16 @@ fuzz *args:
 	# rustup shim, and cargo-fuzz shells out to a bare `cargo` and `rustc`, which both must
 	# be nightly for the sanitizer flags.
 	sysroot=$(rustup run nightly rustc --print sysroot)
+	if command -v cygpath > /dev/null; then
+		# Windows: PATH needs the POSIX form, and MSVC links libFuzzer only against Visual
+		# Studio's AddressSanitizer runtime, even with `-s none`.
+		sysroot=$(cygpath -u "$sysroot")
+		vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+		if [[ -z $("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.ASAN -property installationPath) ]]; then
+			echo "just fuzz needs Visual Studio's C++ AddressSanitizer component (Microsoft.VisualStudio.Component.VC.ASAN)" >&2
+			exit 1
+		fi
+	fi
 	export PATH="$sysroot/bin:$PATH"
 	# Fat LTO drops sanitizer-coverage globals ASan references; keep symbols for reports.
 	export CARGO_PROFILE_RELEASE_LTO=false

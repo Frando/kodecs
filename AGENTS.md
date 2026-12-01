@@ -11,6 +11,8 @@ nix develop --command just ci     # both: what the merge queue runs; run it befo
 nix develop --command just fix    # fix what the checks can
 ```
 
+On Windows, which has no Nix, run `just` from Git Bash with the tools the Nightly `windows` job pins on PATH. The merge queue gates on Linux only, so a Windows `just ci` pass does not replace the Linux one.
+
 # Rules
 
 - No crate here depends on a MoQ crate or MoQ concept; code that needs one stays in moq-dev/moq.
