@@ -147,9 +147,18 @@ fn compare(stream: &[u8], units: &AccessUnits, decoder: &mut dyn Decoder, refere
 		expected.resize(picture.i420_len(), 0);
 		let read = read_full(reference, &mut expected).map_err(|source| io(Path::new("reference"), source))?;
 		if read < expected.len() {
-			return Err(Error::Count {
-				decoded: *pictures + 1,
-				expected: *pictures,
+			// Past the last access unit the decoder output too many; before it, the reference
+			// holds too few.
+			return Err(if *pictures >= units.0.len() {
+				Error::Count {
+					decoded: *pictures + 1,
+					expected: units.0.len(),
+				}
+			} else {
+				Error::Mismatch {
+					picture: *pictures,
+					detail: "the reference output ends before it".into(),
+				}
 			});
 		}
 
@@ -181,23 +190,24 @@ fn compare(stream: &[u8], units: &AccessUnits, decoder: &mut dyn Decoder, refere
 	decoder.flush()?;
 	while next(decoder, &mut pictures)? {}
 
-	// Whatever the reference holds past the last picture is pictures the decoder never output.
+	// Every access unit codes one picture, since the streams hold frames only.
+	if pictures != units.0.len() {
+		return Err(Error::Count {
+			decoded: pictures,
+			expected: units.0.len(),
+		});
+	}
 	let mut rest = Vec::new();
 	reference
 		.read_to_end(&mut rest)
 		.map_err(|source| io(Path::new("reference"), source))?;
 	if !rest.is_empty() {
-		// Sized as the last picture output, or with none, as the first access unit's SPS says.
-		let first = units.0.first().and_then(|unit| unit.size);
-		let first = first.map(|(w, h)| w * h + 2 * w.div_ceil(2) * h.div_ceil(2));
-		let size = if expected.is_empty() {
-			first.unwrap_or(1)
-		} else {
-			expected.len()
-		};
-		return Err(Error::Count {
-			decoded: pictures,
-			expected: pictures + rest.len().div_ceil(size),
+		return Err(Error::Mismatch {
+			picture: pictures,
+			detail: format!(
+				"the reference output holds {} bytes past the last access unit's picture",
+				rest.len()
+			),
 		});
 	}
 	Ok(pictures)

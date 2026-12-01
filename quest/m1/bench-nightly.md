@@ -19,4 +19,4 @@ Kixel Quest's trend series (moq's `sh/gh/bench-report.py`) or only fail the run.
 `just bench` covers the workspace's default members, which leave out
 `kodecs-h264-reference` (OpenH264 and FFmpeg, and kodecs-h264's own decode bench
 once [baseline](/quest/m1/kodecs-h264/decoder/baseline.md) adds it), so the
-nightly also runs `just bench <previous nightly> -- -p kodecs-h264-reference`.
+nightly also runs `just bench-reference <previous nightly>`.

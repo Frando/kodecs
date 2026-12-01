@@ -47,12 +47,12 @@ pub enum Error {
 		detail: String,
 	},
 
-	/// The decoder output a different number of pictures than the reference holds.
-	#[error("decoded {decoded} pictures, the reference holds {expected}")]
+	/// The decoder output a different number of pictures than the stream has access units.
+	#[error("decoded {decoded} pictures from {expected} access units")]
 	Count {
 		/// Pictures the decoder output.
 		decoded: usize,
-		/// Pictures the reference holds.
+		/// The stream's access units, each coding one picture.
 		expected: usize,
 	},
 }

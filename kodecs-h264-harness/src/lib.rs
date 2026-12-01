@@ -9,9 +9,11 @@
 
 pub mod conformance;
 mod error;
+mod scope;
 mod split;
 
 pub use error::{Error, Result};
+pub use scope::in_scope;
 pub use split::{AccessUnit, AccessUnits, access_units};
 
 /// An H.264 decoder fed one access unit at a time.

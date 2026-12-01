@@ -3,10 +3,11 @@
 //!
 //! H.264 leaves error concealment unspecified, so decoders may differ on a corrupt stream. The
 //! candidate's pictures are compared only where the reference, FFmpeg failing on every error
-//! it detects, decodes the stream cleanly; otherwise the candidate need only return pictures
-//! or an error without panicking.
+//! it detects, decodes the stream cleanly, and the stream is in kodecs-h264's scope
+//! ([`in_scope`]), which FFmpeg's is wider than; otherwise the candidate need only return
+//! pictures or an error without panicking.
 
-use kodecs_h264_harness::{Decoder, Result, access_units};
+use kodecs_h264_harness::{Decoder, Result, access_units, in_scope};
 
 use crate::{ffmpeg::Ffmpeg, openh264::OpenH264};
 
@@ -46,12 +47,16 @@ pub fn decode(decoder: &mut dyn Decoder, stream: &[u8]) -> Result<Vec<Decoded>> 
 	Ok(pictures)
 }
 
-/// Decodes `data` with the candidate and the reference, panicking where the reference decodes
-/// it cleanly and the candidate's pictures differ.
+/// Decodes `data` with the candidate and the reference, panicking where the stream is in scope,
+/// the reference decodes it cleanly, and the candidate's pictures differ.
 ///
 /// The candidate is OpenH264 until kodecs-h264 decodes, which proves the harness first.
 pub fn differential(data: &[u8]) {
+	// Run on every input, so a panic out of scope still fails.
 	let candidate = decode(&mut OpenH264::new().expect("OpenH264 opens"), data);
+	if !in_scope(data) {
+		return;
+	}
 	let Ok(reference) = decode(&mut Ffmpeg::strict().expect("FFmpeg opens"), data) else {
 		return;
 	};

@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kodecs_h264_harness::conformance::{self, Archive};
-use kodecs_h264_harness::{AccessUnits, Decoder, Error, Picture, Plane, Result, access_units};
+use kodecs_h264_harness::{AccessUnits, Decoder, Error, Picture, Plane, Result, access_units, in_scope};
 
 /// A stand-in decoder that outputs, once flushed, one picture per access unit in decode order,
 /// sized as the splitter found its SPS crops it, and filled from the reference output.
@@ -91,8 +91,8 @@ fn archive(name: &str) -> Archive {
 	Archive::open(stream).unwrap_or_else(|err| panic!("{name}: {err}"))
 }
 
-/// Every stream splits into access units whose pictures, sized by their SPSes, are exactly the
-/// reference output.
+/// Every stream is in scope, and splits into access units whose pictures, sized by their SPSes,
+/// are exactly the reference output.
 #[test]
 fn streams() {
 	let streams = conformance::streams();
@@ -105,8 +105,13 @@ fn streams() {
 				scope.spawn(|| {
 					let mut failed = Vec::new();
 					while let Some(&stream) = streams.get(next.fetch_add(1, Ordering::Relaxed)) {
-						let result =
-							Archive::open(stream).and_then(|archive| archive.check(&mut Replay::new(&archive)?));
+						let result = Archive::open(stream).and_then(|archive| {
+							// conformance.txt's scope and `in_scope` agree.
+							if !in_scope(&archive.bitstream()?) {
+								return Err(Error::Unsupported("out of kodecs-h264's scope".into()));
+							}
+							archive.check(&mut Replay::new(&archive)?)
+						});
 						if let Err(err) = result {
 							failed.push(format!("{}: {err}", stream.name()));
 						}

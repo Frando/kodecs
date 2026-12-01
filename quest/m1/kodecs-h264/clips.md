@@ -2,7 +2,7 @@
 
 ## Goal
 
-`just bench` decodes, beside the conformance streams it already does, real camera
+`just bench-reference` decodes, beside the conformance streams it already does, real camera
 and screen captures encoded by x264 and by hardware encoders (NVENC,
 VideoToolbox, VA-API) at Baseline, Main, and High, 720p and 1080p, including
 single-slice and many-slice live streams, through every decoder in
@@ -20,7 +20,7 @@ Decided 2026-12-01 (maintainer, /quest-run): ✅ Backblaze B2 (rejected: GitHub 
   `b2-us-east-key-id`/`b2-us-east-key`, read with `bws`) that can create buckets and
   keys but not write files, so the implementing agent creates the public bucket and a
   key scoped to it for the uploads, then deletes that key: the `bws` machine account is
-  read-only, and `just bench` fetches the clips by public URL, so nothing new is stored.
+  read-only, and `just bench-reference` fetches the clips by public URL, so nothing new is stored.
 - The conformance streams are mostly QCIF and CIF from 2003-2008 encoders, so
   they say little about live 720p and 1080p decoding; these clips are the
   numbers the [decoder](/quest/m1/kodecs-h264/decoder/README.md) is tuned on.
@@ -31,6 +31,6 @@ Decided 2026-12-01 (maintainer, /quest-run): ✅ Backblaze B2 (rejected: GitHub 
   hardware encoders' output depends on the GPU and driver, so encode those once
   on hosts that have them (`every-host --list`) and host the result.
 - Fetch the clips as `flake.nix` fetches the conformance archives (`fetchurl` pinned by
-  sha256, built by the `just bench` recipe), and generalize `conformance::Archive` into a clip
+  sha256, built by the `just bench-reference` recipe), and generalize `conformance::Archive` into a clip
   that is a bitstream alone, without a reference output, rather than adding a second
   fetch path.
