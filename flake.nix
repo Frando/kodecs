@@ -53,19 +53,26 @@
         packages.quest = quest-cli;
 
         # `just verify`'s Verus, on its own pinned toolchain (nix/verus.nix), so the
-        # default shell never fetches it. Linux only, as Verus's release is.
-        devShells.verus = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
-          let
-            verus = pkgs.callPackage ./nix/verus.nix { inherit (pkgs) rust-bin; };
-          in
-          pkgs.mkShell {
-            packages = [
-              verus
-              verus.toolchain
-              pkgs.just
-            ];
-          }
-        );
+        # default shell never fetches it. Verus releases only for Linux; elsewhere the
+        # shell refuses to start.
+        devShells.verus =
+          if pkgs.stdenv.hostPlatform.isLinux then
+            let
+              verus = pkgs.callPackage ./nix/verus.nix { inherit (pkgs) rust-bin; };
+            in
+            pkgs.mkShell {
+              packages = [
+                verus
+                verus.toolchain
+              ];
+            }
+          else
+            pkgs.mkShell {
+              shellHook = ''
+                echo "the .#verus shell needs Linux: Verus releases only for it" >&2
+                exit 1
+              '';
+            };
 
         devShells.default = pkgs.mkShell {
           packages = [
