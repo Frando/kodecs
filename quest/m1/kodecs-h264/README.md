@@ -2,7 +2,8 @@
 
 ## Goal
 
-`kodecs-h264` (`kodecs-h264/`), today H.264 bitstream parsing and writing,
+`kodecs-h264` (planned path `kodecs-h264/`; `k264/` until
+https://github.com/moq-dev/kodecs/pull/15 lands), today H.264 bitstream parsing and writing,
 grows into an H.264 decoder and real-time encoder in Rust and assembly. What sets
 it apart is latency, encoding above all: the time from a captured frame to its
 last encoded byte, and from a frame's last received byte to the decoded picture,
@@ -51,7 +52,8 @@ What changed since #2 planned a standalone repository:
 - The repository is public moq-dev/kodecs, so the Name and Home decisions
   below are settled history.
 
-Decided 2026-12-01 (maintainer, delegated to /quest-run): ✅ rewrite the
+Decided 2026-12-01 (maintainer, delegated to /quest-run,
+https://github.com/moq-dev/kodecs/pull/16#issuecomment-7300465097): ✅ rewrite the
 parameter-set, slice-header, and bit-level parsers and writer clean,
 differentially fuzzed against the cros-codecs-derived ones until they replace
 them, then delete the derived code and relicense kodecs-h264 MIT OR

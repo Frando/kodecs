@@ -5,8 +5,9 @@
 A clean writer replaces `write.rs`: `SpsBuilder`, `PpsBuilder`,
 `SliceHeaderBuilder`, and `write`, which moq-vaapi's encoder uses and the
 encoder's [intra](/quest/m2/kodecs-h264/intra.md) quest builds on. It
-round-trips through the new parsers under fuzzing. The code descended from
-cros-codecs is then deleted, with its oracle module and differential target:
+round-trips through the new parsers under fuzzing. The public API then switches
+at once, from the derived parsers, builders, and writer to the new ones, and
+the code descended from cros-codecs is deleted, with its oracle module and differential target:
 `parser.rs`, `write.rs`, `bits.rs`, and whatever else the history traces to
 moq-vaapi's cros copy. kodecs-h264 is MIT OR Apache-2.0 (the workspace license,
 `LICENSE-MIT`/`LICENSE-APACHE`), and its `authors`, README, crate docs, and

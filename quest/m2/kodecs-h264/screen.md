@@ -16,6 +16,10 @@ stays within the frame budget without a long quality dip.
   document it as the caller's contract and test that a full-frame hint matches
   no hint. Damage is relative to the last encoded frame, so accumulate it across
   frames rate control drops until an encoded frame covers it.
+- Intra refresh wins over damage: a macroblock [rate](/quest/m2/kodecs-h264/rate.md)'s
+  refresh column selects is intra coded even when undamaged, so a decoder
+  joining mid-stream still becomes clean on a static screen. Every other
+  undamaged macroblock takes the path below.
 - An undamaged macroblock skips motion search, but P-skip infers its motion
   vector from neighbors, which may be moving (beside scrolled content). Emit
   P-skip only when the inferred prediction is the zero-motion one; otherwise
