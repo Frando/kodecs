@@ -93,6 +93,13 @@ pub use {
 	timestamp::Timestamp,
 };
 
+/// A driver's NUL-terminated string field, which may fill the whole array and
+/// isn't guaranteed to be UTF-8.
+fn c_string(bytes: &[u8]) -> String {
+	let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+	String::from_utf8_lossy(&bytes[..len]).into_owned()
+}
+
 pub mod prelude {
 	pub use crate::device::Device;
 	pub use crate::io::{mmap::Stream as MmapStream, userptr::Stream as UserptrStream};
@@ -101,6 +108,14 @@ pub mod prelude {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn driver_strings_never_panic() {
+		assert_eq!(c_string(b"vivid\0\0\0"), "vivid");
+		assert_eq!(c_string(b"full"), "full");
+		assert_eq!(c_string(b"stale\0junk"), "stale");
+		assert_eq!(c_string(b"bad\xff\0"), "bad\u{fffd}");
+	}
 
 	#[test]
 	fn kernel_flags_survive_conversion() {

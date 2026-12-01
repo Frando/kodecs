@@ -203,7 +203,9 @@ impl<'a> CaptureStream<'a> for Stream {
 					.try_for_each(|index| self.queue(index))
 					.and_then(|()| self.start());
 				if let Err(err) = started {
-					self.stop()?;
+					// The start's error is the one the caller needs; a STREAMOFF that
+					// also fails leaves buffers queued, which the retry reports.
+					let _ = self.stop();
 					return Err(err);
 				}
 				self.state = State::Streaming { held: false };
@@ -224,5 +226,59 @@ impl<'a> CaptureStream<'a> for Stream {
 		let bytes = &mut self.arena.bufs[self.arena_index];
 		let meta = &self.buf_meta[self.arena_index];
 		Ok((bytes, meta))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::capability::Flags;
+
+	/// Against the kernel's `vivid` virtual driver, which nightly loads with
+	/// `modprobe vivid`; run with `just v4l2`.
+	mod vivid {
+		use super::*;
+
+		const FRAMES: usize = 8;
+
+		fn stream(device: &Device) -> Stream {
+			let mut stream = Stream::with_buffers(device, Type::VideoCapture, 4).expect("allocate buffers");
+			stream.set_timeout(Duration::from_secs(2));
+			stream
+		}
+
+		#[test]
+		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
+		fn capture_streams_however_it_starts() {
+			let device = crate::io::vivid_node(Flags::VIDEO_CAPTURE);
+			let mut stream = stream(&device);
+			for _ in 0..2 {
+				for _ in 0..FRAMES {
+					let (buf, meta) = stream.next().expect("capture a frame");
+					assert!(meta.bytesused > 0 && buf.len() >= meta.bytesused as usize);
+				}
+				stream.stop().expect("stop");
+				stream.start().expect("start");
+			}
+		}
+
+		/// A wait shorter than a frame makes most dequeues fail; a retry must
+		/// neither queue a buffer twice (EINVAL) nor lose one.
+		#[test]
+		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
+		fn capture_retries_a_timed_out_dequeue() {
+			let device = crate::io::vivid_node(Flags::VIDEO_CAPTURE);
+			let mut stream = stream(&device);
+			stream.set_timeout(Duration::from_millis(1));
+			let (mut frames, mut timeouts) = (0, 0);
+			while frames < FRAMES {
+				match stream.next() {
+					Ok(_) => frames += 1,
+					Err(err) if err.kind() == io::ErrorKind::TimedOut => timeouts += 1,
+					Err(err) => panic!("after {frames} frames and {timeouts} timeouts: {err}"),
+				}
+			}
+			assert!(timeouts > 0, "no dequeue timed out, so no retry was exercised");
+		}
 	}
 }
