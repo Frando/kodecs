@@ -1,0 +1,136 @@
+# kodecs-h264 decodes and encodes H.264 with less latency than OpenH264 and x264
+
+## Goal
+
+`kodecs-h264` (`kodecs-h264/`), today H.264 bitstream parsing and writing,
+grows into an H.264 decoder and real-time encoder in Rust and assembly. What sets
+it apart is latency, encoding above all: the time from a captured frame to its
+last encoded byte, and from a frame's last received byte to the decoded picture,
+should be lower than OpenH264 and x264 `--tune zerolatency` can manage, with
+no worse speed or compression. It
+is meant as the software codec for live media such as moq-video, replacing
+OpenH264 there.
+
+Decoder output matches the reference decoder bit for bit, and every stream the
+encoder writes decodes identically in kodecs-h264, ffmpeg, and OpenH264. Code is safe
+Rust except the wrappers around SIMD and assembly kernels, whose memory
+contracts are proven met at every call site. The parsers of untrusted bytes are
+proven to bound work and allocation by the stream's level limits. Speed,
+compression, and latency are benchmarked against OpenH264, x264, and ffmpeg on
+every change.
+
+Scope is progressive 8-bit 4:2:0 up to High profile. Interlaced, 4:2:2, 4:4:4,
+10-bit, SVC, and MVC streams fail with an error, never a guess. Out of scope:
+hardware encoders and decoders, and a proof that the output matches the H.264
+spec (no formal model of the spec exists, and the conformance streams test it far
+more cheaply).
+
+## Plan
+
+Decided 2026-12-01 (maintainer, /quest-run,
+https://github.com/moq-dev/kodecs/pull/2#issuecomment-7299795639): ✅ these plans, first drafted for a
+standalone `k264` repository in https://github.com/moq-dev/kodecs/pull/2, live
+here as quests for the `kodecs-h264` crate, on kodecs's own setup (dev shell,
+`just ci`, merge queue, publishing); #2's setup half is dropped (rejected:
+closing #2 without keeping the plans; leaving it a draft).
+
+Decided 2026-12-01 (maintainer, /quest-run,
+https://github.com/moq-dev/moq/pull/10054#issuecomment-7297615254): ✅ every
+kodecs crate is named `kodecs-<codec>`, so `k264` is `kodecs-h264`.
+
+What changed since #2 planned a standalone repository:
+
+- The crate already exists: `kodecs-h264` 0.1.0 parses and writes NAL units,
+  SPS (with VUI and HRD), PPS, and slice headers, starting from the
+  cros-codecs parser moq-dev/moq's `moq-vaapi` carried, and is fuzzed for
+  panics and round trips. The decoder builds on these parsers rather than new
+  ones, and the [spike](/quest/m1/kodecs-h264/spike.md) proves them.
+- It is BSD-3-Clause, the license cros-codecs requires, so the
+  2026-11-28 license decision below (MIT OR Apache-2.0) cannot hold for the
+  crate as is; see Open.
+- The repository is public moq-dev/kodecs, so the Name and Home decisions
+  below are settled history.
+
+Open (maintainer): the crate's license. Recommended: keep `kodecs-h264`
+BSD-3-Clause, which new decoder and encoder code can share and moq-video can
+depend on (alternatives: split the cros-codecs-derived parser into its
+own BSD crate so new code is MIT OR Apache-2.0, which costs a second crate and
+an API seam; rewrite the parsers clean, which throws away a fuzzed parser).
+
+Rules for the crate's new code, carried from #2's agent instructions:
+
+- Clean room: work from the ITU-T H.264 spec, papers, and permissively
+  licensed code such as OpenH264, edge264, and cros-codecs, keeping any
+  copied code's notice. Don't read or copy x264, ffmpeg, or other copyleft
+  codec source while writing kodecs-h264 code; benchmarking against them is
+  fine.
+- `unsafe` lives only in the wrappers around SIMD and assembly kernels. Each
+  wrapper states the memory contract its kernel relies on (pointers, strides,
+  block size), and each kernel has a scalar Rust twin that tests compare it
+  against.
+- Decoder output matches the reference bit for bit. A stream outside the
+  supported scope gets an error, never a guess.
+
+Decided 2026-11-28 (maintainer, the first `/quest-plan`, draft PR
+[#1](https://github.com/kixelated/k264/pull/1)); Name and Home are
+superseded above, and License is open:
+
+- Name: ✅ `k264`, free on crates.io (rejected: `veri264`, `proof264`,
+  `safe264`, `avouch`, `hexproof`, `provenal`, `nalibi`).
+- Home: ✅ `kixelated`, private (rejected: `moq-dev`, which brings its
+  merge-queue standards on day one; `kixel-ai`, which holds work a live-media
+  platform would not use; public, before there is anything to try). Transfer
+  to `moq-dev` once moq-video wants it; GitHub keeps redirects.
+- License: ✅ MIT OR Apache-2.0, matching moq so moq-video can depend on it
+  (rejected: BSD-2-Clause throughout).
+
+Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
+#1's plan:
+
+- Scope: ✅ a decoder and an encoder, decoder first (rejected: decoder only, as
+  #1 planned; encoder first). The decoder is the oracle the encoder's output is
+  checked against, and its kernels (motion compensation, transforms, deblocking)
+  are half the encoder's.
+- Starting code: ✅ clean-room Rust with new kernels, studying OpenH264
+  (BSD-2) and [edge264](https://github.com/tvlabs/edge264) (BSD-3) for spec edge
+  cases and layout (rejected: porting OpenH264's C++, which brings the
+  pointer-heavy shared state and SSE2-era kernels kodecs-h264 means to beat; reusing
+  OpenH264's assembly, which brings NASM and its calling convention for kernels
+  to be rewritten for AVX2, AVX-512, and the 8x8 transform anyway; porting
+  edge264, which ties kodecs-h264 to C vector extensions). x264, ffmpeg, and
+  [Kyber](https://gitlab.com/kyber) (VideoLAN's low-latency stack: AGPL, and its
+  software path is stock x264 `ultrafast` + `zerolatency`) are copyleft:
+  benchmark against them, never read their source while writing kodecs-h264's.
+- Kernels: ✅ hot kernels in `global_asm!`, glue in `core::arch` intrinsics,
+  chosen once at startup by CPU features (x86-64 AVX2 and AVX-512, arm64 NEON,
+  dotprod, and SVE2), each with a scalar Rust twin (rejected: NASM with
+  `x86inc.asm`, which adds a build-time tool and a `build.rs`; intrinsics only,
+  which loses where LLVM spills registers: CABAC, 6-tap interpolation,
+  deblocking, SATD). The [spike](/quest/m1/kodecs-h264/spike.md) tests this choice against
+  intrinsics on one kernel.
+- Verification: ✅ Verus and Kani where untrusted input has leverage: NAL,
+  parameter-set, and slice-header parsing, reference picture management, and
+  the memory contract at every kernel call site. Kani also proves the scalar
+  transforms, deblocking, and interpolation equal the spec's equations. The hot
+  paths (CABAC, SIMD, motion search, mode decision) are checked by bit-exact
+  conformance, differential fuzzing, and sanitizers instead (rejected: Verus
+  over the whole decoder, as #1 planned, a proof cost that fights every
+  optimization; no proofs, which leaves the parsers where H.264 CVEs live
+  unproven).
+- Encoder priority: ✅ real-time and low latency first, then offline
+  compression (rejected: offline High profile first, which delays a usable
+  live encoder until lookahead, B-frames, and mb-tree land; live only). The
+  maintainer: real-time latency is the difference maker, especially for
+  encoding.
+- Benchmarks: ✅ report speed, latency, and compression against OpenH264,
+  x264, and ffmpeg, failing only on kodecs-h264's regression against its own last run
+  (rejected: a parity gate against OpenH264, which would fail every early run).
+- Milestones: ✅ unparked; the harness and spike start now (rejected: parked
+  until picked up, as #1 had them).
+
+Order: the [harness](/quest/m1/kodecs-h264/harness.md) and
+[spike](/quest/m1/kodecs-h264/spike.md) prove the approach, then
+[the decoder](/quest/m1/kodecs-h264/decoder/README.md) (m1),
+[the real-time encoder](/quest/m2/kodecs-h264/README.md) (m2), and
+[offline compression](/quest/m3/kodecs-h264/README.md) (m3). Each
+child's `## Required` holds it until what it builds on lands.

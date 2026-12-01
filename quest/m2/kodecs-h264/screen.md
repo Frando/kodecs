@@ -1,0 +1,28 @@
+# [L] Screen content: damage rectangles, block-hash motion, and sharp text
+
+## Goal
+
+kodecs-h264 encodes screen captures with less work and fewer bits than x264 and
+OpenH264. The caller can pass the regions that changed since the last frame,
+and kodecs-h264 codes everything else as skip without analyzing it. Block hashes find
+scrolled and moved regions that motion search's small window misses. Mode
+decision and adaptive quantization keep text and edges sharp. On the harness's
+screen clips, speed and BD-rate beat x264 `zerolatency`'s, and a slide change
+stays within the frame budget without a long quality dip.
+
+## Plan
+
+- Damage rectangles are a hint, never trusted for correctness: a wrong hint
+  makes a wrong picture, so document it as the caller's contract and test that
+  a full-frame hint matches no hint.
+- Hash 8x8 blocks of each reference frame once; look up exact matches for
+  each macroblock before regular search. Scrolling is the common case.
+- Text: prefer 4x4 intra and transforms on high-contrast blocks, and spend
+  bits on edges rather than flat regions.
+- Detect a scene cut (a slide change) from the damage area or a cheap
+  difference, and let [rate control](/quest/m2/kodecs-h264/rate.md) spread the
+  cost across the next frames instead of one oversized frame.
+
+## Required
+
+- [Rate](/quest/m2/kodecs-h264/rate.md) - the frame budget a slide change must stay within
