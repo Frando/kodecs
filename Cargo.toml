@@ -1,12 +1,12 @@
 [package]
-name = "k264"
+name = "kodecs-h264"
 description = "A fast H.264 decoder and real-time encoder in Rust and assembly."
 authors = ["Luke Curley"]
-repository = "https://github.com/kixelated/k264"
+repository = "https://github.com/moq-dev/kodecs"
 license = "MIT OR Apache-2.0"
 version = "0.0.0"
 edition = "2024"
-# moq's library floor, so moq-video can depend on k264.
+# moq's library floor, so moq-video can depend on kodecs-h264.
 rust-version = "1.91"
 publish = false
 include = ["/src", "/README.md", "/LICENSE-*"]

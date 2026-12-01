@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264's decoder adds no latency beyond what the stream requires. A frame is
+kodecs-h264's decoder adds no latency beyond what the stream requires. A frame is
 returned as soon as its last macroblock is reconstructed and deblocked, without
 waiting on output reordering, whenever the stream says no reordering is needed
 (`max_num_reorder_frames` of 0 in the VUI, or picture order type 2). The

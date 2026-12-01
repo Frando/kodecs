@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 encodes progressive High profile without B-frames: CABAC entropy
+kodecs-h264 encodes progressive High profile without B-frames: CABAC entropy
 coding, the 8x8 transform with 8x8 intra prediction, and adaptive choice
 between 4x4 and 8x8 transforms. On the harness, BD-rate improves over its
 Constrained Baseline output, and latency and speed are reported against x264

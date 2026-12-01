@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 is an H.264 decoder and real-time encoder in Rust and assembly. What sets
+kodecs-h264 is an H.264 decoder and real-time encoder in Rust and assembly. What sets
 it apart is latency, encoding above all: the time from a captured frame to its
 last encoded byte, and from a frame's last received byte to the decoded picture,
 should be lower than OpenH264 and x264 `--tune zerolatency` can manage, with
@@ -11,7 +11,7 @@ is meant as the software codec for live media such as moq-video, replacing
 OpenH264 there.
 
 Decoder output matches the reference decoder bit for bit, and every stream the
-encoder writes decodes identically in k264, ffmpeg, and OpenH264. Code is safe
+encoder writes decodes identically in kodecs-h264, ffmpeg, and OpenH264. Code is safe
 Rust except the wrappers around SIMD and assembly kernels, whose memory
 contracts are proven met at every call site. The parsers of untrusted bytes are
 proven to bound work and allocation by the stream's level limits. Speed,
@@ -25,6 +25,12 @@ spec (no formal model of the spec exists, and the conformance streams test it fa
 more cheaply).
 
 ## Plan
+
+Decided 2026-12-01 (maintainer, /quest-run,
+https://github.com/moq-dev/moq/pull/10054#issuecomment-7297615254): ✅ every
+kodecs crate is named `kodecs-<codec>`, so `k264` is `kodecs-h264`; this
+supersedes the 2026-11-28 name below (rejected: keeping the short names;
+other naming schemes).
 
 Decided 2026-11-28 (maintainer, the first `/quest-plan`, draft PR
 [#1](https://github.com/kixelated/k264/pull/1)), still standing:
@@ -48,13 +54,13 @@ Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
 - Starting code: ✅ clean-room Rust with new kernels, studying OpenH264
   (BSD-2) and [edge264](https://github.com/tvlabs/edge264) (BSD-3) for spec edge
   cases and layout (rejected: porting OpenH264's C++, which brings the
-  pointer-heavy shared state and SSE2-era kernels k264 means to beat; reusing
+  pointer-heavy shared state and SSE2-era kernels kodecs-h264 means to beat; reusing
   OpenH264's assembly, which brings NASM and its calling convention for kernels
   to be rewritten for AVX2, AVX-512, and the 8x8 transform anyway; porting
-  edge264, which ties k264 to C vector extensions). x264, ffmpeg, and
+  edge264, which ties kodecs-h264 to C vector extensions). x264, ffmpeg, and
   [Kyber](https://gitlab.com/kyber) (VideoLAN's low-latency stack: AGPL, and its
   software path is stock x264 `ultrafast` + `zerolatency`) are copyleft:
-  benchmark against them, never read their source while writing k264's.
+  benchmark against them, never read their source while writing kodecs-h264's.
 - Kernels: ✅ hot kernels in `global_asm!`, glue in `core::arch` intrinsics,
   chosen once at startup by CPU features (x86-64 AVX2 and AVX-512, arm64 NEON,
   dotprod, and SVE2), each with a scalar Rust twin (rejected: NASM with
@@ -77,7 +83,7 @@ Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
   maintainer: real-time latency is the difference maker, especially for
   encoding.
 - Benchmarks: ✅ report speed, latency, and compression against OpenH264,
-  x264, and ffmpeg, failing only on k264's regression against its own last run
+  x264, and ffmpeg, failing only on kodecs-h264's regression against its own last run
   (rejected: a parity gate against OpenH264, which would fail every early run).
 - Milestones: ✅ unparked; m0 starts now (rejected: parked until picked up, as
   #1 had them).

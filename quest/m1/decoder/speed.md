@@ -2,7 +2,7 @@
 
 ## Goal
 
-Profile k264 against ffmpeg's `h264` and OpenH264 on the harness's benchmark
+Profile kodecs-h264 against ffmpeg's `h264` and OpenH264 on the harness's benchmark
 clips, and close the gap to ffmpeg, then pass it: SIMD and assembly kernels
 for the hot paths, less control-code overhead, and memory layout. Each change
 keeps output bit-exact and every proof passing, and reports its effect.
@@ -10,7 +10,7 @@ keeps output bit-exact and every proof passing, and reports its effect.
 ## Plan
 
 - No fixed bar (maintainer, 2026-11-28): ffmpeg is the number to beat, and
-  OpenH264 is the comparison for what k264 replaces.
+  OpenH264 is the comparison for what kodecs-h264 replaces.
 - Where the incumbents leave room, to check against profiles before relying on
   it: OpenH264's decoder kernels are mostly SSE2 and SSSE3 with little AVX2 and
   no AVX-512, and its NEON is basic; ffmpeg's H.264 kernels are mostly SSE2-era

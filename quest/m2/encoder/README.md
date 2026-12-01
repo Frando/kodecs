@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 encodes camera and screen video for live streaming with less latency
+kodecs-h264 encodes camera and screen video for live streaming with less latency
 than x264 `--tune zerolatency` and OpenH264 at equal or better speed and
 compression: no B-frames or lookahead, encoded bytes out before the frame
 finishes, and steady frame sizes without keyframe spikes. Its own work, once
@@ -14,28 +14,28 @@ whether moq-video should replace OpenH264's encoder with it, with the
 
 ## Plan
 
-Where x264 and OpenH264 leave latency on the table, and what k264 does
+Where x264 and OpenH264 leave latency on the table, and what kodecs-h264 does
 instead (recommended; each child owns its part):
 
 - Whole frames out: x264 returns a frame's NAL units only once the whole frame
-  is encoded, even with sliced threads. k264 streams each macroblock row's
+  is encoded, even with sliced threads. kodecs-h264 streams each macroblock row's
   bytes as soon as they are final ([pipeline](/quest/m2/encoder/pipeline.md)),
   which the decoder's [partial-slice input](/quest/m1/decoder/latency.md)
   consumes.
 - Parallelism costs compression: without frame threads, x264 parallelizes a
   frame only by splitting it into slices, each of which loses prediction across
-  its edges. k264 runs analysis and reconstruction as a wavefront over
+  its edges. kodecs-h264 runs analysis and reconstruction as a wavefront over
   macroblock rows inside one slice, with entropy coding trailing behind, so
   every core works on the same frame and the slice count stays a packetization
   choice.
 - Keyframe spikes: an IDR frame is several times a P frame's size, which
-  either stalls a constrained link or forces a quality dip. k264 uses intra
+  either stalls a constrained link or forces a quality dip. kodecs-h264 uses intra
   refresh by default ([rate](/quest/m2/encoder/rate.md)).
 - Screen content wastes work: the encoders analyze unchanged pixels as if they
-  might have moved, and find scrolled or moved windows only by chance. k264
+  might have moved, and find scrolled or moved windows only by chance. kodecs-h264
   takes damage rectangles from the capturer and hashes blocks to find moves
   ([screen](/quest/m2/encoder/screen.md)).
-- Input copies: k264 reads NV12 and I420 planes in place with any stride.
+- Input copies: kodecs-h264 reads NV12 and I420 planes in place with any stride.
 
 A data point for the bar (2026-11-28): KyberFrog, built on Kyber, measured
 25.8 ms for x264 `ultrafast` + `zerolatency` against 3.9 ms for NVENC on the same

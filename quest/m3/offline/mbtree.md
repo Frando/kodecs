@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 spends bits where later frames reuse them: the lookahead estimates how
+kodecs-h264 spends bits where later frames reuse them: the lookahead estimates how
 much each block is referenced and lowers its QP accordingly, combined with
 variance-based adaptive quantization. BD-rate by SSIM and VMAF is reported
 against x264.

@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 holds a target bitrate with a one-frame VBV: per-row QP control keeps
+kodecs-h264 holds a target bitrate with a one-frame VBV: per-row QP control keeps
 each frame within its byte budget, a slice can be capped in bytes, the target
 can change at any frame without a reset, and a frame can be skipped when the
 budget runs out. Intra refresh replaces periodic IDR frames: a column of

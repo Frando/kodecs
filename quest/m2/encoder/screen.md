@@ -2,9 +2,9 @@
 
 ## Goal
 
-k264 encodes screen captures with less work and fewer bits than x264 and
+kodecs-h264 encodes screen captures with less work and fewer bits than x264 and
 OpenH264. The caller can pass the regions that changed since the last frame,
-and k264 codes everything else as skip without analyzing it. Block hashes find
+and kodecs-h264 codes everything else as skip without analyzing it. Block hashes find
 scrolled and moved regions that motion search's small window misses. Mode
 decision and adaptive quantization keep text and edges sharp. On the harness's
 screen clips, speed and BD-rate beat x264 `zerolatency`'s, and a slide change

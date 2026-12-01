@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 encodes one frame on many cores without splitting it into slices:
+kodecs-h264 encodes one frame on many cores without splitting it into slices:
 analysis and reconstruction run as a wavefront over macroblock rows, with
 entropy coding trailing behind, and the `Encoder` hands out each row's bytes
 as soon as they are final. The harness shows first-byte latency well under a

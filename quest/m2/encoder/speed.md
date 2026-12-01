@@ -6,7 +6,7 @@ The encoder's hot kernels run in SIMD and assembly with scalar twins: SAD
 and SATD (four candidates at a time), forward transforms, quantization,
 sub-pixel interpolation and intra prediction (shared with the decoder), and
 CABAC cost estimation. Kani's proofs extend to the scalar forward transforms
-and quantization. On the harness, k264 matches or beats x264 `ultrafast` and
+and quantization. On the harness, kodecs-h264 matches or beats x264 `ultrafast` and
 `veryfast` speed under `zerolatency` at better BD-rate.
 
 ## Plan

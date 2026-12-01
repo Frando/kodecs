@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 writes valid Constrained Baseline streams of I frames: NAL units,
+kodecs-h264 writes valid Constrained Baseline streams of I frames: NAL units,
 SPS, PPS, slice headers, CAVLC, 16x16 and 4x4 intra prediction chosen by SATD,
 forward transform and quantization, and reconstruction. Every stream passes the
 [encoder harness's](/quest/m2/encoder/harness.md) decode check, and its

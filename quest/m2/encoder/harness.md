@@ -2,8 +2,8 @@
 
 ## Goal
 
-`just test` checks that every stream k264 encodes decodes to the encoder's own
-reconstruction, bit for bit, in k264's decoder, ffmpeg, and OpenH264 (where it
+`just test` checks that every stream kodecs-h264 encodes decodes to the encoder's own
+reconstruction, bit for bit, in kodecs-h264's decoder, ffmpeg, and OpenH264 (where it
 supports the profile). `just bench` reports, per clip and preset, against x264
 (`ultrafast`, `veryfast`, and `medium`, each with `--tune zerolatency`) and
 OpenH264's encoder:
@@ -12,7 +12,7 @@ OpenH264's encoder:
 - speed: frames per second on one core and on all;
 - compression: BD-rate by PSNR, SSIM, and VMAF.
 
-It fails only when k264 regresses against its own last run. Before k264
+It fails only when kodecs-h264 regresses against its own last run. Before kodecs-h264
 encodes anything, it proves itself by running x264 and OpenH264 through it.
 
 ## Plan

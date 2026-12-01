@@ -5,10 +5,10 @@
 `just test` decodes the ITU-T H.264.1 conformance streams in the
 [root goal's](/quest/README.md) scope and fails on the first frame that
 differs from the stream's reference output. A fuzz target feeds the same
-bytes to k264 and a reference decoder and fails on a panic, or on any
+bytes to kodecs-h264 and a reference decoder and fails on a panic, or on any
 output difference on streams the reference decodes cleanly. `just bench`
 reports decode speed and latency against OpenH264's decoder and ffmpeg's
-`h264` on the same streams, and fails when k264 regresses against its own last
+`h264` on the same streams, and fails when kodecs-h264 regresses against its own last
 run.
 
 Before the decoder exists, the harness proves itself by running OpenH264
@@ -22,7 +22,7 @@ through it.
   that is missing or has a different sha256 fails the run.
 - For the differential fuzz, decoders may legitimately differ on corrupt
   streams, where error concealment is unspecified. Compare output only where
-  the reference decodes without error; otherwise require only that k264
+  the reference decodes without error; otherwise require only that kodecs-h264
   returns an error or frames without panicking, within its work bound.
 - Benchmark clips: conformance streams plus real camera and screen captures
   encoded by x264 and by hardware encoders (NVENC, VideoToolbox, VA-API) at
@@ -39,7 +39,7 @@ through it.
 - Recommended: call OpenH264 and ffmpeg in process (the `openh264` crate,
   and libavcodec through a binding) rather than by subprocess, so process
   startup doesn't skew the numbers. Linking LGPL ffmpeg into the benchmark
-  binary is fine; k264's library never depends on it.
+  binary is fine; kodecs-h264's library never depends on it.
 - Fuzzing runs locally and asynchronously, not in `just ci`: CI runs only the
   checked-in corpus as tests.
 - Once code lands, remove the `## Skipped audits` entries from the

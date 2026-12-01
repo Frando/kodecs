@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 decodes progressive Main profile streams: CABAC entropy decoding, B
+kodecs-h264 decodes progressive Main profile streams: CABAC entropy decoding, B
 slices with spatial and temporal direct modes, and weighted prediction.
 Every progressive Main conformance stream matches bit for bit, and the
 safety proofs still hold.

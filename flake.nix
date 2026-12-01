@@ -1,5 +1,5 @@
 {
-  description = "k264: a fast H.264 decoder and real-time encoder in Rust and assembly";
+  description = "kodecs-h264: a fast H.264 decoder and real-time encoder in Rust and assembly";
 
   inputs = {
     # quest's nixpkgs, so every repository's dev shell gets the same C compiler and mbx

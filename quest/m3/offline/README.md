@@ -2,7 +2,7 @@
 
 ## Goal
 
-For recordings and video on demand, where latency doesn't matter, k264's
+For recordings and video on demand, where latency doesn't matter, kodecs-h264's
 encoder trades latency for compression: B-frames, lookahead, macroblock-tree
 rate control, and rate-distortion optimized decisions. On the
 [encoder harness](/quest/m2/encoder/harness.md), its BD-rate is reported

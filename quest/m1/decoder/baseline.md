@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 decodes Constrained Baseline streams: CAVLC, I and P slices, intra and
+kodecs-h264 decodes Constrained Baseline streams: CAVLC, I and P slices, intra and
 inter prediction, deblocking, and reference picture management (sliding
 window and memory management commands). Every Constrained Baseline
 conformance stream matches bit for bit. Verus proves the parsers and

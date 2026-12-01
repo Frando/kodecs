@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 encodes P frames: motion search with quarter-pixel refinement, P-skip
+kodecs-h264 encodes P frames: motion search with quarter-pixel refinement, P-skip
 decided early, and one or two reference frames. At x264 `veryfast` +
 `zerolatency` speed on one core, its BD-rate on camera clips is reported
 against x264 and OpenH264, and every stream passes the decode check.

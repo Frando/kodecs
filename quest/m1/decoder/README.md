@@ -2,7 +2,7 @@
 
 ## Goal
 
-k264 decodes progressive 8-bit 4:2:0 H.264 up to High profile and passes the
+kodecs-h264 decodes progressive 8-bit 4:2:0 H.264 up to High profile and passes the
 conformance streams in scope, with the [root goal's](/quest/README.md) safety
 proofs holding throughout. Its own work, once every child lands: settle the
 public API, a `Decoder` that takes NAL units (or parts of them) and returns
