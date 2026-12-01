@@ -4,8 +4,9 @@
 //! [`Encoder`], a [`Decoder`] for any channel [`Mapping`] (mono and stereo
 //! included), and the [`packet`] helpers. The transpiled C stays private, vendored
 //! from `unsafe-libopus` 0.2.0 and kept as transpiled, unlinted, so it diffs
-//! against upstream with `git diff -w` (only the formatting differs), and so a
-//! safe implementation can replace it without changing this API.
+//! against upstream with `git diff -w` (beyond formatting, only the fixes the
+//! README lists differ), and so a safe implementation can replace it without
+//! changing this API.
 
 extern crate core;
 

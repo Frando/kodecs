@@ -27,8 +27,9 @@ that diffs against C, set up like moq-dev/moq's `rs/moq-mux/fuzz`.
 To estimate (a) and (c), convert a representative slice (such as one SILK
 decode path) and measure the work it took. For (d), prototype a slice such as
 the range decoder plus one CELT frame. Note that RFC 6716's normative decoder
-is the C reference code itself. Measure CPU with the repo's
-instruction-count benches.
+is the C reference code itself. Measure each candidate's CPU as
+instruction counts; this repository has no benches yet, so set them up as
+moq-dev/moq's `bench/README.md` describes.
 
 When the comparison is done, add a `Maintainer:` item to
 [the decoder quest](/quest/m1/opus-safe/decoder.md)'s `Waiting` that gives
