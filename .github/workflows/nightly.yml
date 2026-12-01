@@ -1,7 +1,7 @@
 name: Nightly
 
-# Tests too intrusive for the merge queue's shared runners. Nothing waits on
-# this run, so it uses GitHub's hosted runners (kodecs is public).
+# Tests and benchmarks that need a runner to themselves. Nothing waits on this
+# workflow, so it uses GitHub's hosted runners (kodecs is public).
 on:
   schedule:
     - cron: "0 7 * * *"
@@ -47,3 +47,90 @@ jobs:
 
       - name: Test
         run: exec nix develop --command just v4l2
+
+  bench:
+    name: Rust benchmarks
+    runs-on: ubuntu-latest
+    if: github.repository == 'moq-dev/kodecs'
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find previous scheduled Nightly
+        id: baseline
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Use creation time so a rerun keeps its original comparison.
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          base=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs" \
+            -f branch=main -f event=schedule -f created="<$started" -F per_page=1 \
+            --jq '.workflow_runs[0].head_sha // ""')
+          if [[ -z $base ]]; then
+            echo "No preceding scheduled Nightly. This run measures the current tree."
+          elif ! git cat-file -e "$base^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$base"
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
+      - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+            max-jobs = auto
+
+      - uses: jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de # v1.7.3
+        with:
+          version: 1.31.0
+          backend: local
+
+      # Both checkouts use the same mbx objects; the scheduled run restores them
+      # on the next hosted runner.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'schedule'
+        with:
+          path: ~/.cache/mbx/actions
+          key: bench-mbx-1.31.0-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: bench-mbx-1.31.0-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Benchmark both trees on this runner
+        shell: bash
+        env:
+          BENCH_BASE: ${{ steps.baseline.outputs.sha }}
+        run: |
+          mbx setup --yes
+          base=()
+          if [[ -n $BENCH_BASE ]]; then
+            base+=("$BENCH_BASE")
+          fi
+          exec nix develop --command just bench "${base[@]}" --report "$RUNNER_TEMP/bench.json" \
+            -- --workspace --benches --all-features --locked
+
+      - name: Fail on benchmark regressions
+        shell: bash
+        run: |
+          # Swole reports a slowdown when the entire head/base interval exceeds 1.
+          # Added and removed benchmarks have only one side and no interval.
+          regressions=$(jq -r '
+            if .schema_version != 1 or .mode != "bench" or (.benchmarks | length) == 0 then
+              error("expected a nonempty swole bench report (schema 1)")
+            else .benchmarks | to_entries[] end
+            | select(.value.base and .value.head)
+            | .value.change as $change
+            | if $change.unit != "head/base" or ([$change.value, $change.lower, $change.upper] | any(type != "number")) then
+                error("invalid change interval for \(.key)")
+              else . end
+            | select($change.lower > 1)
+            | "- `\(.key)` · \($change.value)× [\($change.lower), \($change.upper)]"
+          ' "$RUNNER_TEMP/bench.json")
+          if [[ -n $regressions ]]; then
+            printf 'Benchmark regressions (head/base, 95%% interval)\n\n%s\n' "$regressions" |
+              tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

@@ -35,6 +35,13 @@ v4l2:
 	[ "$(uname -s)" = Linux ] || { echo "just v4l2 needs Linux" >&2; exit 1; }
 	cargo test -p kodecs-v4l --lib --locked -- --ignored --test-threads=1 tests::vivid::
 
+# Time every bench target with swole, on one core: `just bench` alone, `just bench <commit>`
+# beside that commit's, printing each change. Pass swole's options after the commit, and
+# Cargo's after `--`, such as `just bench main -- -p kodecs-h264-harness`.
+[positional-arguments]
+bench *args:
+	swole bench "$@"
+
 # The gate the merge queue runs (queue-build.yml); run it before pushing.
 ci: check test
 
