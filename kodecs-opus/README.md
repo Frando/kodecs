@@ -1,14 +1,13 @@
 # kodecs-opus
 
 [libopus](https://github.com/xiph/opus) 1.3.1, transpiled from C to unsafe Rust
-with c2rust. [moq-audio](https://crates.io/crates/moq-audio) uses it to encode
-and decode Opus without a C toolchain, which keeps cross-compiling its language
-bindings simple.
+with c2rust. The fork was developed for [moq-audio](https://crates.io/crates/moq-audio)
+to encode and decode Opus without a C toolchain when cross-compiling its
+language bindings.
 
 This is a fork of [`unsafe-libopus`](https://github.com/DCNick3/unsafe-libopus)
-0.2.0 (BSD-3-Clause, like libopus). Upstream's master has since dropped the
-multistream API that `moq-audio` decodes surround with, and has published no
-release since 2024-11.
+0.2.0 (BSD-3-Clause, like libopus). By revision `a84a3ba`, upstream `master`
+had dropped the multistream API that `moq-audio` uses to decode surround audio.
 
 Its public API is a small safe wrapper over what `moq-audio` calls: `Encoder`,
 `Decoder` with its `Mapping`, and the `packet` helpers. The
@@ -23,8 +22,8 @@ without breaking this API.
   noise sample clamped to +32767. That broke concealment of SILK and hybrid
   packets and every SILK DTX packet, which libopus decodes as a loss. The six
   inline clamps in `silk/PLC.rs` and `silk/CNG.rs` now use the lower bound
-  `-0x8000` (upstream's [#3](https://github.com/DCNick3/unsafe-libopus/pull/3) fixes the
-  three in `PLC.rs` on master).
+  `-0x8000` ([upstream PR #3](https://github.com/DCNick3/unsafe-libopus/pull/3)
+  proposes the three fixes in `PLC.rs`).
 - Ties round to even in `float2int`, as libopus's `lrintf` does. unsafe-libopus validated
   against a C build patched to round them up, so its SILK and hybrid encodes diverged from
   stock libopus 1.3.1 within a few frames; they now match it packet for packet.

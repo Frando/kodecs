@@ -22,6 +22,24 @@ pub(crate) fn timeout_ms(duration: std::time::Duration) -> i32 {
 	i32::try_from(duration.as_millis()).unwrap_or(i32::MAX)
 }
 
+/// The first `vivid` node streaming `flag`, found by driver name rather than a
+/// fixed `/dev/videoN`. A host without one fails the test.
+#[cfg(test)]
+pub(crate) fn vivid_node(flag: crate::capability::Flags) -> crate::Device {
+	use crate::capability::Flags;
+
+	let mut nodes = crate::context::enum_devices();
+	nodes.sort_by_key(crate::context::Node::index);
+	nodes
+		.into_iter()
+		.find_map(|node| {
+			let device = crate::Device::with_path(node.path()).ok()?;
+			let caps = device.query_caps().ok()?;
+			(caps.driver == "vivid" && caps.capabilities.contains(flag | Flags::STREAMING)).then_some(device)
+		})
+		.expect("no vivid node; load it with `sudo modprobe vivid`")
+}
+
 #[cfg(test)]
 mod tests {
 	use std::time::Duration;

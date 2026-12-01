@@ -136,7 +136,7 @@ macro_rules! impl_format {
 					&mut v4l2_fmt as *mut _ as *mut std::os::raw::c_void,
 				)?;
 
-				Ok(Format::from(v4l2_fmt.fmt.pix))
+				Format::try_from(v4l2_fmt.fmt.pix)
 			}
 		}
 	};
