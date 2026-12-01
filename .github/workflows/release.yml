@@ -31,7 +31,7 @@ jobs:
       # The moq-bot token, unlike GITHUB_TOKEN, opens a release PR that the
       # merge queue's workflows run on.
       - name: Generate GitHub token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: generate-token
         with:
           client-id: ${{ secrets.APP_CLIENT_ID }}
@@ -50,7 +50,7 @@ jobs:
       # Nix ignores the flake's nixConfig, which names the nix.moq.dev cache,
       # unless told to accept it. The flake is this checkout, which this job
       # already runs as code.
-      - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           extra_nix_config: |
             accept-flake-config = true
