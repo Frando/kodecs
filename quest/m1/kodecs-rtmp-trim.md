@@ -64,6 +64,10 @@ Public, breaking:
   `ChunkSerializationError::Io`) and `ChunkDeserializationError::Io`; drop them
   once the serializers are infallible. `MessageDeserializationError::Io` stays:
   short control payloads reach it.
+- Missing: `Default` for the types with an argument-free `new()`
+  (`ChunkSerializer`, `ChunkDeserializer`, `MessagePayload`, both session
+  configs, `StreamMetadata`) and `amf0::Values::is_empty`; add them (additive)
+  and drop the crate-level `#![expect]` in `lib.rs` that stands in for them.
 - Optional: merge `ServerSessionError` and `ClientSessionError`'s four shared
   `#[from]` wrappers.
 
