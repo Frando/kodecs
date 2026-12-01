@@ -1,4 +1,4 @@
-# kopus
+# kodecs-opus
 
 [libopus](https://github.com/xiph/opus) 1.3.1, transpiled from C to unsafe Rust
 with c2rust. [moq-audio](https://crates.io/crates/moq-audio) uses it to encode

@@ -2,7 +2,7 @@
 
 ## Goal
 
-`kopus`'s decode path runs on the path the maintainer picks:
+`kodecs-opus`'s decode path runs on the path the maintainer picks:
 multistream float decode, PLC, gain, reset, and the packet parse helpers moq-audio
 calls, all in modules under `#![forbid(unsafe_code)]` and passing the harness's
 correctness bar. moq-audio decodes through that safe API, with no `unsafe`

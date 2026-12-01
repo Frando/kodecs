@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Forked from `unsafe-libopus` 0.2.0.
+- Forked from `unsafe-libopus` 0.2.0. Developed in moq-dev/moq as `moq-opus`, then `kopus`, and first published as `kodecs-opus`.
 
 ### Fixed
 

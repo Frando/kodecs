@@ -5,7 +5,7 @@ They move in from moq-dev/moq one at a time.
 
 - [`k264`](k264): H.264 bitstream parsing and writing
 - `k265`: H.265 bitstream parsing
-- [`kopus`](kopus): Opus, through libopus transpiled to Rust
+- [`kodecs-opus`](kodecs-opus): Opus, through libopus transpiled to Rust
 - `kaapi`: VA-API
 - [`nvenk`](nvenk): NVENC and NVDEC, loaded from the NVIDIA driver at runtime
 - `k4l`: Video4Linux
@@ -21,4 +21,4 @@ nix develop --command just test   # tests
 nix develop --command just fix    # fix what the checks can
 ```
 
-Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option, except where a crate's own `license` and `LICENSE` say otherwise: `kopus` is BSD-3-Clause, like the libopus it is transpiled from.
+Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option, except where a crate's own `license` and `LICENSE` say otherwise: `kodecs-opus` is BSD-3-Clause, like the libopus it is transpiled from.
