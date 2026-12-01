@@ -72,4 +72,19 @@ mod tests {
 			super::stream(&data);
 		}
 	}
+
+	/// Replays the inputs committed under `fuzz/regressions/stream/`, so a crash the fuzzer
+	/// found stays fixed on the stable toolchain.
+	#[test]
+	fn regressions() {
+		let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/regressions/stream");
+		// Skip only a missing directory, so an unreadable one fails instead of passing empty.
+		if !dir.try_exists().expect("could not check the regression directory") {
+			return;
+		}
+		for entry in std::fs::read_dir(&dir).expect("could not read the regression directory") {
+			let path = entry.expect("could not read the regression directory").path();
+			super::stream(&std::fs::read(&path).expect("could not read a regression input"));
+		}
+	}
 }

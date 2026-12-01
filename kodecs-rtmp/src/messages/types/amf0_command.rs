@@ -1,10 +1,12 @@
 use crate::amf0;
 use crate::amf0::Amf0Value;
 use bytes::Bytes;
-use std::io::Cursor;
 
-use crate::messages::RtmpMessage;
-use crate::messages::{MessageDeserializationError, MessageSerializationError};
+use crate::messages::MessageSerializationError;
+#[cfg(test)]
+use crate::messages::{MessageDeserializationError, RtmpMessage};
+#[cfg(test)]
+use std::io::Cursor;
 
 pub fn serialize(
 	command_name: String,
@@ -32,8 +34,8 @@ pub fn deserialize(data: Bytes) -> Result<RtmpMessage, MessageDeserializationErr
 	let command_name: String;
 	let transaction_id: f64;
 	let command_object: Amf0Value;
-	// This deserializes untrusted input; a command with fewer than the 3 required
-	// values would panic the drain(..3) below, so reject it first.
+	// A command with fewer than the 3 required values would panic the drain(..3)
+	// below, so reject it first.
 	if arguments.len() < 3 {
 		return Err(MessageDeserializationError::InvalidMessageFormat);
 	}

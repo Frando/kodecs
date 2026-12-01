@@ -1,7 +1,7 @@
 /*!
 
 This module contains structs for the serialization and deserialization of RTMP chunks, as described
-in section 5.3 of the [official RTMP specification](https://www.adobe.com/content/dam/acom/en/devnet/rtmp/pdf/rtmp_specification_1.0.pdf).
+in section 5.3 of the [official RTMP specification](https://web.archive.org/web/20210226234346/https://www.adobe.com/content/dam/acom/en/devnet/rtmp/pdf/rtmp_specification_1.0.pdf).
 
 The RTMP chunk format is complicated, and heavily relies on information from previously sent and
 received chunks.  Due to this it is important that every inbound RTMP chunk is deserialized in the
@@ -15,7 +15,7 @@ timestamp, type id, the message stream id, etc...
 
 Outbound RTMP message payloads are serialized into outbound `Packet`s.  These are a thin wrapper
 around the bytes representing the RTMP chunk that was created, but also creates information on if
-the packet is allowed to be dropped or not.  Video and Audio data can uaually be marked as able
+the packet is allowed to be dropped or not.  Video and Audio data can usually be marked as able
 to be dropped in case bandwidth limitations are encountered between the client and the server.  Any
 packet that is *not* marked as being able to be dropped should not be dropped, as that is a pretty
 sure way to cause deserialization errors with the peer.
@@ -26,29 +26,20 @@ provide input and output buffers with minimal allocations.
 ## Examples
 
 ```
-# extern crate bytes;
-#
 # use bytes::Bytes;
-# use kodecs_rtmp::time::RtmpTimestamp;
 # use kodecs_rtmp::chunk_io::{ChunkSerializer, ChunkDeserializer};
 # use kodecs_rtmp::messages::MessagePayload;
-# fn main() {
-let input1 = MessagePayload {
-	timestamp: RtmpTimestamp::new(55),
-	message_stream_id: 1,
-	type_id: 15,
-	data: Bytes::from(vec![1, 2, 3, 4, 5, 6]),
-};
+let mut input = MessagePayload::new();
+input.type_id = 15;
+input.data = Bytes::from_static(&[1, 2, 3, 4, 5, 6]);
 
 let mut serializer = ChunkSerializer::new();
-let packet1 = serializer.serialize(&input1, false, false).unwrap();
+let packet = serializer.serialize(&input, false, false).unwrap();
 
 let mut deserializer = ChunkDeserializer::new();
-let output1 = deserializer.get_next_message(&packet1.bytes).unwrap().unwrap();
+let output = deserializer.get_next_message(&packet.bytes).unwrap().unwrap();
 
-assert_eq!(output1, input1);
-# }
-
+assert_eq!(output, input);
 ```
 */
 

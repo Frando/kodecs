@@ -1353,9 +1353,8 @@ fn split_results(
 			ClientSessionResult::OutboundResponse(packet) => {
 				let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 				let message = payload.to_rtmp_message().unwrap();
-				match message {
-					RtmpMessage::SetChunkSize { size } => deserializer.set_max_chunk_size(size as usize).unwrap(),
-					_ => (),
+				if let RtmpMessage::SetChunkSize { size } = message {
+					deserializer.set_max_chunk_size(size as usize).unwrap()
 				}
 
 				println!("response received: {:?}", message);

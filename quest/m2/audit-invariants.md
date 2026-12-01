@@ -7,7 +7,3 @@ Run the `invariants` audit: `quest audit invariants` prints what it checks, what
 ## Audit
 
 - invariants
-
-## Required
-
-- [Code audit](/quest/m1/audit-code.md) - the audit runs after m1's audits, not after kodecs-h264's decoder, which m1 also holds

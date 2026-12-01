@@ -31,7 +31,7 @@ pub enum Error {
 
 impl Error {
 	/// The error a negative libopus return code names.
-	pub(crate) fn from_code(code: i32) -> Self {
+	fn from_code(code: i32) -> Self {
 		match code {
 			OPUS_BAD_ARG => Self::BadArg,
 			OPUS_BUFFER_TOO_SMALL => Self::BufferTooSmall,

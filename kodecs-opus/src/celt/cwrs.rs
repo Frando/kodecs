@@ -124,7 +124,7 @@ This allows us to derive O(N) encoding and O(N*log(K)) decoding routines for
   year=1986
 }*/
 
-static PVQ_U_DATA2: [&[u32]; 15] = [
+pub(crate) static PVQ_U_DATA2: [&[u32]; 15] = [
 	/*N=0, K=0...176:*/
 	&[
 		1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -272,7 +272,7 @@ fn pvq_u(n: u32, k: u32) -> u32 {
 }
 
 #[inline]
-fn pvq_v(n: u32, k: u32) -> u32 {
+pub(crate) fn pvq_v(n: u32, k: u32) -> u32 {
 	pvq_u(n, k) + pvq_u(n, k + 1)
 }
 
