@@ -62,7 +62,7 @@ pub struct ClientSession {
 	active_stream_id: Option<u32>,
 	peer_window_ack_size: Option<u32>,
 	bytes_received: u64,
-	bytes_received_since_last_ack: u64,
+	bytes_received_at_last_ack: u64,
 	connect_request_properties: HashMap<String, Amf0Value>,
 }
 
@@ -83,7 +83,7 @@ impl ClientSession {
 			connected_app_name: None,
 			peer_window_ack_size: None,
 			bytes_received: 0,
-			bytes_received_since_last_ack: 0,
+			bytes_received_at_last_ack: 0,
 			connect_request_properties: HashMap::new(),
 			config,
 		};
@@ -98,22 +98,6 @@ impl ClientSession {
 	pub fn handle_input(&mut self, bytes: &[u8]) -> ClientResult {
 		let mut results = Vec::new();
 		self.bytes_received += bytes.len() as u64;
-
-		if let Some(peer_ack_size) = self.peer_window_ack_size {
-			// Counted in u64, so a peer's window up to u32::MAX cannot overflow it.
-			self.bytes_received_since_last_ack += bytes.len() as u64;
-			if self.bytes_received_since_last_ack >= u64::from(peer_ack_size) {
-				let ack_message = RtmpMessage::Acknowledgement {
-					// The bytes received so far, which RTMP carries modulo 2^32.
-					sequence_number: self.bytes_received as u32,
-				};
-				let ack_payload = ack_message.into_message_payload(self.get_epoch(), 0)?;
-				let ack_packet = self.serializer.serialize(&ack_payload, false, false)?;
-
-				self.bytes_received_since_last_ack = 0;
-				results.push(ClientSessionResult::OutboundResponse(ack_packet));
-			}
-		}
 
 		let mut bytes_to_process = bytes;
 		loop {
@@ -171,6 +155,21 @@ impl ClientSession {
 					bytes_to_process = &[];
 				}
 			}
+		}
+
+		// After the messages, so a window that arrives in this read already counts it.
+		if let Some(peer_ack_size) = self.peer_window_ack_size
+			&& self.bytes_received - self.bytes_received_at_last_ack >= u64::from(peer_ack_size)
+		{
+			let ack_message = RtmpMessage::Acknowledgement {
+				// The bytes received so far, which RTMP carries modulo 2^32.
+				sequence_number: self.bytes_received as u32,
+			};
+			let ack_payload = ack_message.into_message_payload(self.get_epoch(), 0)?;
+			let ack_packet = self.serializer.serialize(&ack_payload, false, false)?;
+
+			self.bytes_received_at_last_ack = self.bytes_received;
+			results.push(ClientSessionResult::OutboundResponse(ack_packet));
 		}
 
 		Ok(results)
@@ -898,22 +897,40 @@ mod clock_tests {
 mod ack_tests {
 	use super::*;
 
-	/// A peer's maximal window cannot overflow the count since the last ack, and the ack carries
-	/// the cumulative count modulo 2^32.
+	/// A peer's maximal window is reached past 2^32 bytes received, and the ack carries the
+	/// cumulative count modulo 2^32.
 	#[test]
 	fn maximal_window_acks_the_cumulative_count() {
 		let mut session = ClientSession::new(ClientSessionConfig::new()).unwrap().0;
 		session.peer_window_ack_size = Some(u32::MAX);
 		session.bytes_received = (1 << 32) + 5;
-		session.bytes_received_since_last_ack = u64::from(u32::MAX) - 1;
+		session.bytes_received_at_last_ack = 8;
 		// Two bytes of an incomplete chunk header: no message, only the ack.
 		let results = session.handle_input(&[0x03, 0x00]).unwrap();
 		let [ClientSessionResult::OutboundResponse(packet)] = results.as_slice() else {
 			panic!("expected only an ack, got {results:?}");
 		};
-		assert_eq!(session.bytes_received_since_last_ack, 0);
+		assert_eq!(session.bytes_received_at_last_ack, (1 << 32) + 7);
 		// The ack's 4-byte payload ends the packet and carries the cumulative count modulo 2^32:
 		// (2^32 + 5 + 2) mod 2^32.
 		assert!(packet.bytes.ends_with(&7u32.to_be_bytes()), "{:?}", packet.bytes);
+	}
+
+	/// A window that arrives in the same read as the bytes it covers still acknowledges them.
+	#[test]
+	fn window_in_the_same_read_counts_it() {
+		let mut session = ClientSession::new(ClientSessionConfig::new()).unwrap().0;
+		let payload = RtmpMessage::WindowAcknowledgement { size: 1 }
+			.into_message_payload(crate::time::RtmpTimestamp::new(0), 0)
+			.unwrap();
+		let packet = crate::chunk_io::ChunkSerializer::new()
+			.serialize(&payload, false, false)
+			.unwrap();
+		let results = session.handle_input(&packet.bytes).unwrap();
+		let Some(ClientSessionResult::OutboundResponse(ack)) = results.last() else {
+			panic!("expected an ack, got {results:?}");
+		};
+		let received = u32::try_from(packet.bytes.len()).unwrap();
+		assert!(ack.bytes.ends_with(&received.to_be_bytes()), "{:?}", ack.bytes);
 	}
 }

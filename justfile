@@ -91,9 +91,13 @@ fuzz *args:
 	export CARGO_PROFILE_RELEASE_STRIP=none
 
 	# libFuzzer writes what it discovers to the first corpus directory, so the generated
-	# seeds go second and stay read-only.
+	# seeds and test data after it stay read-only.
 	corpora=("$dir"/corpus/"$target")
 	if [[ "$action" == run && -d $dir/seeds/$target ]]; then
 		corpora+=("$dir"/seeds/"$target")
+	fi
+	# A crate's checked-in test streams seed it too, so a cold cache starts from valid input.
+	if [[ "$action" == run && -d $crate/tests/data ]]; then
+		corpora+=("$crate"/tests/data)
 	fi
 	cargo fuzz "$action" --fuzz-dir "$dir" "$target" "${corpora[@]}" "$@"
