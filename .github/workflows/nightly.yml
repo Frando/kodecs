@@ -1,0 +1,49 @@
+name: Nightly
+
+# Tests too intrusive for the merge queue's shared runners. Nothing waits on
+# this run, so it uses GitHub's hosted runners (kodecs is public).
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  v4l2:
+    name: V4L2
+    runs-on: ubuntu-latest
+    if: github.repository == 'moq-dev/kodecs'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Nix ignores the flake's nixConfig, which names the nix.moq.dev cache,
+      # unless told to accept it. The flake is this checkout, which this job
+      # already runs as code.
+      - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+            max-jobs = auto
+
+      # kodecs-v4l's vivid tests stream from the kernel's virtual camera, a module load
+      # no merge queue runner should make. Azure kernels from 7.0 ship vivid in
+      # the base modules package and have no linux-modules-extra; older ones
+      # split it out there.
+      - name: Load the vivid virtual camera
+        run: |
+          if ! modinfo vivid > /dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+          fi
+          sudo modprobe vivid
+          sudo udevadm settle
+          # The runner user is not in the video group.
+          sudo chmod a+rw /dev/video*
+
+      - name: Test
+        run: exec nix develop --command just v4l2
