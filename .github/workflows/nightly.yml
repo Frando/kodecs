@@ -1,6 +1,7 @@
 name: Nightly
 
-# Tests too intrusive or costly to build for the merge queue's shared runners. Nothing waits on
+# Tests too intrusive or costly to build for the merge queue's shared runners,
+# and the Windows build, which no merge queue runner covers. Nothing waits on
 # this run, so it uses GitHub's hosted runners (kodecs is public).
 on:
   schedule:
@@ -68,7 +69,41 @@ jobs:
             accept-flake-config = true
             max-jobs = auto
 
-      # kodecs-h264-reference builds OpenH264 and binds libavcodec, which the merge queue
+      # kodecs-h264-reference binds OpenH264 and libavcodec, which the merge queue
       # leaves out; this is where a harness change that breaks it shows up.
       - name: Test
         run: exec nix develop --command just reference
+
+  # Native Windows (MSVC, no Nix) as a breakage signal; the merge queue gates
+  # on Linux only. Tool versions match the flake's.
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    if: github.repository == 'moq-dev/kodecs'
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: just@1.59.0,cargo-shear@1.14.1,cargo-sort@2.1.4
+
+      # The flake's quest rev, released as v0.32.1.
+      - name: Install quest
+        run: |
+          curl -fsSLo quest.zip https://github.com/kixel-ai/quest/releases/download/v0.32.1/quest-x86_64-pc-windows-msvc.zip
+          echo "46b59767420cfbf2a5d175080f5c68ca693b5dc068c2239a6d8e12ba6f40aa1c  quest.zip" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/quest"
+          unzip -q quest.zip -d "$RUNNER_TEMP/quest"
+          rm quest.zip
+          echo "$RUNNER_TEMP/quest" >> "$GITHUB_PATH"
+
+      # Installs rust-toolchain.toml's toolchain.
+      - run: rustup toolchain install
+
+      - run: just ci
