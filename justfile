@@ -97,11 +97,18 @@ fuzz *args:
 		# Windows: PATH needs the POSIX form, and MSVC links libFuzzer only against Visual
 		# Studio's AddressSanitizer runtime, even with `-s none`.
 		sysroot=$(cygpath -u "$sysroot")
-		vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
-		if [[ -z $("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.ASAN -property installationPath) ]]; then
+		# vswhere's documented fixed location.
+		vswhere="$(cygpath -u "$PROGRAMFILES") (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+		[[ -x $vswhere ]] || { echo "just fuzz needs Visual Studio, but $vswhere is missing" >&2; exit 1; }
+		vs=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.ASAN -property installationPath)
+		if [[ -z $vs ]]; then
 			echo "just fuzz needs Visual Studio's C++ AddressSanitizer component (Microsoft.VisualStudio.Component.VC.ASAN)" >&2
 			exit 1
 		fi
+		# The fuzzer loads the ASan runtime DLL, which only a Developer prompt puts on PATH.
+		vs=$(cygpath -u "$vs")
+		msvc=$(tr -d '[:space:]' < "$vs/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt")
+		export PATH="$vs/VC/Tools/MSVC/$msvc/bin/Hostx64/x64:$PATH"
 	fi
 	export PATH="$sysroot/bin:$PATH"
 	# Fat LTO drops sanitizer-coverage globals ASan references; keep symbols for reports.
