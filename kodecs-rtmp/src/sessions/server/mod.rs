@@ -645,7 +645,7 @@ impl ServerSession {
 		};
 
 		// First argument should be the stream id to close
-		if arguments.is_empty() {
+		if arguments.len() == 0 {
 			return Ok(Vec::new());
 		}
 
@@ -839,7 +839,7 @@ impl ServerSession {
 		transaction_id: f64,
 		mut arguments: Values<'_>,
 	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		if arguments.is_empty() {
+		if arguments.len() == 0 {
 			let packet = self.create_error_packet(
 				"NetStream.Play.Start",
 				"Invalid play arguments",
@@ -887,7 +887,7 @@ impl ServerSession {
 			}
 		};
 
-		let start_at = if !arguments.is_empty() {
+		let start_at = if arguments.len() > 0 {
 			match arguments.next().unwrap() {
 				Value::Number(x) => {
 					if x == -2.0 {
@@ -907,7 +907,7 @@ impl ServerSession {
 			PlayStartValue::LiveOrRecorded
 		};
 
-		let duration = if !arguments.is_empty() {
+		let duration = if arguments.len() > 0 {
 			match arguments.next().unwrap() {
 				Value::Number(x) => {
 					if x >= 0.0 {
@@ -923,7 +923,7 @@ impl ServerSession {
 			None
 		};
 
-		let reset = if !arguments.is_empty() {
+		let reset = if arguments.len() > 0 {
 			match arguments.next().unwrap() {
 				Value::Boolean(x) => x,
 				_ => false,

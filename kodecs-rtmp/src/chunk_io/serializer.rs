@@ -30,12 +30,6 @@ pub struct ChunkSerializer {
 	max_chunk_size: u32,
 }
 
-impl Default for ChunkSerializer {
-	fn default() -> Self {
-		Self::new()
-	}
-}
-
 impl ChunkSerializer {
 	/// Creates a new `ChunkSerializer`.
 	///

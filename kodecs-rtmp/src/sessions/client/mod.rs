@@ -658,7 +658,7 @@ impl ClientSession {
 			}
 
 			OutstandingTransaction::CreateStream { purpose } => {
-				if additional_args.is_empty() {
+				if additional_args.len() == 0 {
 					return Err(ClientSessionError::CreateStreamResponseHadNoStreamNumber);
 				}
 
@@ -733,7 +733,7 @@ impl ClientSession {
 	}
 
 	fn handle_on_status_command(&mut self, mut arguments: Values<'_>) -> ClientResult {
-		if arguments.is_empty() {
+		if arguments.len() == 0 {
 			return Err(ClientSessionError::InvalidOnStatusArguments);
 		}
 

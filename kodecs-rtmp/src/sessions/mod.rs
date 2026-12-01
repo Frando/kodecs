@@ -50,12 +50,6 @@ pub struct StreamMetadata {
 	pub encoder: Option<String>,
 }
 
-impl Default for StreamMetadata {
-	fn default() -> Self {
-		Self::new()
-	}
-}
-
 impl StreamMetadata {
 	/// Creates a new (and empty) metadata instance
 	pub fn new() -> StreamMetadata {

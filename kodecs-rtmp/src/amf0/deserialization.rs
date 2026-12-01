@@ -41,11 +41,6 @@ impl<'a> Values<'a> {
 	pub fn len(&self) -> usize {
 		self.count
 	}
-
-	/// Whether the input holds no values.
-	pub fn is_empty(&self) -> bool {
-		self.count == 0
-	}
 }
 
 impl<'a> Iterator for Values<'a> {

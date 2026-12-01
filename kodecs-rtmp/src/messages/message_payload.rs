@@ -35,12 +35,6 @@ pub enum Amf0Message<'a> {
 	Data(crate::amf0::Values<'a>),
 }
 
-impl Default for MessagePayload {
-	fn default() -> Self {
-		Self::new()
-	}
-}
-
 impl MessagePayload {
 	/// Validate AMF0 without allocating a tree of values.
 	pub fn amf0(&self) -> Result<Option<Amf0Message<'_>>, MessageDeserializationError> {
