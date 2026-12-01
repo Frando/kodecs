@@ -1,0 +1,39 @@
+# [XL] Audit agent instructions
+
+## Goal
+
+Run the `instructions` audit: `quest audit instructions` prints what it checks, what each finding becomes, and how to plan its next run.
+
+## Plan
+
+Baselines from the first run (2026-12-01, cutoff `d796e03`, the repository's whole life: PRs 1-28 from 2026-11-29):
+
+- Hosts read: nixos, desktop, fedora, mini, kixtop. `quest messages` dropped other repositories' entries (unnamed directories in parentheses): nixos 16 (4), desktop 67 (48), fedora 26 (7), mini 12 (1), kixtop 15 (5). 103 transcripts had a kodecs working directory, about half of them `quest review` seats. Each host also has a `~/work/k264` checkout, whose origin redirects here: run `quest messages` there too (desktop had 7 entries).
+- Sizes: `AGENTS.md` 1,318 bytes and 13 lines after this run (Claude Code's target is under 200 lines; Codex reads 32 KiB). Ten vendored quest skills in each of `.claude/skills/` and `.agents/skills/`, descriptions 118-228 characters and 1,649 in total, far under Claude Code's 1,536 per skill, Codex's 8,000-character list fallback, and the Agent Skills spec's 1,024.
+- Loading: Claude Code 2.1.277 and later reads `AGENTS.md` itself when no `CLAUDE.md` sits at or above the working directory; the hosts ran 2.1.322-2.1.332 and none has one above its checkouts, so kodecs needs no `CLAUDE.md`. Codex 0.172.0 loaded `AGENTS.md` in 27 of 30 sessions.
+- Guidance read 2026-11-30: every link in `quest guide prompting`, plus the Opus 5.5, Sonnet 5.5, and Fable 5.2 prompting pages and OpenAI's GPT-6.2 guide.
+
+Kept rules and why:
+
+- `nix develop --command just ci` before pushing: every pushing session ran it. The prefix stays for CI and harnesses without the dotfiles dev-shell hook.
+- No MoQ crate or concept: no violation; it is the repository's boundary.
+- The cross-repo `[patch.crates-io]` rule: the step happens in moq-dev/moq, but agents developing here need it.
+- GPU and vivid tests: followed every time it applied.
+- The `quest context` line: quest vendors it.
+- No crate-naming rule: `README.md` and moq-dev/moq's kodecs epic name the crates still to move.
+
+Check first:
+
+- Whether https://github.com/moq-dev/kodecs/pull/22's proposed trusted-publisher rule landed, and how the maintainer answered this run's keep/revert decisions.
+- Whether `just nvidia` ([nvidia-tests](/quest/m1/nvidia-tests.md)) and the fuzz shell ([fuzz-dev-shell](/quest/m1/fuzz-dev-shell.md)) landed, so `AGENTS.md`'s GPU-test rule names the recipe and no session still improvises a fuzz toolchain.
+- Whether agents still review kodecs from clones under a moq-dev/moq worktree's `.tmp/`, where moq's `AGENTS.md` loads too.
+
+No `Required` on m1: m1 also holds kodecs-h264's decoder, which would hold this audit for months (as [audit-invariants](/quest/m2/audit-invariants.md) notes).
+
+## Audit
+
+- instructions
+
+## Scheduled
+
+- 2026-12-08 - one week after the last run
