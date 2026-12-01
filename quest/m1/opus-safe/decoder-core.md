@@ -50,5 +50,5 @@ the chosen path (c) rollout.
   [decoder](/quest/m1/opus-safe/decoder.md) swaps decoding over.
 
 Public API: adds a temporary `#[doc(hidden)]` unstable staging module for
-`kodecs-opus-harness` (not part of the semver contract; deleted once
-[encoder](/quest/m1/opus-safe/encoder.md) lands). Wire: none.
+`kodecs-opus-harness` (not part of the semver contract; deleted in
+[decoder](/quest/m1/opus-safe/decoder.md)). Wire: none.

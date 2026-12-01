@@ -5,10 +5,15 @@
 `kodecs-opus`'s `#![forbid(unsafe_code)]` libopus 1.6.1 module tree includes a
 complete, idiomatic safe-Rust port of libopus 1.6.1's float SILK encoder
 (including VAD, DTX, stereo, resampler, LPC/LTP analysis, and noise shaping).
-Driven through a minimal SILK-only encoder shim in `kodecs-opus`'s temporary
-`#[doc(hidden)]` staging module, it matches C libopus 1.6.1's public
-`opus_encode_float` (forced to `MODE_SILK_ONLY` via `OPUS_SET_FORCE_MODE`)
-packet for packet in `kodecs-opus-harness` on all SILK-only encoder streams.
+Verified in `kodecs-opus` tests over single-frame SILK durations (10, 20, 40,
+and 60 ms, mono and stereo, NB/MB/WB, with and without DTX), its encoded
+packets round-trip cleanly through `kodecs_opus::Decoder` (already bit-exact
+to C libopus 1.6.1) within target bitrate, valid DTX signaling, and high
+speech-band quality (SNR against input PCM). Byte-exact packet-for-packet
+parity against C libopus 1.6.1's top-level `opus_encode_float` (which depends
+on `opus_encoder.c` preprocessing, delay buffering, stereo width, and
+bandwidth/bitrate selection) is verified in
+[encoder](/quest/m1/opus-safe/encoder.md).
 
 ## Plan
 
@@ -26,19 +31,21 @@ packet for packet in `kodecs-opus-harness` on all SILK-only encoder streams.
   [decoder-silk](/quest/m1/opus-safe/decoder-silk.md). Skip ML/DNN paths (no
   DRED or neural features).
 - Use owned structs and stack scratch buffers, preserving scalar C 1.6.1
-  arithmetic and rounding so encoded packets and DTX state match C 1.6.1 byte
-  for byte.
-- Use `OPUS_SET_FORCE_MODE` in `kodecs-opus-harness/src/libopus.rs` (public
-  `opus_encoder_ctl`) and expose a minimal SILK-only encoder shim in
-  `kodecs-opus`'s temporary `#[doc(hidden)]` staging module so
-  `kodecs-opus-harness` verifies encoded packets and DTX behavior byte for
-  byte against C 1.6.1 before [encoder](/quest/m1/opus-safe/encoder.md) swaps
-  the public `Encoder`.
+  arithmetic and rounding so [encoder](/quest/m1/opus-safe/encoder.md) can
+  match C 1.6.1 packet for packet once wired to `opus_encoder.c`.
+- Verify inside `kodecs-opus` unit tests:
+  - Round-trip single-frame SILK packets (10, 20, 40, 60 ms; mono and stereo;
+    NB/MB/WB; active speech and silence with DTX enabled) through
+    `kodecs_opus::Decoder` and check decoded SNR, frame duration, and DTX
+    state transitions.
+  - Unit-test SILK encode sub-stages (LPC/LTP analysis, NLSF quantization,
+    NSQ, VAD, stereo LR-to-MS) directly.
+  - Defer top-level `opus_encode_float` checks (DC rejection, delay buffer,
+    stereo-width estimation, bandwidth/bitrate split, and hybrid mode) to
+    [encoder](/quest/m1/opus-safe/encoder.md).
 
-Public API: adds a temporary `#[doc(hidden)]` unstable staging hook for
-`kodecs-opus-harness` (removed in
-[encoder](/quest/m1/opus-safe/encoder.md)). Wire: none.
+Public API: none. Wire: none.
 
 ## Required
 
-- [Switch kodecs-opus decoding to the safe libopus 1.6.1 port](/quest/m1/opus-safe/decoder.md) - establishes the safe 1.6.1 decoder, shared SILK primitives, and C 1.6.1 harness baseline
+- [Switch kodecs-opus decoding to the safe libopus 1.6.1 port](/quest/m1/opus-safe/decoder.md) - establishes the safe 1.6.1 decoder (bit-exact oracle for round-trip checks) and shared SILK primitives
