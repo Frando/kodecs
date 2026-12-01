@@ -97,8 +97,8 @@ fuzz *args:
 		# Windows: PATH needs the POSIX form, and MSVC links libFuzzer only against Visual
 		# Studio's AddressSanitizer runtime, even with `-s none`.
 		sysroot=$(cygpath -u "$sysroot")
-		# vswhere's documented fixed location.
-		vswhere="$(cygpath -u "$(printenv 'ProgramFiles(x86)')")/Microsoft Visual Studio/Installer/vswhere.exe"
+		# vswhere's documented fixed location; folder 42 is Program Files (x86), even under WOW64.
+		vswhere="$(cygpath -F 42)/Microsoft Visual Studio/Installer/vswhere.exe"
 		[[ -x $vswhere ]] || { echo "just fuzz needs Visual Studio, but $vswhere is missing" >&2; exit 1; }
 		vs=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.ASAN -property installationPath)
 		if [[ -z $vs ]]; then
