@@ -7,10 +7,13 @@ VUI and HRD, picture parameter sets, and slice headers, both parsed and written.
   keeps a stream's parameter sets and parses slice headers against them.
 - `SpsBuilder` and `PpsBuilder` build parameter sets whose `write` methods
   append Annex B NAL units. `SliceHeaderBuilder` builds the header, and
-  `SliceHeader::write` leaves the slice data for the encoder to append.
+  `SliceHeader::write` returns the count of padding bits at the end of the
+  header's final byte. Slice data starts at the first of those bits, or at
+  the next byte when the count is zero.
 - `BitReader` reads the exp-Golomb syntax H.264 and H.265 share.
 
-The parser reports malformed syntax as an `Error`. The [fuzz target](fuzz/)
+The parser reports malformed syntax as an `Error`. The
+[fuzz target](https://github.com/moq-dev/kodecs/tree/main/kodecs-h264/fuzz)
 exercises parsing and checks round trips for SPS, PPS, and the slice header
 types the writer supports.
 

@@ -24,4 +24,4 @@ nix develop --command just v4l2   # kodecs-v4l's tests against the vivid virtual
 
 `just v4l2` needs Linux with the `vivid` module loaded (`sudo modprobe vivid`) and read-write access to its `/dev/video*` nodes; without them the tests fail.
 
-The workspace is licensed under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option. Each crate's own `Cargo.toml` and `LICENSE` file specify its license.
+The repository's shared files are available under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT). Each crate is distributed under the terms in its own `Cargo.toml` and `LICENSE` file.

@@ -6,8 +6,8 @@ to encode and decode Opus without a C toolchain when cross-compiling its
 language bindings.
 
 This is a fork of [`unsafe-libopus`](https://github.com/DCNick3/unsafe-libopus)
-0.2.0 (BSD-3-Clause, like libopus). The upstream revision linked below dropped
-the multistream API that `moq-audio` uses to decode surround audio.
+0.2.0 (BSD-3-Clause, like libopus). By revision `a84a3ba`, upstream `master`
+had dropped the multistream API that `moq-audio` uses to decode surround audio.
 
 Its public API is a small safe wrapper over what `moq-audio` calls: `Encoder`,
 `Decoder` with its `Mapping`, and the `packet` helpers. The

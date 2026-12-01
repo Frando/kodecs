@@ -1,12 +1,12 @@
 # Fuzzing kodecs-rtmp
 
-Coverage-guided fuzzing of the AMF0 decoder behind RTMP commands and script data, the
-first bytes a publisher sends after the handshake.
+Coverage-guided fuzzing of the AMF0 decoder for RTMP commands and script data.
 
-With `cargo-fuzz` on `PATH` and Rust nightly installed through `rustup`, run
-this from the workspace root.
+With `rustup` available, run these commands from the workspace root.
 
 ```bash
+rustup toolchain install nightly
+cargo install --locked cargo-fuzz
 nix develop --command just fuzz amf0
 ```
 

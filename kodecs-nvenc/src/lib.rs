@@ -9,7 +9,9 @@
 //!
 //! # Encoding
 //!
-//! See [NVIDIA Video Codec SDK - Video Encoder API Programming Guide](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html).
+//! These bindings target NVENC API 12.1. NVIDIA's
+//! [programming guide](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html)
+//! describes the Video Codec SDK 13.0 C API.
 //!
 //! The main entrypoint for the encoder API is the [`Encoder`] type.
 //!
