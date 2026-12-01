@@ -11,7 +11,7 @@ rustup toolchain install nightly
 nix develop --command just fuzz opus_decode
 ```
 
-The dev shell provides C libopus (`KODECS_LIBOPUS_1_3_1`); the target fails without it.
+`just fuzz` runs `just fetch` first, for the C libopus sources the harness builds.
 Extra arguments pass through to libFuzzer, so `just fuzz opus_decode -- -max_total_time=300`
 bounds a run, and `just fuzz --minimize opus_decode` shrinks the corpus instead. The Fuzz
 workflow runs it nightly for five minutes.

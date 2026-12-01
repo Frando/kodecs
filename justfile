@@ -6,8 +6,36 @@ export RUST_BACKTRACE := "1"
 default:
 	just --list
 
+# Download and unpack the hash-pinned inputs inputs.txt lists into the shared cache, skipping
+# any already there. Builds and tests read them offline, and fail without them.
+fetch:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	# build.rs's cache_dir() computes the same path; on Windows it reads USERPROFILE.
+	home=$HOME
+	if command -v cygpath > /dev/null; then
+		home=$(cygpath -u "$USERPROFILE")
+	fi
+	cache=${XDG_CACHE_HOME:-$home/.cache}/kodecs
+	mkdir -p "$cache"
+	tmp=
+	trap '[[ -z $tmp ]] || rm -rf "$tmp"' EXIT
+	while read -r name sha256 url; do
+		[[ -z $name || $name == \#* || -d $cache/$sha256 ]] && continue
+		echo "fetching $name from $url" >&2
+		tmp=$(mktemp -d "$cache/.$sha256.XXXXXX")
+		curl -fsSL -o "$tmp/archive" "$url"
+		echo "$sha256  $tmp/archive" | sha256sum -c --quiet
+		mkdir "$tmp/tree"
+		tar -xzf "$tmp/archive" -C "$tmp/tree" --strip-components=1
+		# A concurrent fetch may win the rename; its tree is the same.
+		mv -T "$tmp/tree" "$cache/$sha256" 2> /dev/null || [[ -d $cache/$sha256 ]]
+		rm -rf "$tmp"
+		tmp=
+	done < inputs.txt
+
 # Lint, format-check, and compile every crate.
-check:
+check: fetch
 	#!/usr/bin/env bash
 	set -euo pipefail
 	quest check
@@ -26,7 +54,7 @@ check:
 	cargo sort --workspace --check
 
 # Run every crate's tests, doctests included.
-test:
+test: fetch
 	#!/usr/bin/env bash
 	set -euo pipefail
 	cargo test --workspace --all-targets --all-features --locked
@@ -75,7 +103,7 @@ release:
 # `just fuzz --minimize amf0` shrinks its corpus instead. Needs cargo-fuzz and a nightly
 # toolchain; `just test` replays each crate's committed regressions on stable instead.
 [positional-arguments]
-fuzz *args:
+fuzz *args: fetch
 	#!/usr/bin/env bash
 	set -euo pipefail
 	action=run

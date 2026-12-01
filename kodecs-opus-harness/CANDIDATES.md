@@ -169,7 +169,7 @@ pointers across modules (`ub-fixes.md` lists three). By path:
 
 ## Reproducing
 
-Inside `nix develop`, which builds C libopus 1.3.1 and 1.6.1 without SIMD and fetches RFC
+After `just fetch`, which unpacks C libopus 1.3.1 and 1.6.1 (built without SIMD) and RFC
 8251's vectors:
 
 ```bash
