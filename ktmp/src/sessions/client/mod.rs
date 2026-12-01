@@ -62,7 +62,7 @@ pub struct ClientSession {
 	active_stream_id: Option<u32>,
 	peer_window_ack_size: Option<u32>,
 	bytes_received: u64,
-	bytes_received_since_last_ack: u32,
+	bytes_received_since_last_ack: u64,
 	connect_request_properties: HashMap<String, Amf0Value>,
 }
 
@@ -100,13 +100,12 @@ impl ClientSession {
 		self.bytes_received += bytes.len() as u64;
 
 		if let Some(peer_ack_size) = self.peer_window_ack_size {
-			// Saturate: a peer can name a window (up to u32::MAX) the count would otherwise
-			// overflow before reaching, and a saturated count still reaches it.
-			let received = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
-			self.bytes_received_since_last_ack = self.bytes_received_since_last_ack.saturating_add(received);
-			if self.bytes_received_since_last_ack >= peer_ack_size {
+			// Counted in u64, so a peer's window up to u32::MAX cannot overflow it.
+			self.bytes_received_since_last_ack += bytes.len() as u64;
+			if self.bytes_received_since_last_ack >= u64::from(peer_ack_size) {
 				let ack_message = RtmpMessage::Acknowledgement {
-					sequence_number: self.bytes_received_since_last_ack,
+					// The bytes received so far, which RTMP carries modulo 2^32.
+					sequence_number: self.bytes_received as u32,
 				};
 				let ack_payload = ack_message.into_message_payload(self.get_epoch(), 0)?;
 				let ack_packet = self.serializer.serialize(&ack_payload, false, false)?;
@@ -899,15 +898,22 @@ mod clock_tests {
 mod ack_tests {
 	use super::*;
 
-	/// A peer's maximal window cannot overflow the count of bytes received since the last ack.
+	/// A peer's maximal window cannot overflow the count since the last ack, and the ack carries
+	/// the cumulative count modulo 2^32.
 	#[test]
-	fn maximal_window_saturates_instead_of_overflowing() {
+	fn maximal_window_acks_the_cumulative_count() {
 		let mut session = ClientSession::new(ClientSessionConfig::new()).unwrap().0;
 		session.peer_window_ack_size = Some(u32::MAX);
-		session.bytes_received_since_last_ack = u32::MAX - 1;
-		// One byte of an incomplete chunk header: no message, only the ack.
+		session.bytes_received = (1 << 32) + 5;
+		session.bytes_received_since_last_ack = u64::from(u32::MAX) - 1;
+		// Two bytes of an incomplete chunk header: no message, only the ack.
 		let results = session.handle_input(&[0x03, 0x00]).unwrap();
-		assert!(matches!(results.as_slice(), [ClientSessionResult::OutboundResponse(_)]));
+		let [ClientSessionResult::OutboundResponse(packet)] = results.as_slice() else {
+			panic!("expected only an ack, got {results:?}");
+		};
 		assert_eq!(session.bytes_received_since_last_ack, 0);
+		// The ack's 4-byte payload ends the packet and carries the cumulative count modulo 2^32:
+		// (2^32 + 5 + 2) mod 2^32.
+		assert!(packet.bytes.ends_with(&7u32.to_be_bytes()), "{:?}", packet.bytes);
 	}
 }
