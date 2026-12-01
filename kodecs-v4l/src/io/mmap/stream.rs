@@ -330,10 +330,6 @@ mod tests {
 
 		const FRAMES: usize = 8;
 
-		fn node(flag: Flags) -> Device {
-			crate::io::vivid_node(flag)
-		}
-
 		fn stream(device: &Device, buf_type: Type) -> Stream {
 			let mut stream = Stream::with_buffers(device, buf_type, 4).expect("allocate buffers");
 			stream.set_timeout(Duration::from_secs(2));
@@ -357,7 +353,7 @@ mod tests {
 		#[test]
 		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn capture_streams_however_it_starts() {
-			let device = node(Flags::VIDEO_CAPTURE);
+			let device = crate::io::vivid_node(Flags::VIDEO_CAPTURE);
 			let mut stream = stream(&device, Type::VideoCapture);
 			capture(&mut stream);
 			stream.stop().expect("stop");
@@ -368,7 +364,7 @@ mod tests {
 		#[test]
 		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn output_streams_however_it_starts() {
-			let device = node(Flags::VIDEO_OUTPUT);
+			let device = crate::io::vivid_node(Flags::VIDEO_OUTPUT);
 			let mut stream = stream(&device, Type::VideoOutput);
 			output(&mut stream);
 			stream.stop().expect("stop");
@@ -383,7 +379,7 @@ mod tests {
 		#[test]
 		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn capture_retries_a_timed_out_dequeue() {
-			let device = node(Flags::VIDEO_CAPTURE);
+			let device = crate::io::vivid_node(Flags::VIDEO_CAPTURE);
 			let mut stream = stream(&device, Type::VideoCapture);
 			stream.set_timeout(Duration::from_millis(1));
 			let (mut frames, mut timeouts) = (0, 0);
@@ -401,7 +397,7 @@ mod tests {
 		#[test]
 		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn output_retries_a_timed_out_dequeue() {
-			let device = node(Flags::VIDEO_OUTPUT);
+			let device = crate::io::vivid_node(Flags::VIDEO_OUTPUT);
 			let mut stream = stream(&device, Type::VideoOutput);
 			stream.set_timeout(Duration::from_millis(1));
 			let (mut frames, mut timeouts) = (0, 0);
