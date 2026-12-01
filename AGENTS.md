@@ -11,5 +11,3 @@ Run recipes inside the Nix dev shell so local tooling matches the merge queue. `
 - GPU tests are `#[ignore = "requires ..."]` until a GPU host joins the merge queue to run them with `--ignored`; run without the hardware, they fail instead of returning early. V4L2 tests need only the kernel's `vivid` module, which no merge queue runner loads, so they stay ignored and the hosted Nightly runs them (`just v4l2`).
 
 Quests: before any work, run `quest context` and follow it, or read https://github.com/kixel-ai/quest/blob/main/docs/context.md where `quest` is not installed, unless this session already holds its rules.
-
-A PR adding a crate also adds its crates.io trusted-publisher quest here, not in moq-dev/moq.

@@ -6,10 +6,6 @@
 gets `id-token: write` and release-plz exchanges the GitHub OIDC token itself.
 `CARGO_REGISTRY_TOKEN` is removed from the `publish` environment and revoked
 on crates.io, so no long-lived crates.io credential remains.
-`AGENTS.md`'s new-crate line also requires the crate's `[[package]]`
-`release = false` entry in `.release-plz.toml` until its manual first publish
-and trusted publisher, whose quest removes the entry after configuring the
-publisher, so the rule outlives this quest.
 
 ## Plan
 
@@ -22,8 +18,8 @@ publisher, so the rule outlives this quest.
   `release = false` in `.release-plz.toml`, so release-plz skips it and
   `just release` still reaches `release-pr` (Cargo.toml's `publish = false`
   would also block the manual publish). The maintainer then publishes its first version by hand
-  from the landed tree with a short-lived token, and its trusted-publisher
-  quest adds the trusted publisher and removes the entry.
+  from the landed tree with a short-lived token, adds its trusted publisher,
+  and removes the entry.
 - release-plz's native OIDC exchange needs no separate authentication
   Action. The workflow's `permissions` is `contents: read`; add a job-level
   block with `id-token: write` and `contents: read` (the GitHub App token
