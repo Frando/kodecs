@@ -29,7 +29,9 @@ beat intrinsics by enough to justify hand-written assembly for the hot kernels.
   awkward, such as the Exp-Golomb bit reader. Add a Linux `.#verus` dev shell
   to kodecs's flake ([#2's `nix/verus.nix`](https://github.com/moq-dev/kodecs/blob/a3d21b88fe2a2d3fd645c18a060f53cd79254267/nix/verus.nix), from kio, is a starting point;
   Verus pins its own Rust toolchain, so keep that shell separate from the
-  default one), Kani the same way, and a `just verify` recipe running both. moq already uses both, and its
+  default one), Kani the same way, and a `just verify` recipe running both.
+  If the verdict is to continue, add `just verify` to the merge queue's gate,
+  so a change that breaks a proof cannot land. moq already uses both, and its
   `quest/m4/codec-kani.md` has Kani harness patterns worth copying.
 - Prove first where hostile input has the most leverage: reference counts
   and indices in parameter sets and slice headers, and motion vectors past

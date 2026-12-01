@@ -12,9 +12,14 @@ stays within the frame budget without a long quality dip.
 
 ## Plan
 
-- Damage rectangles are a hint, never trusted for correctness: a wrong hint
-  makes a wrong picture, so document it as the caller's contract and test that
-  a full-frame hint matches no hint.
+- Damage rectangles are trusted: a wrong hint makes a wrong picture, so
+  document it as the caller's contract and test that a full-frame hint matches
+  no hint. Damage is relative to the last encoded frame, so accumulate it across
+  frames rate control drops until an encoded frame covers it.
+- An undamaged macroblock skips motion search, but P-skip infers its motion
+  vector from neighbors, which may be moving (beside scrolled content). Emit
+  P-skip only when the inferred prediction is the zero-motion one; otherwise
+  code an explicit zero-motion inter block with no residual.
 - Hash 8x8 blocks of each reference frame once; look up exact matches for
   each macroblock before regular search. Scrolling is the common case.
 - Text: prefer 4x4 intra and transforms on high-contrast blocks, and spend

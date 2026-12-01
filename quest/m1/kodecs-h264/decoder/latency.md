@@ -15,16 +15,18 @@ OpenH264 and ffmpeg, on single-slice and many-slice live streams.
 ## Plan
 
 - Parsing a partial slice must never read past the received bytes or guess:
-  recommended, decode the next macroblock only when the bytes received cover the
-  largest a macroblock can be coded in, or the slice is known to have ended, so
-  the entropy decoders need no suspend points mid-macroblock. Emulation
-  prevention bytes are removed incrementally.
+  recommended, attempt each next macroblock on the bytes received, commit its
+  state only once it decodes completely, and roll back and wait for more input
+  when it runs out, so the entropy decoders need no suspend points
+  mid-macroblock and a low-bitrate chunk holding several whole macroblocks
+  decodes them at once. Emulation prevention bytes are removed incrementally.
 - Bit-exact either way: feeding a stream in arbitrary byte-sized pieces must
   give the same frames as feeding whole access units, which the fuzz target
   checks by splitting its input at random.
 - Paired with the encoder's [sub-frame pipeline](/quest/m2/kodecs-h264/pipeline.md),
   this lets a frame's first rows be decoded before its last rows are
-  encoded; the end-to-end number belongs in the decoder epic's final report.
+  encoded; the pipeline quest measures that end-to-end number, since it lands
+  after this one.
 
 ## Required
 

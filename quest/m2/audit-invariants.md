@@ -10,4 +10,5 @@ Run the `invariants` audit: `quest audit invariants` prints what it checks, what
 
 ## Required
 
-- [m1](/quest/m1/README.md) - the audit runs after it
+- [Code audit](/quest/m1/audit-code.md) - the audit runs after m1's audits, not after kodecs-h264's decoder, which m1 also holds
+- [Tests audit](/quest/m1/audit-tests.md) - the same

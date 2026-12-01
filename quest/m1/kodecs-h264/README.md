@@ -40,7 +40,9 @@ kodecs crate is named `kodecs-<codec>`, so `k264` is `kodecs-h264`.
 
 What changed since #2 planned a standalone repository:
 
-- The crate already exists: `kodecs-h264` 0.1.0 parses and writes NAL units,
+- The crate already exists: `kodecs-h264` 0.1.0 (renamed from `k264`, and
+  its directory from `k264/`, by https://github.com/moq-dev/kodecs/pull/15;
+  until that lands, the crate is `k264/`) parses and writes NAL units,
   SPS (with VUI and HRD), PPS, and slice headers, starting from the
   cros-codecs parser moq-dev/moq's `moq-vaapi` carried, and is fuzzed for
   panics and round trips. The decoder builds on these parsers rather than new
