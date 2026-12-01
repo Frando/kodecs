@@ -98,7 +98,7 @@ fuzz *args:
 		# Studio's AddressSanitizer runtime, even with `-s none`.
 		sysroot=$(cygpath -u "$sysroot")
 		# vswhere's documented fixed location.
-		vswhere="$(cygpath -u "$PROGRAMFILES") (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+		vswhere="$(cygpath -u "$(printenv 'ProgramFiles(x86)')")/Microsoft Visual Studio/Installer/vswhere.exe"
 		[[ -x $vswhere ]] || { echo "just fuzz needs Visual Studio, but $vswhere is missing" >&2; exit 1; }
 		vs=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.ASAN -property installationPath)
 		if [[ -z $vs ]]; then
