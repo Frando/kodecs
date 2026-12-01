@@ -112,9 +112,13 @@ fn encode(input: &mut Encoding) -> usize {
 }
 
 fn main() {
-	// `cargo test --all-targets` runs this target too, without `--bench`; coding every stream
-	// there would only repeat the tests, slowly.
-	if std::env::args().any(|arg| arg == "--bench") {
+	// `cargo test --all-targets` runs this target too, with neither `--bench` (which `cargo
+	// bench` passes) nor the variables `swole` sets; coding every stream there would only
+	// repeat the tests, slowly.
+	let runner = ["SWOLE_LIST", "SWOLE_BENCH"]
+		.iter()
+		.any(|var| std::env::var_os(var).is_some());
+	if runner || std::env::args().any(|arg| arg == "--bench") {
 		swole::main();
 	}
 }

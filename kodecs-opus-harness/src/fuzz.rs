@@ -93,9 +93,10 @@ pub fn decode(data: &[u8]) {
 	}
 }
 
-/// Seeds for each target, keyed by name: 64 packets of every reference stream, framed as the
-/// target reads it, with isolated losses. The window spans 1.6 to 2.9 s, so speech streams
-/// cover the move into silence, where DTX streams switch to comfort noise.
+/// Seeds for each target, keyed by name: up to 64 packets of every reference stream from 1.6 s
+/// on, framed as the target reads it, with isolated losses. Where the window ends depends on
+/// the stream's packet duration and length; for the speech streams it reaches past the silence
+/// at 2 s, where DTX streams switch to comfort noise.
 pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
 	let mut seeds = Vec::new();
 	for spec in SPECS {

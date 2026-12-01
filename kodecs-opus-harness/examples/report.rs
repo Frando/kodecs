@@ -48,9 +48,13 @@ fn main() {
 
 	println!("## RFC 8251 test vectors\n");
 	println!("`opus_compare` quality is the better of the vector's two references.\n");
-	// Created here, so it fails rather than write through anything already at the path.
+	// Created here and private, so it fails rather than write through anything already at the
+	// path, and no other user reads or swaps the decodes in it.
 	let scratch = std::env::temp_dir().join(format!("kodecs-opus-report-{}", std::process::id()));
-	std::fs::create_dir(&scratch).unwrap();
+	let mut builder = std::fs::DirBuilder::new();
+	#[cfg(unix)]
+	std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+	builder.create(&scratch).unwrap();
 	for (implementation, version) in PAIRS {
 		println!("### {implementation} against libopus {version}\n");
 		println!(
