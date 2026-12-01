@@ -1,15 +1,15 @@
 # kodecs-v4l
 
-Safe Rust bindings for the kernel's Video4Linux 2 API. MoQ's `moq-video` uses
-them for camera capture and the memory-to-memory hardware codecs most ARM SoCs
-expose. Formerly published as `moq-v4l`.
+Safe Rust bindings for the Linux kernel's Video4Linux 2 API. They originally
+shipped as `moq-v4l` for camera capture and memory-to-memory hardware codecs
+in `moq-video`. See the [migration guide](MIGRATE.md) when upgrading from
+`moq-v4l`.
 
 This is a fork of [`v4l`](https://github.com/raymanfx/libv4l-rs) (MIT,
 Copyright Christopher N. Hesse). The `videodev2.h` bindings
 that upstream's `v4l2-sys-mit` generates in a build script are checked in
 under `src/sys/`, so a build needs neither libclang nor the kernel headers.
-The `libv4l` backend did not survive the fork; every call is an ioctl on the
-device node and nothing links at build time.
+Device operations use the Linux V4L2 API directly, with no dependency on libv4l.
 The unused high-level control API is removed; a caller sets scalar controls
 through the raw `sys` and `v4l2` layers instead.
 `CaptureStream::next` can be retried after a timeout; upstream queues a buffer
@@ -23,8 +23,8 @@ the device is unplugged.
 
 The bindings are arch-independent: layout tests are off, integer types are
 fixed-width, and `timeval` / `timespec` come from `libc`. Regenerate them on a
-Linux host with `bindgen-cli` and the kernel UAPI headers installed by running
-`src/sys/bindgen.sh`.
+64-bit Linux host with `bindgen-cli`, libclang, and the kernel UAPI headers
+installed by running [`src/sys/bindgen.sh`](src/sys/bindgen.sh).
 
 ## Upstream
 

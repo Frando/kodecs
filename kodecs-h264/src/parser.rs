@@ -2996,6 +2996,135 @@ mod tests {
 		assert_eq!((parsed.max.x - parsed.min.x, parsed.max.y - parsed.min.y), (48, 56));
 	}
 
+	/// A.3.1 item a: a frame holds at most its level's MaxFS macroblocks, Level 1b's
+	/// included (Level 1.1 with `constraint_set3_flag` in Baseline).
+	#[test]
+	fn a_frame_fits_its_level() {
+		let parse = |level_idc, constraint_set3_flag, width_mbs: u16, height_mbs: u16| {
+			let sps = Sps {
+				profile_idc: 66,
+				constraint_set3_flag,
+				level_idc,
+				chroma_format_idc: 1,
+				frame_mbs_only_flag: true,
+				pic_width_in_mbs_minus1: width_mbs - 1,
+				pic_height_in_map_units_minus1: height_mbs - 1,
+				..Default::default()
+			};
+			round_trip(&sps).map(|_| ())
+		};
+		// Level 1's MaxFS of 99, which Level 1b shares.
+		assert_eq!(parse(10, false, 11, 9), Ok(()));
+		assert!(parse(10, false, 11, 10).is_err());
+		assert!(parse(11, true, 11, 10).is_err());
+		// Level 1.1's 396, without the flag.
+		assert_eq!(parse(11, false, 22, 18), Ok(()));
+		assert!(parse(11, false, 22, 19).is_err());
+	}
+
+	/// E.2.1: `max_num_ref_frames <= max_dec_frame_buffering <= MaxDpbFrames`, and
+	/// `max_num_reorder_frames <= max_dec_frame_buffering`; HRD parameters round-trip beside them.
+	#[test]
+	fn the_vui_bounds_its_dpb() {
+		let parse = |max_num_ref_frames, max_dec_frame_buffering, max_num_reorder_frames| {
+			let mut hrd = Hrd {
+				cpb_cnt_minus1: 1,
+				bit_rate_scale: 2,
+				cpb_size_scale: 3,
+				initial_cpb_removal_delay_length_minus1: 23,
+				cpb_removal_delay_length_minus1: 23,
+				dpb_output_delay_length_minus1: 23,
+				time_offset_length: 24,
+				..Default::default()
+			};
+			hrd.bit_rate_value_minus1[..2].copy_from_slice(&[1_000, 2_000]);
+			hrd.cpb_size_value_minus1[..2].copy_from_slice(&[3_000, 4_000]);
+			hrd.cbr_flag[1] = true;
+			let sps = Sps {
+				profile_idc: 66,
+				// Level 1: a 99-macroblock frame leaves room for 396 / 99 = 4 in the DPB.
+				level_idc: 10,
+				chroma_format_idc: 1,
+				frame_mbs_only_flag: true,
+				pic_width_in_mbs_minus1: 10,
+				pic_height_in_map_units_minus1: 8,
+				max_num_ref_frames,
+				vui_parameters_present_flag: true,
+				vui_parameters: Vui {
+					nal_hrd_parameters_present_flag: true,
+					nal_hrd_parameters: hrd.clone(),
+					low_delay_hrd_flag: true,
+					bitstream_restriction_flag: true,
+					max_dec_frame_buffering,
+					max_num_reorder_frames,
+					..Default::default()
+				},
+				..Default::default()
+			};
+			let parsed = round_trip(&sps)?;
+			assert_eq!(parsed.vui_parameters.nal_hrd_parameters, hrd);
+			assert!(parsed.vui_parameters.low_delay_hrd_flag);
+			Ok::<_, Error>((
+				parsed.vui_parameters.max_dec_frame_buffering,
+				parsed.vui_parameters.max_num_reorder_frames,
+			))
+		};
+		assert_eq!(parse(2, 4, 4), Ok((4, 4)));
+		assert_eq!(parse(2, 2, 0), Ok((2, 0)));
+		assert!(parse(2, 5, 0).is_err(), "more than MaxDpbFrames");
+		assert!(parse(3, 2, 0).is_err(), "fewer than max_num_ref_frames");
+		assert!(parse(2, 3, 4).is_err(), "reorders more than it buffers");
+	}
+
+	/// 7.3.4: slice data, at least one macroblock, follows the slice header.
+	#[test]
+	fn a_slice_header_needs_slice_data() {
+		let sps = Arc::new(Sps {
+			profile_idc: 66,
+			chroma_format_idc: 1,
+			frame_mbs_only_flag: true,
+			..Default::default()
+		});
+		let pps = PpsBuilder::new(Arc::clone(&sps)).build();
+		let header = SliceHeaderBuilder::new(&pps).slice_type(SliceType::I).build();
+		let nal = crate::NaluHeader {
+			ref_idc: 3,
+			type_: NaluType::SliceIdr,
+		};
+		let mut parser = Parser::default();
+		let mut bytes = Vec::new();
+		sps.write(3, &mut bytes).unwrap();
+		parser.parse_sps(&Nalu::new(&bytes[4..]).unwrap()).unwrap();
+		bytes.clear();
+		pps.write(3, &mut bytes).unwrap();
+		parser.parse_pps(&Nalu::new(&bytes[4..]).unwrap()).unwrap();
+
+		enum Tail {
+			Nothing,
+			StopBit,
+			Data,
+		}
+		// The header, then nothing, rbsp_slice_trailing_bits alone, or a byte of stand-in slice data.
+		let slice = |tail| {
+			let mut bytes = Vec::new();
+			let padding = header.write(nal, &pps, &mut bytes).unwrap();
+			match (tail, padding) {
+				(Tail::Nothing, _) => {}
+				(Tail::StopBit, 0) => bytes.push(0x80),
+				(Tail::StopBit, _) => *bytes.last_mut().unwrap() |= 1 << (padding - 1),
+				(Tail::Data, _) => bytes.push(0xff),
+			}
+			Nalu::new(&bytes[4..]).unwrap().into_owned()
+		};
+		for tail in [Tail::Nothing, Tail::StopBit] {
+			assert_eq!(
+				parser.parse_slice_header(slice(tail)).err(),
+				Some(Error::Invalid("slice header without slice data"))
+			);
+		}
+		assert!(parser.parse_slice_header(slice(Tail::Data)).is_ok());
+	}
+
 	/// (7-12): the cycle's sum is kept whole, whatever range its prefixes or it
 	/// reach, since only the order counts derived from it must fit an `i32`, and
 	/// a cycle may hold the full 255 offsets.

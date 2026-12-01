@@ -15,6 +15,7 @@ First release as `kodecs-v4l`, continuing `moq-v4l` 0.1.0 from moq-dev/moq; the
 - **Breaking:** Renamed from `moq-v4l` and moved to [moq-dev/kodecs](https://github.com/moq-dev/kodecs). Depend on `kodecs-v4l` and write `kodecs_v4l::` for `moq_v4l::`.
 - **Breaking:** `v4l2::open` returns an `OwnedFd` that closes the device when dropped, and `v4l2::close` is removed: it closed any fd from safe code.
 - **Breaking:** `io::mmap::Stream` has no lifetime parameter; write `Stream` for `Stream<'static>`.
+- **Breaking:** The unused control API (`control`, `Control`, `Device::{query_controls, control, set_control, set_controls}`) and the empty `v4l2::videodev` module are removed ([moq-dev/moq#7459](https://github.com/moq-dev/moq/pull/7459)), and `buffer::Type::VbiCaputre` is spelled `VbiCapture`.
 
 ### Fixed
 

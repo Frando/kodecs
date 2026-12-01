@@ -1,5 +1,5 @@
 use bitflags::bitflags;
-use std::{fmt, str};
+use std::fmt;
 
 use crate::format::FourCC;
 use crate::sys::*;
@@ -59,10 +59,7 @@ impl From<v4l2_fmtdesc> for Description {
 			index: desc.index,
 			typ: desc.type_,
 			flags: Flags::from(desc.flags),
-			description: str::from_utf8(&desc.description)
-				.unwrap()
-				.trim_matches(char::from(0))
-				.to_string(),
+			description: crate::c_string(&desc.description),
 			fourcc: FourCC::from(desc.pixelformat),
 		}
 	}
