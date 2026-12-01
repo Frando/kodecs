@@ -3,6 +3,17 @@
 members = [
     "kodecs-h264",
     "kodecs-h264-harness",
+    "kodecs-h264-reference",
+    "kodecs-nvenc",
+    "kodecs-opus",
+    "kodecs-rtmp",
+    "kodecs-v4l",
+]
+# What `just ci` builds: every member but kodecs-h264-reference, which builds OpenH264 from
+# source and binds libavcodec, so the merge queue never does; `just reference` covers it.
+default-members = [
+    "kodecs-h264",
+    "kodecs-h264-harness",
     "kodecs-nvenc",
     "kodecs-opus",
     "kodecs-rtmp",
@@ -25,11 +36,11 @@ allow_attributes_without_reason = "warn"
 # cargo-fuzz builds with `--cfg fuzzing`.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
-# kodecs-h264-harness hashes and inflates over a gigabyte of conformance streams and decodes
-# them through OpenH264 in every `just test`, which unoptimized takes five times as long.
+# kodecs-h264-harness inflates over a gigabyte of conformance streams in every `just test`, and
+# kodecs-h264-reference decodes them through OpenH264, which unoptimized takes five times as long.
 [profile.dev.package]
 crc32fast.opt-level = 3
 kodecs-h264-harness.opt-level = 3
+kodecs-h264-reference.opt-level = 3
 openh264-sys2.opt-level = 3
-sha2.opt-level = 3
 zlib-rs.opt-level = 3

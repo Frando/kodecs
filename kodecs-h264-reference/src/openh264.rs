@@ -12,7 +12,7 @@ use openh264_sys2::{
 	SDecodingParam, VIDEO_BITSTREAM_DEFAULT, WELS_LOG_QUIET, source::APILoader,
 };
 
-use crate::{Decoder, Error, Picture, Plane, Result};
+use kodecs_h264_harness::{Decoder, Error, Picture, Plane, Result};
 
 /// An OpenH264 decoder on one thread, with error concealment off.
 pub struct OpenH264 {
@@ -29,7 +29,7 @@ impl OpenH264 {
 		// SAFETY: WelsCreateDecoder writes a decoder, or leaves null on failure.
 		let created = unsafe { APILoader.WelsCreateDecoder(&mut decoder) };
 		if created != 0 || decoder.is_null() {
-			return Err(Error::OpenH264(created as i32));
+			return Err(fail(created as i32));
 		}
 		let this = Self {
 			decoder,
@@ -43,7 +43,7 @@ impl OpenH264 {
 		// SAFETY: the decoder was just created and the params outlive the call.
 		let initialized = unsafe { (this.vtable().Initialize.unwrap())(this.decoder, &params) };
 		if initialized != 0 {
-			return Err(Error::OpenH264(initialized as i32));
+			return Err(fail(initialized as i32));
 		}
 		let mut quiet = WELS_LOG_QUIET;
 		// SAFETY: the trace level option reads one int.
@@ -55,7 +55,7 @@ impl OpenH264 {
 			)
 		};
 		if set != 0 {
-			return Err(Error::OpenH264(set as i32));
+			return Err(fail(set as i32));
 		}
 		Ok(this)
 	}
@@ -77,7 +77,7 @@ impl OpenH264 {
 		};
 		match got {
 			0 => Ok(frames),
-			err => Err(Error::OpenH264(err as i32)),
+			err => Err(fail(err as i32)),
 		}
 	}
 }
@@ -96,7 +96,7 @@ impl Decoder for OpenH264 {
 			(self.vtable().DecodeFrameNoDelay.unwrap())(self.decoder, au.as_ptr(), len, dst.as_mut_ptr(), &mut info)
 		};
 		if state != 0 {
-			return Err(Error::OpenH264(state));
+			return Err(fail(state));
 		}
 		if info.iBufferStatus == 1 {
 			self.ready = Some((dst, info));
@@ -116,7 +116,7 @@ impl Decoder for OpenH264 {
 			// SAFETY: `dst` and `info` outlive the call.
 			let state = unsafe { (self.vtable().FlushFrame.unwrap())(self.decoder, dst.as_mut_ptr(), &mut info) };
 			if state != 0 {
-				return Err(Error::OpenH264(state));
+				return Err(fail(state));
 			}
 			if info.iBufferStatus == 1 {
 				self.ready = Some((dst, info));
@@ -166,4 +166,20 @@ impl Drop for OpenH264 {
 			APILoader.WelsDestroyDecoder(self.decoder);
 		}
 	}
+}
+
+/// A nonzero `DECODING_STATE` OpenH264 returned, a mask of its `dsXxx` flags.
+#[derive(Debug)]
+struct State(i32);
+
+impl std::fmt::Display for State {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		write!(f, "OpenH264 decoding state {:#x}", self.0)
+	}
+}
+
+impl std::error::Error for State {}
+
+fn fail(state: i32) -> Error {
+	Error::Decoder(Box::new(State(state)))
 }

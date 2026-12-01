@@ -21,7 +21,8 @@ compression, and latency are benchmarked against OpenH264, x264, and ffmpeg on
 every change.
 
 Scope is progressive 8-bit 4:2:0 up to High profile. Interlaced, 4:2:2, 4:4:4,
-10-bit, SVC, and MVC streams fail with an error, never a guess. Out of scope:
+10-bit, SVC, and MVC streams, and Baseline streams with several slice groups
+(FMO), fail with an error, never a guess. Out of scope:
 hardware encoders and decoders, and a proof that the output matches the H.264
 spec (no formal model of the spec exists, and the conformance streams test it far
 more cheaply).
@@ -38,6 +39,13 @@ closing #2 without keeping the plans; leaving it a draft).
 Decided 2026-12-01 (maintainer, /quest-run,
 https://github.com/moq-dev/moq/pull/10054#issuecomment-7297615254): ✅ every
 kodecs crate is named `kodecs-<codec>`, so `k264` is `kodecs-h264`.
+
+Decided 2026-12-01 (maintainer, /quest-run,
+https://github.com/moq-dev/kodecs/pull/18#issuecomment-7318376735): ✅ FMO (slice
+groups) is out of scope, so the conformance set drops FM1_BT_B, FM1_FT_E, and
+FM2_SVA_C (rejected: keep it in scope). No live encoder emits slice groups
+(Constrained Baseline forbids them), FFmpeg and OpenH264 decode none of them, and
+they would add map-unit machinery to the parsers and decoder.
 
 What changed since #2 planned a standalone repository:
 
@@ -139,7 +147,8 @@ Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
 - Milestones: ✅ unparked; the harness and spike start now (rejected: parked
   until picked up, as #1 had them).
 
-Order: the harness (`kodecs-h264-harness`) and
+Order: the harness (`kodecs-h264-harness`, with OpenH264 and FFmpeg in
+`kodecs-h264-reference`) and
 [spike](/quest/m1/kodecs-h264/spike.md) prove the approach, with
 [clips](/quest/m1/kodecs-h264/clips.md) adding real-world benchmark streams, then
 [parsers](/quest/m1/kodecs-h264/parsers.md) and

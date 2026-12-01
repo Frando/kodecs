@@ -7,7 +7,7 @@ Two targets:
   `kodecs_h264::fuzz::stream`, which the crate's tests also run over `tests/data`.
 - `differential` decodes the stream with a candidate decoder and with FFmpeg, and
   fails where FFmpeg decodes it without error and the candidate's pictures differ.
-  Its body is `kodecs_h264_harness::fuzz::differential`, whose
+  Its body is `kodecs_h264_reference::fuzz::differential`, whose
   `tests/differential.rs` replays `tests/data` and `regressions/differential/`. The
   candidate is OpenH264 until kodecs-h264 decodes, so it finds OpenH264's
   differences from FFmpeg for now, and stays out of the nightly Fuzz workflow.

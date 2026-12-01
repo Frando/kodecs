@@ -55,10 +55,34 @@
 
         rust-toolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
         quest-cli = quest.packages.${system}.default;
+
+        # The ITU-T H.264.1 conformance archives kodecs-h264-harness checks against, one
+        # fixed-output fetch each, pinned by conformance.txt's sha256, so a host's store and
+        # the binary caches serve them instead of the ITU's slow server.
+        h264-conformance =
+          let
+            lines = pkgs.lib.splitString "\n" (builtins.readFile ./kodecs-h264-harness/conformance.txt);
+            entries = builtins.filter (line: line != "" && !pkgs.lib.hasPrefix "#" line) lines;
+            fetch =
+              line:
+              let
+                fields = builtins.filter (field: field != "") (pkgs.lib.splitString " " line);
+                path = builtins.elemAt fields 0;
+              in
+              {
+                name = baseNameOf path;
+                path = pkgs.fetchurl {
+                  url = "https://www.itu.int/wftp3/av-arch/jvt-site/draft_conformance/${path}";
+                  sha256 = builtins.elemAt fields 1;
+                };
+              };
+          in
+          pkgs.linkFarm "h264-conformance" (map fetch entries);
       in
       {
         # The quest CLI alone, to validate the tree without the full shell.
         packages.quest = quest-cli;
+        packages.h264-conformance = h264-conformance;
 
         devShells.default = pkgs.mkShell {
           packages = [
@@ -70,12 +94,15 @@
             pkgs.cargo-semver-checks
             pkgs.release-plz
             swole.packages.${system}.default
-            # kodecs-h264-harness decodes through libavcodec as a reference, binding it with
-            # bindgen, which needs libclang.
+            # kodecs-h264-reference decodes through libavcodec, binding it with bindgen,
+            # which needs libclang.
             pkgs.ffmpeg-headless
             pkgs.pkg-config
             pkgs.rustPlatform.bindgenHook
           ];
+
+          # kodecs-h264-harness's tests and kodecs-h264-reference's read the archives here.
+          KODECS_H264_CONFORMANCE = "${h264-conformance}";
 
           # The pinned toolchain goes on PATH ahead of the Cargo shim `mbx setup`
           # installs, so put the shim back in front: a bare `cargo` here then

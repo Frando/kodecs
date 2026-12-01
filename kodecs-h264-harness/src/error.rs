@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-/// Why decoding, fetching, or checking a stream failed.
+/// Why decoding, reading, or checking a stream failed.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -8,19 +8,19 @@ pub enum Error {
 	#[error("bitstream: {0}")]
 	Bitstream(#[from] kodecs_h264::Error),
 
-	/// OpenH264 returned a nonzero `DECODING_STATE`, a mask of its `dsXxx` flags.
-	#[error("OpenH264 decoding state {0:#x}")]
-	OpenH264(i32),
-
-	/// FFmpeg returned an error.
-	#[error("FFmpeg: {0}")]
-	Ffmpeg(#[from] ffmpeg_next::Error),
+	/// The decoder under test failed.
+	#[error("decoder: {0}")]
+	Decoder(Box<dyn std::error::Error + Send + Sync>),
 
 	/// A decoder output a picture outside the scope it was given, such as 4:2:2 or 10-bit.
 	#[error("unsupported picture: {0}")]
 	Unsupported(String),
 
-	/// Reading or writing a file failed.
+	/// `$KODECS_H264_CONFORMANCE`, where the dev shell puts the conformance archives, is unset.
+	#[error("KODECS_H264_CONFORMANCE is unset: run inside `nix develop`, or point it at the archives")]
+	Unconfigured,
+
+	/// Reading a file failed.
 	#[error("{path}: {source}")]
 	Io {
 		/// The file.
@@ -36,26 +36,6 @@ pub enum Error {
 		path: PathBuf,
 		/// What failed.
 		source: zip::result::ZipError,
-	},
-
-	/// Downloading a conformance archive failed.
-	#[error("fetching {url}: {reason}")]
-	Fetch {
-		/// What was fetched.
-		url: String,
-		/// Why it failed.
-		reason: String,
-	},
-
-	/// A conformance archive's sha256 is not the one the manifest pins.
-	#[error("{path} has sha256 {actual}, expected {expected}")]
-	Checksum {
-		/// The archive.
-		path: PathBuf,
-		/// The pinned sha256.
-		expected: &'static str,
-		/// The archive's.
-		actual: String,
 	},
 
 	/// A decoded picture differs from the reference output.

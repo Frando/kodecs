@@ -1,7 +1,10 @@
 # The ITU-T H.264.1 conformance streams kodecs-h264 decodes: those whose every SPS is Baseline,
 # Main, or High profile (profile_idc 66, 77, or 100), 4:2:0, 8-bit, and frames only
-# (frame_mbs_only_flag). The rest of the suite (Extended, interlaced, monochrome, 4:2:2, 10-bit,
-# 4:4:4, SVC, MVC) is out of scope.
+# (frame_mbs_only_flag), with one slice group. The rest of the suite (Extended, interlaced,
+# monochrome, 4:2:2, 10-bit, 4:4:4, SVC, MVC, and Baseline's slice groups) is out of scope.
+#
+# flake.nix fetches each archive into the dev shell's $KODECS_H264_CONFORMANCE, so a new line
+# here needs only its sha256 (`curl -sL <url> | sha256sum`).
 #
 # <archive under https://www.itu.int/wftp3/av-arch/jvt-site/draft_conformance/> <sha256> <bitstream> <reference output>
 AVCv1/AUD_MW_E.zip ecaed4a05d02c8ffc0ec7dd02a640f87ba9d9f8c2dab3273ef1d6da3d7f8568e AUD_MW_E.264 AUD_MW_E_rec.qcif
@@ -53,9 +56,6 @@ AVCv1/CVWP1_TOSHIBA_E.zip 4402349be955730a67401e218c6fd20874e1bba4f33ea5c5123e25
 AVCv1/CVWP2_TOSHIBA_E.zip 65e5b208b67328a4fa442c34b456fe1c622fad77713d30837e0a25181c2ee087 CVWP2_TOSHIBA_E/CVWP2_TOSHIBA_E.264 CVWP2_TOSHIBA_E/CVWP2_TOSHIBA_E_dec.yuv
 AVCv1/CVWP3_TOSHIBA_E.zip b5e42b95fc7425eb80d0fabc27cfeec25cc528796e12f5612c8897977e4c3b56 CVWP3_TOSHIBA_E/CVWP3_TOSHIBA_E.264 CVWP3_TOSHIBA_E/CVWP3_TOSHIBA_E_dec.yuv
 AVCv1/CVWP5_TOSHIBA_E.zip 498fd8557e2642927701a0e043e70baba4e25ab561214ef026064dade0645b2e CVWP5_TOSHIBA_E/CVWP5_TOSHIBA_E.264 CVWP5_TOSHIBA_E/CVWP5_TOSHIBA_E_dec.yuv
-AVCv1/FM1_BT_B.zip 9e8de6bc7e87eef28f603a089438eb50c7af542d3958253cbf2c1f1ef05e816f FM1_BT_B.h264 FM1_BT_B.yuv
-AVCv1/FM1_FT_E.zip 6474ac25708195b297d7f284a7531be5f181c5a6e0f1e65f79ee8e2fdae3a9cb FM1_FT_E.264 FM1_FT_E.yuv
-AVCv1/FM2_SVA_C.zip 7e27a8776c70e47e4b4441809a6ec23c8a62e1a06eea364a6407839fc8650d4f FM2_SVA_C.264 FM2_SVA_C_rec.yuv
 AVCv1/HCBP1_HHI_A.zip 9038147c4300ae373c07c41d0a172ac593339978f36470a2561e6b4c5da65645 HCBP1_HHI_A.264 HCBP1_HHI_A.yuv
 AVCv1/HCBP2_HHI_A.zip 9847f5d4941ac05c0736f9777398005d7fa72faea6f283a18e2fa72c8ea42659 HCBP2_HHI_A.264 HCBP2_HHI_A.yuv
 AVCv1/HCMP1_HHI_A.zip 4dd7649e42c4e26e22e3877f3d0b30cd42dd3c456d97ee1c19a465322971221e HCMP1_HHI_A.264 HCMP1_HHI_A.yuv

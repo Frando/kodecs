@@ -1,6 +1,6 @@
 name: Nightly
 
-# Tests too intrusive for the merge queue's shared runners. Nothing waits on
+# Tests too intrusive or costly to build for the merge queue's shared runners. Nothing waits on
 # this run, so it uses GitHub's hosted runners (kodecs is public).
 on:
   schedule:
@@ -47,3 +47,28 @@ jobs:
 
       - name: Test
         run: exec nix develop --command just v4l2
+
+  reference:
+    name: Reference decoders
+    runs-on: ubuntu-latest
+    if: github.repository == 'moq-dev/kodecs'
+    # The conformance archives come from the ITU on a hosted runner, about 12 minutes.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Nix ignores the flake's nixConfig, which names the nix.moq.dev cache,
+      # unless told to accept it. The flake is this checkout, which this job
+      # already runs as code.
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+            max-jobs = auto
+
+      # kodecs-h264-reference builds OpenH264 and binds libavcodec, which the merge queue
+      # leaves out; this is where a harness change that breaks it shows up.
+      - name: Test
+        run: exec nix develop --command just reference

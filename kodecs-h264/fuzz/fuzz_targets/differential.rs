@@ -2,4 +2,4 @@
 
 use libfuzzer_sys::fuzz_target;
 
-fuzz_target!(|data: &[u8]| kodecs_h264_harness::fuzz::differential(data));
+fuzz_target!(|data: &[u8]| kodecs_h264_reference::fuzz::differential(data));

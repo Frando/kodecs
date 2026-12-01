@@ -12,7 +12,8 @@
 use std::time::Instant;
 
 use kodecs_h264_harness::conformance::{self, Archive};
-use kodecs_h264_harness::{AccessUnits, Decoder, access_units, ffmpeg::Ffmpeg, openh264::OpenH264};
+use kodecs_h264_harness::{AccessUnits, Decoder, access_units};
+use kodecs_h264_reference::{ffmpeg::Ffmpeg, openh264::OpenH264};
 use swole::{Counter, bench};
 
 /// Conformance streams every decoder here decodes bit for bit: Baseline CAVLC, Main CABAC
@@ -38,7 +39,7 @@ struct Clip {
 
 fn clip(name: &str) -> Clip {
 	let stream = conformance::stream(name).unwrap_or_else(|| panic!("{name} is a conformance stream"));
-	let archive = Archive::fetch(stream).unwrap_or_else(|err| panic!("fetching {name}: {err}"));
+	let archive = Archive::open(stream).unwrap_or_else(|err| panic!("opening {name}: {err}"));
 	let stream = archive
 		.bitstream()
 		.unwrap_or_else(|err| panic!("reading {name}: {err}"));

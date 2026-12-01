@@ -9,7 +9,7 @@ nix develop --command just check  # lint, format, and compile checks
 nix develop --command just test   # tests
 nix develop --command just ci     # both: what the merge queue runs; run it before pushing
 nix develop --command just fix    # fix what the checks can
-nix develop --command just bench  # time every bench target with swole; `just bench main` compares
+nix develop --command just bench  # time the default members' bench targets with swole; `just bench main` compares
 ```
 
 # Rules

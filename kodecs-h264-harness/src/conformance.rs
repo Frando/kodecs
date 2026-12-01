@@ -1,30 +1,21 @@
 //! The ITU-T H.264.1 conformance streams in kodecs-h264's scope, and checking a decoder's output
 //! against their reference output bit for bit.
 //!
-//! The archives are fetched from the ITU by URL and pinned by sha256 in `conformance.txt`
-//! rather than committed. They are kept in `$KODECS_H264_CONFORMANCE`, else
-//! `$XDG_CACHE_HOME/kodecs-h264/conformance`, else `~/.cache/kodecs-h264/conformance`; one
-//! missing there is downloaded with `curl`, and one whose sha256 differs fails.
+//! The archives are listed by URL and sha256 in `conformance.txt` rather than committed. The
+//! dev shell fetches each one into the Nix store, which checks its sha256, and points
+//! `$KODECS_H264_CONFORMANCE` at them.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-use sha2::{Digest, Sha256};
 
 use crate::{AccessUnits, Decoder, Error, Result, access_units};
-
-/// Where the ITU publishes the archives.
-const BASE: &str = "https://www.itu.int/wftp3/av-arch/jvt-site/draft_conformance";
 
 /// One conformance stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stream {
 	/// The archive's path on the ITU's conformance site, such as `AVCv1/BA1_Sony_D.zip`.
 	pub path: &'static str,
-	/// The archive's sha256, in hex.
-	pub sha256: &'static str,
 	/// The bitstream's name in the archive.
 	pub bitstream: &'static str,
 	/// The reference output's name in the archive: every picture, in output order, as I420.
@@ -37,14 +28,10 @@ impl Stream {
 		let file = self.path.rsplit('/').next().unwrap_or(self.path);
 		file.strip_suffix(".zip").unwrap_or(file)
 	}
-
-	/// The archive's URL.
-	pub fn url(&self) -> String {
-		format!("{BASE}/{}", self.path)
-	}
 }
 
-/// Every conformance stream in scope: progressive, 8-bit, 4:2:0, up to High profile.
+/// Every conformance stream in scope: progressive, 8-bit, 4:2:0, up to High profile, with one
+/// slice group.
 pub fn streams() -> Vec<Stream> {
 	include_str!("../conformance.txt")
 		.lines()
@@ -52,9 +39,11 @@ pub fn streams() -> Vec<Stream> {
 		.map(|line| {
 			let mut fields = line.split_whitespace();
 			let mut next = || fields.next().expect("conformance.txt lines have four fields");
+			let path = next();
+			// The sha256 is flake.nix's, which pins the fetch to it.
+			let _sha256 = next();
 			Stream {
-				path: next(),
-				sha256: next(),
+				path,
 				bitstream: next(),
 				reference: next(),
 			}
@@ -67,19 +56,14 @@ pub fn stream(name: &str) -> Option<Stream> {
 	streams().into_iter().find(|stream| stream.name() == name)
 }
 
-/// The directory the archives are kept in.
-pub fn dir() -> PathBuf {
-	if let Some(dir) = std::env::var_os("KODECS_H264_CONFORMANCE") {
-		return dir.into();
-	}
-	let cache = std::env::var_os("XDG_CACHE_HOME")
+/// The directory the archives are kept in: `$KODECS_H264_CONFORMANCE`.
+pub fn dir() -> Result<PathBuf> {
+	std::env::var_os("KODECS_H264_CONFORMANCE")
 		.map(PathBuf::from)
-		.or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))
-		.expect("HOME or XDG_CACHE_HOME is set");
-	cache.join("kodecs-h264/conformance")
+		.ok_or(Error::Unconfigured)
 }
 
-/// A fetched and verified conformance archive.
+/// A conformance archive.
 #[derive(Debug, Clone)]
 pub struct Archive {
 	/// The stream it holds.
@@ -89,39 +73,21 @@ pub struct Archive {
 }
 
 impl Archive {
-	/// Fetches `stream`'s archive unless it is already kept, then checks its sha256.
-	pub fn fetch(stream: Stream) -> Result<Self> {
-		let dir = dir();
-		let path = dir.join(stream.path.rsplit('/').next().unwrap_or(stream.path));
-		if !path.exists() {
-			download(&stream.url(), &dir, &path)?;
-		}
-
-		let mut file = File::open(&path).map_err(|source| io(&path, source))?;
-		let mut hasher = Sha256::new();
-		let mut buf = vec![0; 1 << 20];
-		loop {
-			match file.read(&mut buf).map_err(|source| io(&path, source))? {
-				0 => break,
-				n => hasher.update(&buf[..n]),
-			}
-		}
-		let actual = hex(&hasher.finalize());
-		if actual != stream.sha256 {
-			return Err(Error::Checksum {
-				path,
-				expected: stream.sha256,
-				actual,
-			});
-		}
+	/// Opens `stream`'s archive in [`dir`].
+	pub fn open(stream: Stream) -> Result<Self> {
+		let path = dir()?.join(stream.path.rsplit('/').next().unwrap_or(stream.path));
+		File::open(&path).map_err(|source| io(&path, source))?;
 		Ok(Self { stream, path })
 	}
 
 	/// The bitstream.
 	pub fn bitstream(&self) -> Result<Vec<u8>> {
-		let mut bytes = Vec::new();
-		self.open(self.stream.bitstream, |entry| entry.read_to_end(&mut bytes).map(drop))?;
-		Ok(bytes)
+		self.read(self.stream.bitstream)
+	}
+
+	/// The reference output: every picture, in output order, as I420.
+	pub fn reference(&self) -> Result<Vec<u8>> {
+		self.read(self.stream.reference)
 	}
 
 	/// Decodes the bitstream with `decoder`, failing on the first picture that differs from the
@@ -129,12 +95,18 @@ impl Archive {
 	pub fn check(&self, decoder: &mut dyn Decoder) -> Result<usize> {
 		let stream = self.bitstream()?;
 		let units = access_units(&stream, true)?;
-		self.open(self.stream.reference, |reference| {
+		self.entry(self.stream.reference, |reference| {
 			Ok(compare(&stream, &units, decoder, &mut BufReader::new(reference)))
 		})?
 	}
 
-	fn open<T>(
+	fn read(&self, name: &str) -> Result<Vec<u8>> {
+		let mut bytes = Vec::new();
+		self.entry(name, |entry| entry.read_to_end(&mut bytes).map(drop))?;
+		Ok(bytes)
+	}
+
+	fn entry<T>(
 		&self,
 		name: &str,
 		read: impl FnOnce(&mut zip::read::ZipFile<'_, File>) -> std::io::Result<T>,
@@ -222,42 +194,9 @@ fn read_full(reader: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 	Ok(filled)
 }
 
-fn download(url: &str, dir: &Path, path: &Path) -> Result<()> {
-	fs::create_dir_all(dir).map_err(|source| io(dir, source))?;
-	// A partial download never takes the archive's name, even beside a concurrent one.
-	let part = path.with_extension(format!("zip.{}.part", std::process::id()));
-	let fail = |reason: String| Error::Fetch {
-		url: url.to_string(),
-		reason,
-	};
-	let status = Command::new("curl")
-		.args([
-			"--silent",
-			"--show-error",
-			"--fail",
-			"--location",
-			"--retry",
-			"3",
-			"--output",
-		])
-		.arg(&part)
-		.arg(url)
-		.status()
-		.map_err(|err| fail(format!("running curl: {err}")))?;
-	if !status.success() {
-		let _ = fs::remove_file(&part);
-		return Err(fail(format!("curl {status}")));
-	}
-	fs::rename(&part, path).map_err(|source| io(path, source))
-}
-
 fn io(path: &Path, source: std::io::Error) -> Error {
 	Error::Io {
 		path: path.to_path_buf(),
 		source,
 	}
-}
-
-fn hex(bytes: &[u8]) -> String {
-	bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

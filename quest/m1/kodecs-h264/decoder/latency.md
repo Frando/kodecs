@@ -9,7 +9,7 @@ waiting on output reordering, whenever the stream says no reordering is needed
 `Decoder` accepts part of an access unit (whole slices, or a slice's bytes so
 far) and decodes every macroblock those bytes complete, so decoding overlaps
 the network transfer instead of starting after it. `just bench`
-(`kodecs-h264-harness/benches/decode.rs`) reports last-byte-to-picture latency against
+(`kodecs-h264-reference/benches/decode.rs`) reports last-byte-to-picture latency against
 OpenH264 and ffmpeg, on single-slice and many-slice live streams.
 
 ## Plan

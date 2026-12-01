@@ -6,7 +6,7 @@ export RUST_BACKTRACE := "1"
 default:
 	just --list
 
-# Lint, format-check, and compile every crate.
+# Lint, format-check, and compile every crate but kodecs-h264-reference (`just reference`).
 check:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -19,18 +19,27 @@ check:
 		echo 'use no_run, not ignore, for a doc example that cannot run here' >&2
 		exit 1
 	fi
-	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
+	# No --workspace: the default members leave out kodecs-h264-reference.
+	cargo clippy --all-targets --all-features --locked -- -D warnings
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 	cargo fmt --all --check
 	cargo shear
 	cargo sort --workspace --check
 
-# Run every crate's tests, doctests included.
+# Run every crate's tests, doctests included, but kodecs-h264-reference's (`just reference`).
 test:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	cargo test --workspace --all-targets --all-features --locked
-	cargo test --workspace --doc --all-features --locked
+	cargo test --all-targets --all-features --locked
+	cargo test --doc --all-features --locked
+
+# Lint and test kodecs-h264-reference, which builds OpenH264 and binds libavcodec, so the merge
+# queue leaves it to this recipe and the nightly: it checks both against the conformance
+# streams and replays the differential fuzz target's corpus.
+reference:
+	cargo clippy -p kodecs-h264-reference --all-targets --locked -- -D warnings
+	RUSTDOCFLAGS="-D warnings" cargo doc -p kodecs-h264-reference --no-deps --locked
+	cargo test -p kodecs-h264-reference --all-targets --locked
 
 # Stream kodecs-v4l's V4L2 capture and output through the kernel's vivid
 # virtual camera (`sudo modprobe vivid` first); without one the tests fail.
@@ -43,9 +52,10 @@ v4l2:
 	[ "$(uname -s)" = Linux ] || { echo "just v4l2 needs Linux" >&2; exit 1; }
 	cargo test -p kodecs-v4l --lib --locked -- --ignored --test-threads=1 tests::vivid::
 
-# Time every bench target with swole, on one core: `just bench` alone, `just bench <commit>`
-# beside that commit's, printing each change. Pass swole's options after the commit, and
-# Cargo's after `--`, such as `just bench main -- -p kodecs-h264-harness`.
+# Time the default members' bench targets with swole, on one core: `just bench` alone,
+# `just bench <commit>` beside that commit's, printing each change. Pass swole's options after
+# the commit, and Cargo's after `--`, such as `just bench main -- -p kodecs-h264-reference` for
+# the OpenH264 and FFmpeg decoders.
 [positional-arguments]
 bench *args:
 	swole bench "$@"

@@ -2,7 +2,7 @@
 
 use ffmpeg_next::{codec, decoder, format::Pixel, frame, threading};
 
-use crate::{Decoder, Error, Picture, Plane, Result};
+use kodecs_h264_harness::{Decoder, Error, Picture, Plane, Result};
 
 /// An FFmpeg `h264` decoder on one thread.
 pub struct Ffmpeg {
@@ -23,10 +23,10 @@ impl Ffmpeg {
 	}
 
 	fn open(strict: bool) -> Result<Self> {
-		ffmpeg_next::init()?;
+		ffmpeg_next::init().map_err(fail)?;
 		// Errors come back as results; FFmpeg's log would only repeat them on stderr.
 		ffmpeg_next::util::log::set_level(ffmpeg_next::util::log::Level::Quiet);
-		let codec = decoder::find(codec::Id::H264).ok_or(Error::Ffmpeg(ffmpeg_next::Error::DecoderNotFound))?;
+		let codec = decoder::find(codec::Id::H264).ok_or_else(|| fail(ffmpeg_next::Error::DecoderNotFound))?;
 		let mut context = codec::Context::new_with_codec(codec);
 		context.set_threading(threading::Config {
 			kind: threading::Type::None,
@@ -50,7 +50,7 @@ impl Ffmpeg {
 			}
 		}
 		Ok(Self {
-			decoder: context.decoder().video()?,
+			decoder: context.decoder().video().map_err(fail)?,
 			frame: frame::Video::empty(),
 		})
 	}
@@ -60,12 +60,12 @@ impl Decoder for Ffmpeg {
 	fn send(&mut self, au: &[u8], id: u64) -> Result<()> {
 		let mut packet = ffmpeg_next::Packet::copy(au);
 		packet.set_pts(Some(id as i64));
-		self.decoder.send_packet(&packet)?;
+		self.decoder.send_packet(&packet).map_err(fail)?;
 		Ok(())
 	}
 
 	fn flush(&mut self) -> Result<()> {
-		self.decoder.send_eof()?;
+		self.decoder.send_eof().map_err(fail)?;
 		Ok(())
 	}
 
@@ -74,7 +74,7 @@ impl Decoder for Ffmpeg {
 			Ok(()) => {}
 			Err(ffmpeg_next::Error::Eof) => return Ok(None),
 			Err(ffmpeg_next::Error::Other { errno }) if errno == ffmpeg_next::util::error::EAGAIN => return Ok(None),
-			Err(err) => return Err(err.into()),
+			Err(err) => return Err(fail(err)),
 		}
 		let frame = &self.frame;
 		if !matches!(frame.format(), Pixel::YUV420P | Pixel::YUVJ420P) {
@@ -93,4 +93,8 @@ impl Decoder for Ffmpeg {
 			planes: [plane(0), plane(1), plane(2)],
 		}))
 	}
+}
+
+fn fail(err: ffmpeg_next::Error) -> Error {
+	Error::Decoder(Box::new(err))
 }

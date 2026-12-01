@@ -1,18 +1,14 @@
 #![warn(missing_docs)]
 
-//! Checks H.264 decoders against the ITU-T H.264.1 conformance streams and against each other,
-//! and benchmarks them.
+//! Checks H.264 decoders against the ITU-T H.264.1 conformance streams.
 //!
-//! Every decoder sits behind [`Decoder`]: kodecs-h264's once it has one, and OpenH264's and
-//! FFmpeg's as references. [`conformance`] decodes each conformance stream and fails on the
-//! first picture that differs from the stream's reference output; [`fuzz`] feeds the same bytes
-//! to a candidate and a reference decoder; `benches/decode.rs` times them.
+//! Every decoder sits behind [`Decoder`]. [`conformance`] decodes each conformance stream and
+//! fails on the first picture that differs from the stream's reference output. The reference
+//! decoders (OpenH264 and FFmpeg), the differential fuzz body, and the benchmarks live in
+//! `kodecs-h264-reference`, outside the merge queue's build.
 
 pub mod conformance;
 mod error;
-pub mod ffmpeg;
-pub mod fuzz;
-pub mod openh264;
 mod split;
 
 pub use error::{Error, Result};
@@ -20,7 +16,7 @@ pub use split::{AccessUnits, access_units};
 
 /// An H.264 decoder fed one access unit at a time.
 ///
-/// The calls follow FFmpeg's send and receive model, which every decoder here can follow: after
+/// The calls follow FFmpeg's send and receive model, which every decoder can follow: after
 /// each [`send`](Self::send), [`receive`](Self::receive) until it returns `None`; after
 /// [`flush`](Self::flush), receive the pictures the decoder still held.
 pub trait Decoder {

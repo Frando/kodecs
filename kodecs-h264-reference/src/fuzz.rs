@@ -6,7 +6,9 @@
 //! it detects, decodes the stream cleanly; otherwise the candidate need only return pictures
 //! or an error without panicking.
 
-use crate::{Decoder, Result, access_units, ffmpeg::Ffmpeg, openh264::OpenH264};
+use kodecs_h264_harness::{Decoder, Result, access_units};
+
+use crate::{ffmpeg::Ffmpeg, openh264::OpenH264};
 
 /// One decoded picture: its access unit's id, size, and I420 samples.
 #[derive(Debug, Clone, PartialEq, Eq)]

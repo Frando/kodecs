@@ -6,12 +6,21 @@
 and screen captures encoded by x264 and by hardware encoders (NVENC,
 VideoToolbox, VA-API) at Baseline, Main, and High, 720p and 1080p, including
 single-slice and many-slice live streams, through every decoder in
-`kodecs-h264-harness/benches/decode.rs`. Every clip, raw and encoded, is free to
-redistribute and fetched by URL and sha256, as the conformance streams are; the
+`kodecs-h264-reference/benches/decode.rs`. Every clip, raw and encoded, is free to
+redistribute and fetched by URL and sha256 through a Nix fixed-output derivation, as
+the conformance streams are; the
 [encoder harness](/quest/m2/kodecs-h264/harness.md) reuses the raw captures as input.
 
 ## Plan
 
+Decided 2026-12-01 (maintainer, /quest-run): ✅ Backblaze B2 (rejected: GitHub release, R2)
+
+- Host the clips in a public B2 bucket, where Kixel has credits. Kixel's Bitwarden
+  Secrets Manager holds B2 application keys (`b2-key-id`/`b2-key` and
+  `b2-us-east-key-id`/`b2-us-east-key`, read with `bws`) that can create buckets and
+  keys but not write files, so the implementing agent creates the public bucket and a
+  key scoped to it for the uploads, then deletes that key: the `bws` machine account is
+  read-only, and `just bench` fetches the clips by public URL, so nothing new is stored.
 - The conformance streams are mostly QCIF and CIF from 2003-2008 encoders, so
   they say little about live 720p and 1080p decoding; these clips are the
   numbers the [decoder](/quest/m1/kodecs-h264/decoder/README.md) is tuned on.
@@ -21,13 +30,7 @@ redistribute and fetched by URL and sha256, as the conformance streams are; the
 - x264 clips can be encoded reproducibly from a pinned x264 in the dev shell;
   hardware encoders' output depends on the GPU and driver, so encode those once
   on hosts that have them (`every-host --list`) and host the result.
-- Generalize `conformance::Archive` into a fetched-and-pinned clip that is a
-  bitstream alone, without a reference output, rather than adding a second
+- Fetch the clips as `flake.nix` fetches the conformance archives (`fetchurl` pinned by
+  sha256, exported to the dev shell), and generalize `conformance::Archive` into a clip
+  that is a bitstream alone, without a reference output, rather than adding a second
   fetch path.
-
-## Waiting
-
-- Maintainer: Where should the encoded benchmark clips and raw captures (likely several GB) be hosted, so `just bench` fetches them by URL and sha256?
-  - A GitHub release on moq-dev/kodecs (Recommended) - public, free, stable URLs, no new infrastructure; assets cap at 2 GiB each
-  - A public bucket Kixel already runs - no size cap, but a bill and credentials to manage
-  - Git LFS in this repository - versioned beside the code, but LFS bandwidth quotas bite every cold clone

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use kodecs_h264_harness::fuzz::differential;
+use kodecs_h264_reference::fuzz::differential;
 
 #[test]
 fn corpus() {
