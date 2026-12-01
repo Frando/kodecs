@@ -66,7 +66,7 @@ impl Pps {
         ensures
             res matches Ok((_, sps_id)) ==> sps_id <= 31,
     {
-        let mut reader = Reader::new(rbsp)?;
+        let mut reader = Reader::new(rbsp, false)?;
         let id = reader.ue_max(255)? as u8;
         let sps_id = reader.ue_max(31)? as u8;
         Ok((id, sps_id))
@@ -79,7 +79,7 @@ impl Pps {
         ensures
             res matches Ok(pps) ==> pps.wf() && pps.sps_id == sps.id,
     {
-        let mut reader = Reader::new(rbsp)?;
+        let mut reader = Reader::new(rbsp, false)?;
         let r = &mut reader;
         let id = r.ue_max(255)? as u8;
         let sps_id = r.ue_max(31)? as u8;
@@ -114,14 +114,9 @@ impl Pps {
             transform_8x8_mode = r.flag()?;
             if r.flag()? {
                 let count = if transform_8x8_mode { 8 } else { 6 };
-                let matrix = match &sps.scaling {
-                    Some(m) => scaling::parse(r, count, Some(m))?,
-                    None => {
-                        let flat = Matrix::flat();
-                        scaling::parse(r, count, Some(&flat))?
-                    },
-                };
-                scaling = Some(matrix);
+                // Fall-back rule B, onto the SPS's lists, only when the SPS has them; rule A
+                // otherwise (7.4.2.2).
+                scaling = Some(scaling::parse(r, count, sps.scaling.as_ref())?);
             }
             second_chroma_qp_index_offset = r.se_range(-12, 12)?;
         }

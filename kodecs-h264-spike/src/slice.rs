@@ -158,7 +158,7 @@ impl SliceHeader {
 
     /// Reads the PPS id, to find the parameter sets a slice header needs before parsing the rest.
     pub fn pps_id(rbsp: &[u8]) -> (res: Result<u8, Error>) {
-        let mut reader = Reader::new(rbsp)?;
+        let mut reader = Reader::new(rbsp, true)?;
         reader.ue()?;
         reader.ue_max(9)?;
         Ok(reader.ue_max(255)? as u8)
@@ -178,7 +178,7 @@ impl SliceHeader {
             // Data partitioning (Extended profile) and the MVC and SVC extensions.
             _ => return Err(Error::Unsupported),
         };
-        let mut reader = Reader::new(rbsp)?;
+        let mut reader = Reader::new(rbsp, true)?;
         let r = &mut reader;
         proof {
             sps.lemma_dpb_bounded();

@@ -47,15 +47,18 @@ impl<'a> Reader<'a> {
         (self.end - self.pos) as nat
     }
 
-    /// Reads `rbsp`, refusing one without a stop bit.
-    pub fn new(rbsp: &'a [u8]) -> (r: Result<Self, Error>)
+    /// Reads `rbsp`, refusing one without a stop bit. Only a slice's RBSP may end in zero
+    /// bytes, its `cabac_zero_word`s (7.3.2.10).
+    pub fn new(rbsp: &'a [u8], slice: bool) -> (r: Result<Self, Error>)
         ensures
             r matches Ok(reader) ==> reader.wf(),
     {
         if rbsp.len() > usize::MAX / 8 {
             return Err(Error::Range);
         }
-        // Trailing zero bytes (cabac_zero_word, 7.3.2.10) follow the stop bit.
+        if !slice && !rbsp.is_empty() && rbsp[rbsp.len() - 1] == 0 {
+            return Err(Error::Range);
+        }
         let mut n = rbsp.len();
         while n > 0 && rbsp[n - 1] == 0
             invariant

@@ -38,30 +38,6 @@ impl Matrix {
     pub open spec fn wf(&self) -> bool {
         self.lists_4x4.len() == 96 && self.lists_8x8.len() == 128
     }
-
-    /// The flat matrix, every entry 16.
-    pub fn flat() -> (m: Matrix)
-        ensures
-            m.wf(),
-    {
-        let mut lists_4x4: Vec<u8> = Vec::new();
-        let mut lists_8x8: Vec<u8> = Vec::new();
-        let mut i: usize = 0;
-        while i < 128
-            invariant
-                i <= 128,
-                lists_8x8.len() == i,
-                lists_4x4.len() == if i < 96 { i } else { 96 },
-            decreases 128 - i,
-        {
-            if i < 96 {
-                lists_4x4.push(16);
-            }
-            lists_8x8.push(16);
-            i += 1;
-        }
-        Matrix { lists_4x4, lists_8x8 }
-    }
 }
 
 /// Appends `src[start..start + len]` to `dst`.

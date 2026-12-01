@@ -460,7 +460,7 @@ impl Sps {
         ensures
             res matches Ok(sps) ==> sps.wf(),
     {
-        let mut reader = Reader::new(rbsp)?;
+        let mut reader = Reader::new(rbsp, false)?;
         let r = &mut reader;
         let profile_idc = r.bits(8)? as u8;
         let constraint_flags = r.bits(8)? as u8;
