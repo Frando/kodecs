@@ -2,7 +2,7 @@ kodecs is a Cargo workspace of media crates that are useful without MoQ; moq-dev
 
 # Commands
 
-Run recipes inside the Nix dev shell so local tooling matches the merge queue. `nix develop --command just ci` is the queue's whole gate (lint, format, compile, and tests): run it before pushing. `just --list` names the other recipes.
+Run recipes inside the Nix dev shell so local tooling matches the merge queue. `nix develop --command just ci` is the queue's whole gate (lint, format, compile, tests, and Verus proofs, which skip off Linux): run it before pushing. `just --list` names the other recipes.
 
 # Rules
 

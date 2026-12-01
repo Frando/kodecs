@@ -22,10 +22,17 @@ fuzz runs clean.
   comparing each SIMD version against it. Scalar kernels are enough to pass
   conformance; [speed](/quest/m1/kodecs-h264/decoder/speed.md) adds the fast ones.
 - Follow the architecture in the [decoder epic's](/quest/m1/kodecs-h264/decoder/README.md)
-  Plan.
+  Plan, and its spike verdict.
+- Luma motion compensation starts from `kodecs-h264-spike/`'s `mc` module:
+  the written kernel contract, the Verus-proven `predict` with edge
+  emulation, and the scalar, intrinsics, and `global_asm!` kernels with the
+  tests comparing them. Move it and its proofs in, converting the proofs from
+  `verus! {}` blocks to the erased proof attributes
+  [parsers](/quest/m1/kodecs-h264/parsers.md) records, so kodecs-h264 gains no
+  `vstd` dependency. Then delete the spike crate and drop it from
+  `just verify`, which keeps verifying kodecs-h264.
 
 ## Required
 
 - [Harness](/quest/m1/kodecs-h264/harness.md) - the conformance and differential tests this must pass
-- [Spike](/quest/m1/kodecs-h264/spike.md) - the kernel contract this builds on, and its verdict
 - [Parsers](/quest/m1/kodecs-h264/parsers.md) - the proven parameter-set and slice-header parsers this decodes with
