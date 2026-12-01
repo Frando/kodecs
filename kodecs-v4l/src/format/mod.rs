@@ -1,5 +1,5 @@
 use bitflags::bitflags;
-use std::{convert::TryFrom, fmt, mem};
+use std::{fmt, io, mem};
 
 use crate::sys::*;
 
@@ -120,20 +120,28 @@ impl fmt::Display for Format {
 	}
 }
 
-impl From<v4l2_pix_format> for Format {
-	fn from(fmt: v4l2_pix_format) -> Self {
-		Self {
+/// Fails on a field order, colorspace, quantization, or transfer function code
+/// this crate doesn't know, such as one a newer kernel adds.
+impl TryFrom<v4l2_pix_format> for Format {
+	type Error = io::Error;
+
+	fn try_from(fmt: v4l2_pix_format) -> io::Result<Self> {
+		fn known<T: TryFrom<u32>>(code: u32, what: &str) -> io::Result<T> {
+			T::try_from(code).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, format!("unknown {what} {code}")))
+		}
+
+		Ok(Self {
 			width: fmt.width,
 			height: fmt.height,
 			fourcc: FourCC::from(fmt.pixelformat),
-			field_order: FieldOrder::try_from(fmt.field).expect("Invalid field order"),
+			field_order: known(fmt.field, "field order")?,
 			stride: fmt.bytesperline,
 			size: fmt.sizeimage,
 			flags: Flags::from(fmt.flags),
-			colorspace: Colorspace::try_from(fmt.colorspace).expect("Invalid colorspace"),
-			quantization: Quantization::try_from(fmt.quantization).expect("Invalid quantization"),
-			transfer: TransferFunction::try_from(fmt.xfer_func).expect("Invalid transfer function"),
-		}
+			colorspace: known(fmt.colorspace, "colorspace")?,
+			quantization: known(fmt.quantization, "quantization")?,
+			transfer: known(fmt.xfer_func, "transfer function")?,
+		})
 	}
 }
 
@@ -151,6 +159,30 @@ impl From<Format> for v4l2_pix_format {
 			quantization: format.quantization as u32,
 			xfer_func: format.transfer as u32,
 			..unsafe { mem::zeroed() }
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn unknown_codes_are_errors() {
+		let known = v4l2_pix_format::from(Format::new(640, 480, FourCC::new(b"YUYV")));
+		assert!(Format::try_from(known).is_ok());
+
+		// Colorspace 4 is the kernel's obsolete BT878, which the enum omits.
+		let cases: [fn(&mut v4l2_pix_format); 4] = [
+			|fmt| fmt.field = 10,
+			|fmt| fmt.colorspace = 4,
+			|fmt| fmt.quantization = 3,
+			|fmt| fmt.xfer_func = u32::MAX,
+		];
+		for set in cases {
+			let mut fmt = known;
+			set(&mut fmt);
+			assert_eq!(Format::try_from(fmt).unwrap_err().kind(), io::ErrorKind::InvalidData);
 		}
 	}
 }

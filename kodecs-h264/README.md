@@ -3,15 +3,19 @@
 H.264 bitstream syntax for Rust: NAL units, sequence parameter sets with their
 VUI and HRD, picture parameter sets, and slice headers, both parsed and written.
 
-- `Sps::parse` reads one SPS; `Parser` keeps the parameter sets of a stream and
-  parses each slice header against them.
-- `SpsBuilder`, `PpsBuilder`, and `SliceHeaderBuilder` build what an encoder
-  writes, and `write` turns each into an Annex B NAL unit.
+- `Sps::parse` takes one SPS NAL unit starting at its header byte. `Parser`
+  keeps a stream's parameter sets and parses slice headers against them.
+- `SpsBuilder` and `PpsBuilder` build parameter sets whose `write` methods
+  append Annex B NAL units. `SliceHeaderBuilder` builds the header, and
+  `SliceHeader::write` returns the count of padding bits at the end of the
+  header's final byte. Slice data starts at the first of those bits, or at
+  the next byte when the count is zero.
 - `BitReader` reads the exp-Golomb syntax H.264 and H.265 share.
 
-A bitstream is untrusted input, so malformed syntax returns an `Error` rather
-than panicking; the `fuzz/` target checks that, and that everything that parses
-writes back out to the same values.
+The parser reports malformed syntax as an `Error`. The
+[fuzz target](https://github.com/moq-dev/kodecs/tree/main/kodecs-h264/fuzz)
+exercises parsing and checks round trips for SPS, PPS, and the slice header
+types the writer supports.
 
 The parser and writer started as
 [discord/cros-codecs](https://github.com/discord/cros-codecs), a fork of
