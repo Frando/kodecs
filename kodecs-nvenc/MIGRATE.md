@@ -1,12 +1,12 @@
-# Migrating nvenk
+# Migrating kodecs-nvenc
 
 How to update your code for each breaking change, newest first.
 
-## moq-nvenc 0.1 -> nvenk 0.1
+## moq-nvenc 0.1 -> kodecs-nvenc 0.1
 
-`moq-nvenc` 0.1.2 is now `nvenk` 0.1.0. Replace the dependency
-(`moq-nvenc = "0.1"` becomes `nvenk = "0.1"`) and the paths (`moq_nvenc::`
-becomes `nvenk::`), then:
+`moq-nvenc` 0.1.2 is now `kodecs-nvenc` 0.1.0. Replace the dependency
+(`moq-nvenc = "0.1"` becomes `kodecs-nvenc = "0.1"`) and the paths (`moq_nvenc::`
+becomes `kodecs_nvenc::`), then:
 
 - Create a `Session` on the thread that uses it: `Buffer`, `Bitstream`, and
   `RegisteredResource` are no longer `Send`.

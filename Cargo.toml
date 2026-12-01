@@ -1,6 +1,6 @@
 [workspace]
 # Each crate lives in a directory of its own name.
-members = ["k264", "kodecs-opus", "nvenk"]
+members = ["kodecs-h264", "kodecs-nvenc", "kodecs-opus"]
 resolver = "3"
 
 [workspace.package]

@@ -1,5 +1,5 @@
 [package]
-name = "k264-fuzz"
+name = "kodecs-h264-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2024"
@@ -8,7 +8,7 @@ edition = "2024"
 cargo-fuzz = true
 
 [dependencies]
-k264 = { path = ".." }
+kodecs-h264 = { path = ".." }
 libfuzzer-sys = "0.4"
 
 [[bin]]

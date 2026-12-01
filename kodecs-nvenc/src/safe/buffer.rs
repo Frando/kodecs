@@ -30,7 +30,7 @@ pub(crate) mod sealed {
 ///
 /// ```compile_fail
 /// use std::sync::Arc;
-/// use nvenk::{Encoder, EncoderInput};
+/// use kodecs_nvenc::{Encoder, EncoderInput};
 /// struct Forged;
 /// impl EncoderInput for Forged {
 ///     fn pitch(&self) -> u32 { 0 }
@@ -100,7 +100,7 @@ impl Session {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{
 	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
 	/// #         NV_ENC_CODEC_H264_GUID,
@@ -168,7 +168,7 @@ impl Session {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{
 	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
 	/// #         NV_ENC_CODEC_H264_GUID,
@@ -310,7 +310,7 @@ impl Session {
 ///
 /// ```compile_fail,E0277
 /// fn is_send<T: Send>() {}
-/// is_send::<nvenk::Buffer>();
+/// is_send::<kodecs_nvenc::Buffer>();
 /// ```
 #[derive(Debug)]
 pub struct Buffer {
@@ -339,7 +339,7 @@ impl Buffer {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{
 	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
 	/// #         NV_ENC_CODEC_H264_GUID,
@@ -539,7 +539,7 @@ impl Drop for BufferLock<'_> {
 ///
 /// ```compile_fail,E0277
 /// fn is_send<T: Send>() {}
-/// is_send::<nvenk::Bitstream>();
+/// is_send::<kodecs_nvenc::Bitstream>();
 /// ```
 #[derive(Debug)]
 pub struct Bitstream {
@@ -723,7 +723,7 @@ impl Drop for BitstreamLock<'_> {
 ///
 /// ```compile_fail,E0277
 /// fn is_send<T: Send>() {}
-/// is_send::<nvenk::RegisteredResource<()>>();
+/// is_send::<kodecs_nvenc::RegisteredResource<()>>();
 /// ```
 #[derive(Debug)]
 pub struct RegisteredResource<T> {

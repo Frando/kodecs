@@ -3,13 +3,13 @@
 Media crates for Rust that are useful without [MoQ](https://github.com/moq-dev/moq), each published to crates.io under its own name and version line.
 They move in from moq-dev/moq one at a time.
 
-- [`k264`](k264): H.264 bitstream parsing and writing
-- `k265`: H.265 bitstream parsing
+- [`kodecs-h264`](kodecs-h264): H.264 bitstream parsing and writing
+- `kodecs-h265`: H.265 bitstream parsing
 - [`kodecs-opus`](kodecs-opus): Opus, through libopus transpiled to Rust
-- `kaapi`: VA-API
-- [`nvenk`](nvenk): NVENC and NVDEC, loaded from the NVIDIA driver at runtime
-- `k4l`: Video4Linux
-- `ktmp`: RTMP
+- `kodecs-vaapi`: VA-API
+- [`kodecs-nvenc`](kodecs-nvenc): NVENC and NVDEC, loaded from the NVIDIA driver at runtime
+- `kodecs-v4l`: Video4Linux
+- `kodecs-rtmp`: RTMP
 
 ## Development
 
@@ -21,4 +21,4 @@ nix develop --command just test   # tests
 nix develop --command just fix    # fix what the checks can
 ```
 
-Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option, except where a crate's own `license` field and `LICENSE` file say otherwise, which govern it: `k264` and `kodecs-opus` are BSD-3-Clause, and `nvenk` is MIT.
+Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option, except where a crate's own `license` field and `LICENSE` file say otherwise, which govern it: `kodecs-h264` and `kodecs-opus` are BSD-3-Clause, and `kodecs-nvenc` is MIT.
