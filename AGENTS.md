@@ -7,7 +7,8 @@ Run inside the Nix dev shell so local tooling matches the merge queue:
 ```bash
 nix develop --command just check  # lint, format, and compile checks
 nix develop --command just test   # tests
-nix develop --command just ci     # both: what the merge queue runs; run it before pushing
+nix develop --command just verify # Verus proofs (Linux only; elsewhere it skips)
+nix develop --command just ci     # all three: what the merge queue runs; run it before pushing
 nix develop --command just fix    # fix what the checks can
 ```
 

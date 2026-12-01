@@ -11,8 +11,33 @@ should replace OpenH264's decoder with it, with benchmark numbers.
 
 ## Plan
 
-The [spike](/quest/m1/kodecs-h264/spike.md) records its verdict here: whether to
-continue, and what to change about how the children are proved.
+Spike verdict (2026-12-01): continue. The spike (`kodecs-h264-spike/`, its
+README holding the numbers) proved new SPS, PPS, and slice-header parsers and
+one motion compensation call site with Verus:
+
+- Verification takes about 3 seconds, so `just verify` runs in `just ci` and
+  the merge queue's gate.
+- Proof lines per code line: 0.31 for the parsers, 1.19 for the kernel call
+  site (its edge emulation carries most of it). Verus struggled only with
+  nonlinear arithmetic, which needs explicit hints, tuples in derived `Clone`,
+  and one large function that hit its resource limit until split. Prove each
+  call site in small functions from the start.
+- Kani wasn't needed: Verus proved the Exp-Golomb reader without trouble. Its
+  remaining use is [kernels](/quest/m1/kodecs-h264/decoder/kernels.md)'
+  bounded equivalence proofs.
+- `global_asm!` beat AVX2 intrinsics by 9 to 16% per kernel (16% on the
+  two-pass HV filter, where LLVM added redundant clamps and constant reloads)
+  and 8% across a whole prediction, which justifies hand-written assembly for
+  the hot kernels. The proven safe call around it costs about 2.5 ns (3.5%),
+  well short of rav1d's stack cost, provided the glue keeps buffers on the
+  stack: heap buffers and a scalar average made a prediction 2.6 times
+  slower.
+- Differential fuzzing found six bugs in the new parsers and five spec
+  violations the derived ones accept, so it stays the check on each new
+  parser.
+- Rejecting level overruns outright, as the proofs need, will refuse streams
+  that mislabel their level; the harness's conformance streams show whether
+  any in scope do.
 
 Safety model (decided 2026-11-28): memory safety comes from safe Rust, plus
 Verus proofs that every call into an `unsafe` kernel wrapper meets its
