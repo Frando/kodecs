@@ -29,6 +29,10 @@ test:
 # One thread: the tests share a vivid node, and a second stream
 # configuring its queue gets EBUSY.
 v4l2:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	# The crate is empty elsewhere, so the tests would pass by running none.
+	[ "$(uname -s)" = Linux ] || { echo "just v4l2 needs Linux" >&2; exit 1; }
 	cargo test -p kodecs-v4l --lib --locked -- --ignored --test-threads=1 tests::vivid::
 
 # The gate the merge queue runs (queue-build.yml); run it before pushing.

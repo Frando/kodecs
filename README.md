@@ -19,7 +19,9 @@ Run inside the Nix dev shell so local tooling matches the merge queue:
 nix develop --command just check  # lint, format, and compile checks
 nix develop --command just test   # tests
 nix develop --command just fix    # fix what the checks can
-nix develop --command just v4l2   # kodecs-v4l's tests against the vivid virtual camera (`sudo modprobe vivid` first)
+nix develop --command just v4l2   # kodecs-v4l's tests against the vivid virtual camera
 ```
 
-Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option.
+`just v4l2` needs Linux with the `vivid` module loaded (`sudo modprobe vivid`) and read-write access to its `/dev/video*` nodes; without them the tests fail.
+
+Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option, except `kodecs-v4l`, which is MIT only as its upstream is (see [its LICENSE](kodecs-v4l/LICENSE)).
