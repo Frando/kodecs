@@ -1,0 +1,29 @@
+[package]
+name = "kodecs-h264-harness"
+description = "Checks H.264 decoders against the ITU-T H.264.1 conformance streams and each other, and benchmarks them"
+authors = ["Luke Curley <kixelated@gmail.com>"]
+version = "0.0.0"
+# Dev tooling for kodecs-h264: it links OpenH264 and FFmpeg, which kodecs-h264 itself never does.
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ffmpeg-next = { version = "9.1.0", default-features = false, features = ["format"] }
+kodecs-h264 = { path = "../kodecs-h264" }
+openh264-sys2 = "0.9.10"
+sha2 = "0.11.3"
+thiserror = "2"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+swole = "0.1.0"
+
+[[bench]]
+name = "decode"
+harness = false
+
+[lints]
+workspace = true

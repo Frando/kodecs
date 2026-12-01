@@ -23,9 +23,15 @@ fuzz runs clean.
   conformance; [speed](/quest/m1/kodecs-h264/decoder/speed.md) adds the fast ones.
 - Follow the architecture in the [decoder epic's](/quest/m1/kodecs-h264/decoder/README.md)
   Plan.
+- Wire the decoder into `kodecs-h264-harness`: implement its `Decoder` trait, add a
+  conformance test listing exactly the streams kodecs-h264 does not decode yet
+  (those needing Main and High), a bench beside OpenH264's and FFmpeg's, and make
+  it the `differential` fuzz target's candidate in OpenH264's place, then add
+  `differential` to the nightly Fuzz workflow's matrix. With OpenH264 as the
+  candidate the target fails on about one in twenty mutated inputs, on OpenH264's
+  own differences from FFmpeg, so it stays out of the nightly run until then.
 
 ## Required
 
-- [Harness](/quest/m1/kodecs-h264/harness.md) - the conformance and differential tests this must pass
 - [Spike](/quest/m1/kodecs-h264/spike.md) - the kernel contract this builds on, and its verdict
 - [Parsers](/quest/m1/kodecs-h264/parsers.md) - the proven parameter-set and slice-header parsers this decodes with

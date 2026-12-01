@@ -1,0 +1,169 @@
+//! OpenH264's decoder, built from source by `openh264-sys2`.
+//!
+//! This calls OpenH264's C API directly rather than through the `openh264` crate, whose wrapper
+//! flushes a picture after every call by default, out of output order on streams with B-frames,
+//! and has no way to carry an access unit's id through to its picture.
+
+use std::ffi::c_void;
+use std::ptr::{null_mut, slice_from_raw_parts};
+
+use openh264_sys2::{
+	API, DECODER_OPTION_NUM_OF_FRAMES_REMAINING_IN_BUFFER, DECODER_OPTION_TRACE_LEVEL, ISVCDecoder, SBufferInfo,
+	SDecodingParam, VIDEO_BITSTREAM_DEFAULT, WELS_LOG_QUIET, source::APILoader,
+};
+
+use crate::{Decoder, Error, Picture, Plane, Result};
+
+/// An OpenH264 decoder on one thread, with error concealment off.
+pub struct OpenH264 {
+	decoder: *mut ISVCDecoder,
+	/// The picture the last call output, which OpenH264 keeps until the next call.
+	ready: Option<([*mut u8; 3], SBufferInfo)>,
+	flushing: bool,
+}
+
+impl OpenH264 {
+	/// Creates a decoder.
+	pub fn new() -> Result<Self> {
+		let mut decoder = null_mut();
+		// SAFETY: WelsCreateDecoder writes a decoder, or leaves null on failure.
+		let created = unsafe { APILoader.WelsCreateDecoder(&mut decoder) };
+		if created != 0 || decoder.is_null() {
+			return Err(Error::OpenH264(created as i32));
+		}
+		let this = Self {
+			decoder,
+			ready: None,
+			flushing: false,
+		};
+
+		let mut params = SDecodingParam::default();
+		// eEcActiveIdc stays ERROR_CON_DISABLE: a reference decoder reports errors, never hides them.
+		params.sVideoProperty.eVideoBsType = VIDEO_BITSTREAM_DEFAULT;
+		// SAFETY: the decoder was just created and the params outlive the call.
+		let initialized = unsafe { (this.vtable().Initialize.unwrap())(this.decoder, &params) };
+		if initialized != 0 {
+			return Err(Error::OpenH264(initialized as i32));
+		}
+		let mut quiet = WELS_LOG_QUIET;
+		// SAFETY: the trace level option reads one int.
+		let set = unsafe {
+			(this.vtable().SetOption.unwrap())(
+				this.decoder,
+				DECODER_OPTION_TRACE_LEVEL,
+				(&raw mut quiet).cast::<c_void>(),
+			)
+		};
+		if set != 0 {
+			return Err(Error::OpenH264(set as i32));
+		}
+		Ok(this)
+	}
+
+	fn vtable(&self) -> &openh264_sys2::ISVCDecoderVtbl {
+		// SAFETY: a created decoder points at its vtable until WelsDestroyDecoder.
+		unsafe { &**self.decoder }
+	}
+
+	fn remaining(&mut self) -> Result<i32> {
+		let mut frames = 0i32;
+		// SAFETY: the option writes one int.
+		let got = unsafe {
+			(self.vtable().GetOption.unwrap())(
+				self.decoder,
+				DECODER_OPTION_NUM_OF_FRAMES_REMAINING_IN_BUFFER,
+				(&raw mut frames).cast::<c_void>(),
+			)
+		};
+		match got {
+			0 => Ok(frames),
+			err => Err(Error::OpenH264(err as i32)),
+		}
+	}
+}
+
+impl Decoder for OpenH264 {
+	fn send(&mut self, au: &[u8], id: u64) -> Result<()> {
+		let len = i32::try_from(au.len()).map_err(|_| Error::Unsupported("an access unit over 2 GiB".into()))?;
+		let mut dst = [null_mut(); 3];
+		let mut info = SBufferInfo {
+			uiInBsTimeStamp: id,
+			..Default::default()
+		};
+		self.ready = None;
+		// SAFETY: `au` is `len` bytes, and `dst` and `info` outlive the call.
+		let state = unsafe {
+			(self.vtable().DecodeFrameNoDelay.unwrap())(self.decoder, au.as_ptr(), len, dst.as_mut_ptr(), &mut info)
+		};
+		if state != 0 {
+			return Err(Error::OpenH264(state));
+		}
+		if info.iBufferStatus == 1 {
+			self.ready = Some((dst, info));
+		}
+		Ok(())
+	}
+
+	fn flush(&mut self) -> Result<()> {
+		self.flushing = true;
+		Ok(())
+	}
+
+	fn receive(&mut self) -> Result<Option<Picture<'_>>> {
+		if self.ready.is_none() && self.flushing && self.remaining()? > 0 {
+			let mut dst = [null_mut(); 3];
+			let mut info = SBufferInfo::default();
+			// SAFETY: `dst` and `info` outlive the call.
+			let state = unsafe { (self.vtable().FlushFrame.unwrap())(self.decoder, dst.as_mut_ptr(), &mut info) };
+			if state != 0 {
+				return Err(Error::OpenH264(state));
+			}
+			if info.iBufferStatus == 1 {
+				self.ready = Some((dst, info));
+			}
+		}
+
+		let Some((dst, info)) = self.ready.take() else {
+			return Ok(None);
+		};
+		// SAFETY: a picture OpenH264 output describes itself in the system buffer variant.
+		let buffer = unsafe { info.UsrData.sSystemBuffer };
+		let (width, height) = (buffer.iWidth as usize, buffer.iHeight as usize);
+		let strides = [
+			buffer.iStride[0] as usize,
+			buffer.iStride[1] as usize,
+			buffer.iStride[1] as usize,
+		];
+		let plane = |index: usize| {
+			let rows = if index == 0 { height } else { height.div_ceil(2) };
+			let cols = if index == 0 { width } else { width.div_ceil(2) };
+			let len = (rows - 1) * strides[index] + cols;
+			// SAFETY: OpenH264 output a picture of these dimensions and strides at `dst`, valid
+			// until the next call into the decoder, which needs `&mut self` this borrow holds.
+			let data = unsafe { &*slice_from_raw_parts(dst[index].cast_const(), len) };
+			Plane {
+				data,
+				stride: strides[index],
+			}
+		};
+		if dst.iter().any(|plane| plane.is_null()) || width == 0 || height == 0 {
+			return Err(Error::Unsupported("OpenH264 output an empty picture".into()));
+		}
+		Ok(Some(Picture {
+			id: info.uiOutYuvTimeStamp,
+			width,
+			height,
+			planes: [plane(0), plane(1), plane(2)],
+		}))
+	}
+}
+
+impl Drop for OpenH264 {
+	fn drop(&mut self) {
+		// SAFETY: the decoder was created and initialized in `new`, and is destroyed once.
+		unsafe {
+			(self.vtable().Uninitialize.unwrap())(self.decoder);
+			APILoader.WelsDestroyDecoder(self.decoder);
+		}
+	}
+}

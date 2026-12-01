@@ -27,6 +27,13 @@
       url = "github:kixel-ai/quest";
       inputs.flake-utils.follows = "flake-utils";
     };
+    # swole, the runner `just bench` times and counts each bench under; its harness crate
+    # must be the same release. No `quest` follows: swole's nixpkgs pins the Valgrind its
+    # counts depend on, so a bump of kodecs's quest must not move it.
+    swole = {
+      url = "github:kixel-ai/swole";
+      inputs.flake-utils.follows = "flake-utils";
+    };
   };
 
   outputs =
@@ -35,6 +42,7 @@
       flake-utils,
       rust-overlay,
       quest,
+      swole,
       ...
     }:
     flake-utils.lib.eachDefaultSystem (
@@ -61,6 +69,12 @@
             pkgs.cargo-sort
             pkgs.cargo-semver-checks
             pkgs.release-plz
+            swole.packages.${system}.default
+            # kodecs-h264-harness decodes through libavcodec as a reference, binding it with
+            # bindgen, which needs libclang.
+            pkgs.ffmpeg-headless
+            pkgs.pkg-config
+            pkgs.rustPlatform.bindgenHook
           ];
 
           # The pinned toolchain goes on PATH ahead of the Cargo shim `mbx setup`

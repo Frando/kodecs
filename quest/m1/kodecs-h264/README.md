@@ -139,8 +139,9 @@ Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
 - Milestones: ✅ unparked; the harness and spike start now (rejected: parked
   until picked up, as #1 had them).
 
-Order: the [harness](/quest/m1/kodecs-h264/harness.md) and
-[spike](/quest/m1/kodecs-h264/spike.md) prove the approach, then
+Order: the harness (`kodecs-h264-harness`) and
+[spike](/quest/m1/kodecs-h264/spike.md) prove the approach, with
+[clips](/quest/m1/kodecs-h264/clips.md) adding real-world benchmark streams, then
 [parsers](/quest/m1/kodecs-h264/parsers.md) and
 [relicense](/quest/m1/kodecs-h264/relicense.md) replace the derived code,
 alongside [the decoder](/quest/m1/kodecs-h264/decoder/README.md) (m1),
