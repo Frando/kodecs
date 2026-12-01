@@ -108,11 +108,11 @@ impl ChunkDeserializer {
 	///
 	/// ```ignore
 	/// # extern crate bytes;
-	/// # extern crate rml_rtmp;
+	/// #
 	/// # use bytes::Bytes;
-	/// # use rml_rtmp::time::RtmpTimestamp;
-	/// # use rml_rtmp::chunk_io::{ChunkSerializer, ChunkDeserializer};
-	/// # use rml_rtmp::messages::MessagePayload;
+	/// # use ktmp::time::RtmpTimestamp;
+	/// # use ktmp::chunk_io::{ChunkSerializer, ChunkDeserializer};
+	/// # use ktmp::messages::MessagePayload;
 	/// # fn main() {
 	/// let input1 = MessagePayload {
 	///     timestamp: RtmpTimestamp::new(55),
@@ -218,7 +218,10 @@ impl ChunkDeserializer {
 	}
 
 	/// Discard an aborted CSID's incomplete payload while retaining its header history.
-	pub(crate) fn abort(&mut self, csid: u32) {
+	///
+	/// Call it on an `Abort` message's chunk stream ID before decoding the next message, as
+	/// the sessions do, so the next message on that stream starts fresh.
+	pub fn abort(&mut self, csid: u32) {
 		if let Some(assembly) = self.assemblies.remove(&csid) {
 			self.assembly_bytes -= assembly.length;
 		}

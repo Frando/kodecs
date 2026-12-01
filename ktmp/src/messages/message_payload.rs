@@ -78,8 +78,9 @@ impl MessagePayload {
 		}
 	}
 
-	/// Decode control and media messages; sessions read AMF0 through borrowed views.
-	/// Tests may materialize AMF0 to compare outgoing messages to owned fixtures.
+	/// Decode control and media messages. AMF0 messages (types 15, 17, 18, and 20) return
+	/// `InvalidMessageFormat`: read them through [`MessagePayload::amf0`]'s borrowed views,
+	/// which allocate nothing per value a peer sends.
 	pub fn to_rtmp_message(&self) -> Result<RtmpMessage, MessageDeserializationError> {
 		match self.type_id {
 			1 => types::set_chunk_size::deserialize(self.data.clone()),

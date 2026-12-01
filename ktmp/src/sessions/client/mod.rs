@@ -100,7 +100,10 @@ impl ClientSession {
 		self.bytes_received += bytes.len() as u64;
 
 		if let Some(peer_ack_size) = self.peer_window_ack_size {
-			self.bytes_received_since_last_ack += bytes.len() as u32;
+			// Saturate: a peer can name a window (up to u32::MAX) the count would otherwise
+			// overflow before reaching, and a saturated count still reaches it.
+			let received = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+			self.bytes_received_since_last_ack = self.bytes_received_since_last_ack.saturating_add(received);
 			if self.bytes_received_since_last_ack >= peer_ack_size {
 				let ack_message = RtmpMessage::Acknowledgement {
 					sequence_number: self.bytes_received_since_last_ack,
@@ -889,5 +892,22 @@ mod clock_tests {
 		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
 		kio::clock::sleep(std::time::Duration::from_millis(1 << 32)).await;
 		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
+	}
+}
+
+#[cfg(test)]
+mod ack_tests {
+	use super::*;
+
+	/// A peer's maximal window cannot overflow the count of bytes received since the last ack.
+	#[test]
+	fn maximal_window_saturates_instead_of_overflowing() {
+		let mut session = ClientSession::new(ClientSessionConfig::new()).unwrap().0;
+		session.peer_window_ack_size = Some(u32::MAX);
+		session.bytes_received_since_last_ack = u32::MAX - 1;
+		// One byte of an incomplete chunk header: no message, only the ack.
+		let results = session.handle_input(&[0x03, 0x00]).unwrap();
+		assert!(matches!(results.as_slice(), [ClientSessionResult::OutboundResponse(_)]));
+		assert_eq!(session.bytes_received_since_last_ack, 0);
 	}
 }

@@ -27,11 +27,11 @@ provide input and output buffers with minimal allocations.
 
 ```ignore
 # extern crate bytes;
-# extern crate rml_rtmp;
+#
 # use bytes::Bytes;
-# use rml_rtmp::time::RtmpTimestamp;
-# use rml_rtmp::chunk_io::{ChunkSerializer, ChunkDeserializer};
-# use rml_rtmp::messages::MessagePayload;
+# use ktmp::time::RtmpTimestamp;
+# use ktmp::chunk_io::{ChunkSerializer, ChunkDeserializer};
+# use ktmp::messages::MessagePayload;
 # fn main() {
 let input1 = MessagePayload {
 	timestamp: RtmpTimestamp::new(55),

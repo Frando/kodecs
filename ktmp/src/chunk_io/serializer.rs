@@ -54,7 +54,8 @@ impl ChunkSerializer {
 		new_size: u32,
 		time: RtmpTimestamp,
 	) -> Result<Packet, ChunkSerializationError> {
-		if new_size > 2147483647 {
+		// Zero would never advance through a payload, splitting it into empty chunks forever.
+		if new_size == 0 || new_size > 2147483647 {
 			return Err(ChunkSerializationError::InvalidMaxChunkSize {
 				attempted_chunk_size: new_size,
 			});
@@ -321,6 +322,20 @@ mod tests {
 	use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 	use bytes::Bytes;
 	use std::io::{Cursor, Read};
+
+	/// A zero chunk size would never advance through a payload, so it is refused and the
+	/// serializer keeps its size.
+	#[test]
+	fn zero_max_chunk_size_is_refused() {
+		let mut serializer = ChunkSerializer::new();
+		assert!(serializer.set_max_chunk_size(0, RtmpTimestamp::new(0)).is_err());
+		let payload = MessagePayload {
+			type_id: 9,
+			data: Bytes::from(vec![1; 300]),
+			..MessagePayload::new()
+		};
+		assert!(serializer.serialize(&payload, false, false).unwrap().bytes.len() > 300);
+	}
 
 	#[test]
 	fn type_0_chunk_for_first_message_with_small_timestamp() {

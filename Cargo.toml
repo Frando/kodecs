@@ -2,6 +2,8 @@
 # Each crate moves in from moq-dev/moq under a directory of its own name and lists itself here.
 # A `<crate>/fuzz` harness is a member only to share the lockfile; the justfile's `no_fuzz` keeps it out of the gates.
 members = ["ktmp", "ktmp/fuzz"]
+# A plain `cargo build` at the root skips the fuzz harness, which needs libFuzzer's C++ toolchain.
+default-members = ["ktmp"]
 resolver = "3"
 
 [workspace.package]
