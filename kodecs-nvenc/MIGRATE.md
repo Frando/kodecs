@@ -10,10 +10,15 @@ becomes `kodecs_nvenc::`), then:
 
 - Create a `Session` on the thread that uses it: `Buffer`, `Bitstream`, and
   `RegisteredResource` are no longer `Send`.
-- Call `Session::register_cuda_resource` in an `unsafe` block, vouching that
-  the buffer holds `pitch` bytes per row for the session's height.
+- Call `Session::register_cuda_resource` in an `unsafe` block. Supply the row
+  stride in bytes as `pitch`, a multiple of four, and verify that the
+  allocation covers all planes of the session's format. Keep writes to the
+  allocation outside the lifetime of each mapping.
 - Call `Session::encode_picture` and `Session::end_of_stream` through
   `&mut Session`. On failure, `encode_picture` returns `Rejected`, which hands
   back the input and output buffers.
-- Map a registered resource for each encode: `RegisteredResource::map` returns
-  the `MappedResource` that `Session::encode_picture` takes.
+- After synchronizing writes to the input on any non-default CUDA stream, call
+  `RegisteredResource::map` for each encode. Pass the returned `MappedResource`
+  to `Session::encode_picture`. On success, `Submission::finish` returns the
+  bitstream bytes and the input and output handles. Unmap the returned input
+  before writing to the allocation again.

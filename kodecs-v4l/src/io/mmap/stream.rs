@@ -202,7 +202,9 @@ impl<'b> CaptureStream<'b> for Stream {
 					.try_for_each(|index| CaptureStream::queue(self, index))
 					.and_then(|()| self.start());
 				if let Err(err) = started {
-					self.stop()?;
+					// The start's error is the one the caller needs; a STREAMOFF that
+					// also fails leaves buffers queued, which the retry reports.
+					let _ = self.stop();
 					return Err(err);
 				}
 				self.state = State::Streaming { held: false };
@@ -328,21 +330,6 @@ mod tests {
 
 		const FRAMES: usize = 8;
 
-		/// The first `vivid` node streaming `flag`, found by driver name rather
-		/// than a fixed `/dev/videoN`. A host without one fails the test.
-		fn node(flag: Flags) -> Device {
-			let mut nodes = crate::context::enum_devices();
-			nodes.sort_by_key(crate::context::Node::index);
-			nodes
-				.into_iter()
-				.find_map(|node| {
-					let device = Device::with_path(node.path()).ok()?;
-					let caps = device.query_caps().ok()?;
-					(caps.driver == "vivid" && caps.capabilities.contains(flag | Flags::STREAMING)).then_some(device)
-				})
-				.expect("no vivid node; load it with `sudo modprobe vivid`")
-		}
-
 		fn stream(device: &Device, buf_type: Type) -> Stream {
 			let mut stream = Stream::with_buffers(device, buf_type, 4).expect("allocate buffers");
 			stream.set_timeout(Duration::from_secs(2));
@@ -366,7 +353,7 @@ mod tests {
 		#[test]
 		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn capture_streams_however_it_starts() {
-			let device = node(Flags::VIDEO_CAPTURE);
+			let device = crate::io::vivid_node(Flags::VIDEO_CAPTURE);
 			let mut stream = stream(&device, Type::VideoCapture);
 			capture(&mut stream);
 			stream.stop().expect("stop");
@@ -377,7 +364,7 @@ mod tests {
 		#[test]
 		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn output_streams_however_it_starts() {
-			let device = node(Flags::VIDEO_OUTPUT);
+			let device = crate::io::vivid_node(Flags::VIDEO_OUTPUT);
 			let mut stream = stream(&device, Type::VideoOutput);
 			output(&mut stream);
 			stream.stop().expect("stop");
@@ -391,8 +378,26 @@ mod tests {
 		/// neither queue a buffer twice (EINVAL) nor lose one.
 		#[test]
 		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
+		fn capture_retries_a_timed_out_dequeue() {
+			let device = crate::io::vivid_node(Flags::VIDEO_CAPTURE);
+			let mut stream = stream(&device, Type::VideoCapture);
+			stream.set_timeout(Duration::from_millis(1));
+			let (mut frames, mut timeouts) = (0, 0);
+			while frames < FRAMES {
+				match CaptureStream::next(&mut stream) {
+					Ok(_) => frames += 1,
+					Err(err) if err.kind() == io::ErrorKind::TimedOut => timeouts += 1,
+					Err(err) => panic!("after {frames} frames and {timeouts} timeouts: {err}"),
+				}
+			}
+			assert!(timeouts > 0, "no dequeue timed out, so no retry was exercised");
+		}
+
+		/// As for capture: a retry must neither queue a buffer twice nor lose one.
+		#[test]
+		#[ignore = "requires the vivid kernel module (`sudo modprobe vivid`)"]
 		fn output_retries_a_timed_out_dequeue() {
-			let device = node(Flags::VIDEO_OUTPUT);
+			let device = crate::io::vivid_node(Flags::VIDEO_OUTPUT);
 			let mut stream = stream(&device, Type::VideoOutput);
 			stream.set_timeout(Duration::from_millis(1));
 			let (mut frames, mut timeouts) = (0, 0);

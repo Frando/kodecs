@@ -22,17 +22,27 @@ pub fn enum_devices() -> Vec<Node> {
 				Err(_) => continue,
 			};
 
+			// Skips names like `video-foo` that `Node::index` can't number.
 			let file_name = dentry.file_name();
-			let file_name = file_name.to_str().unwrap();
-
-			if file_name.starts_with("video") {
-				let node = Node::new(dentry.path());
-				devices.push(node);
+			if file_name
+				.to_str()
+				.is_some_and(|name| name.starts_with("video") && index(name).is_some())
+			{
+				devices.push(Node::new(dentry.path()));
 			}
 		}
 	}
 
 	devices
+}
+
+/// The digits in a device node's file name, as a number.
+fn index(name: &str) -> Option<usize> {
+	name.chars()
+		.filter(char::is_ascii_digit)
+		.collect::<String>()
+		.parse()
+		.ok()
 }
 
 /// Represents a video4linux device node
@@ -67,31 +77,40 @@ impl Node {
 		&self.path
 	}
 
-	/// Returns the index of the device node
+	/// Returns the index of the device node: the digits in its file name
+	///
+	/// # Panics
+	///
+	/// If the file name has no digits or isn't UTF-8; nodes from
+	/// [`enum_devices`] always have an index.
 	pub fn index(&self) -> usize {
-		let file_name = self.path.file_name().unwrap();
-
-		let mut index_str = String::new();
-		for c in file_name.to_str().unwrap().chars() {
-			if !c.is_ascii_digit() {
-				continue;
-			}
-
-			index_str.push(c);
-		}
-
-		let index = index_str.parse::<usize>();
-		index.unwrap()
+		self.path
+			.file_name()
+			.and_then(|name| index(name.to_str()?))
+			.expect("device node name has no index")
 	}
 
 	/// Returns name of the device by parsing its sysfs entry
 	pub fn name(&self) -> Option<String> {
-		let index = self.index();
+		let index = index(self.path.file_name()?.to_str()?)?;
 		let path = format!("{}{}{}", "/sys/class/video4linux/video", index, "/name");
 		let name = fs::read_to_string(path);
 		match name {
 			Ok(name) => Some(name.trim().to_string()),
 			Err(_) => None,
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn index_needs_digits() {
+		assert_eq!(index("video0"), Some(0));
+		assert_eq!(index("video12"), Some(12));
+		assert_eq!(index("video-foo"), None);
+		assert_eq!(index("video99999999999999999999999"), None);
 	}
 }
