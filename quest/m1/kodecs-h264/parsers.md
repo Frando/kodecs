@@ -34,8 +34,9 @@ violation the old parser accepted.
 - The spike's fuzz corpus wasn't committed: grow it by running the spike's
   differential target (its README has the command) before moving the parsers
   out. Delete the spike's parser modules and its differential target once
-  they have moved, and point `just verify` at kodecs-h264; its `mc` module
-  stays for [baseline](/quest/m1/kodecs-h264/decoder/baseline.md).
+  they have moved, and have `just verify` verify kodecs-h264 as well as the
+  spike, whose `mc` module and its proofs stay for
+  [baseline](/quest/m1/kodecs-h264/decoder/baseline.md).
 
 ## Waiting
 

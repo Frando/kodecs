@@ -202,6 +202,10 @@ impl SliceHeader {
 			return Err(Error::Missing);
 		}
 		let frame_num = r.bits(sps.log2_max_frame_num as u32)?;
+		// An IDR picture is a reference with frame_num 0 (7.4.1, 7.4.3).
+		if idr && (frame_num != 0 || nal.ref_idc == 0) {
+			return Err(Error::Range);
+		}
 		let idr_pic_id = if idr {
 			Some(r.ue_max(65535)?)
 		} else {

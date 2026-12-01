@@ -244,17 +244,16 @@ pub fn predict(
 		}
 		apply(isa, dst, dst_stride, plane.data.as_slice(), oy * plane.stride + ox, plane.stride, w, h, steps);
 	} else {
-		let mut scratch: Vec<u8> = Vec::new();
+		let mut scratch = [0u8; SCRATCH_STRIDE * SCRATCH_STRIDE];
 		emulate(&mut scratch, plane, x0, y0, w + 6, h + 6);
 		proof {
-			assert((h + 5) * SCRATCH_STRIDE + w + 6 <= scratch.len()) by (nonlinear_arith)
+			assert((h + 5) * SCRATCH_STRIDE + w + 6 <= SCRATCH_STRIDE * SCRATCH_STRIDE) by (nonlinear_arith)
 				requires
 					h <= 16,
 					w <= 16,
-					scratch.len() == SCRATCH_STRIDE * SCRATCH_STRIDE,
 			;
 		}
-		apply(isa, dst, dst_stride, scratch.as_slice(), 0, SCRATCH_STRIDE, w, h, steps);
+		apply(isa, dst, dst_stride, &scratch, 0, SCRATCH_STRIDE, w, h, steps);
 	}
 }
 
@@ -363,18 +362,14 @@ fn apply(
 
 /// Copies the `w` by `h` footprint at (`x0`, `y0`), which may lie anywhere, into `scratch`
 /// with [`SCRATCH_STRIDE`], clamping each coordinate into the picture as 8-228 and 8-229 do.
-fn emulate(scratch: &mut Vec<u8>, plane: &Plane, x0: i64, y0: i64, w: usize, h: usize)
+fn emulate(scratch: &mut [u8; SCRATCH_STRIDE * SCRATCH_STRIDE], plane: &Plane, x0: i64, y0: i64, w: usize, h: usize)
 	requires
 		plane.wf(),
 		-0x4000_0000 <= x0 <= 0x4000_0000,
 		-0x4000_0000 <= y0 <= 0x4000_0000,
 		w <= SCRATCH_STRIDE,
 		h <= SCRATCH_STRIDE,
-	ensures
-		final(scratch).len() == SCRATCH_STRIDE * SCRATCH_STRIDE,
 {
-	scratch.clear();
-	scratch.resize(SCRATCH_STRIDE * SCRATCH_STRIDE, 0);
 	let mut r: usize = 0;
 	while r < h
 		invariant
@@ -384,7 +379,6 @@ fn emulate(scratch: &mut Vec<u8>, plane: &Plane, x0: i64, y0: i64, w: usize, h: 
 			w <= SCRATCH_STRIDE,
 			h <= SCRATCH_STRIDE,
 			r <= h,
-			scratch.len() == SCRATCH_STRIDE * SCRATCH_STRIDE,
 		decreases h - r,
 	{
 		let sy = clamp_i64(y0 + r as i64, plane.height);
@@ -398,8 +392,7 @@ fn emulate(scratch: &mut Vec<u8>, plane: &Plane, x0: i64, y0: i64, w: usize, h: 
 				r < h,
 				c <= w,
 				sy < plane.height,
-				scratch.len() == SCRATCH_STRIDE * SCRATCH_STRIDE,
-			decreases w - c,
+				decreases w - c,
 		{
 			let sx = clamp_i64(x0 + c as i64, plane.width);
 			proof {
@@ -416,7 +409,7 @@ fn emulate(scratch: &mut Vec<u8>, plane: &Plane, x0: i64, y0: i64, w: usize, h: 
 						c < SCRATCH_STRIDE,
 				;
 			}
-			scratch.set(r * SCRATCH_STRIDE + c, plane.data[(sy + PAD) * plane.stride + sx + PAD]);
+			scratch[r * SCRATCH_STRIDE + c] = plane.data[(sy + PAD) * plane.stride + sx + PAD];
 			c += 1;
 		}
 		r += 1;
@@ -549,20 +542,36 @@ impl Isa {
 	}
 }
 
-/// [`blend`]'s body, outside Verus: it trusts the contract the call site proved.
+/// `(h - 1) * stride + w <= len`, without overflowing.
+fn fits(len: usize, stride: usize, w: usize, h: usize) -> bool {
+	h.checked_sub(1)
+		.and_then(|rows| rows.checked_mul(stride))
+		.and_then(|start| start.checked_add(w))
+		.is_some_and(|end| end <= len)
+}
+
+/// [`blend`]'s body, outside Verus. Verus proves every call in this crate meets `blend`'s
+/// precondition, but Rust erases it, so the check guards callers Verus never saw.
 fn blend_dispatch(isa: Isa, dst: &mut [u8], dst_stride: usize, a: &[u8], b: &[u8], w: usize, h: usize) {
+	assert!(
+		(1..=16).contains(&h) && w <= 16 && dst_stride >= w && fits(dst.len(), dst_stride, w, h),
+		"blend outside its contract"
+	);
+	assert!(a.len() >= 16 * h && b.len() >= 16 * h, "blend outside its contract");
+	#[cfg(not(target_arch = "x86_64"))]
+	let _ = isa;
 	#[cfg(target_arch = "x86_64")]
 	if w == 16 && isa.kernels != Kernels::Scalar {
-		debug_assert!((h - 1) * dst_stride + w <= dst.len());
-		// SAFETY: `blend`'s precondition covers `h` rows of 16 in `dst`, `a`, and `b`, and
-		// `Isa::new` admits SIMD kernels only with AVX2.
+		// SAFETY: the checks above cover `h` rows of 16 in `dst`, `a`, and `b`, and `Isa::new`
+		// admits SIMD kernels only with AVX2.
 		unsafe { kernels::intrinsics::avg16(dst.as_mut_ptr(), dst_stride, a.as_ptr(), b.as_ptr(), h) };
 		return;
 	}
 	average(dst, dst_stride, a, b, w, h);
 }
 
-/// [`filter`]'s body, outside Verus: it trusts the contract the call site proved.
+/// [`filter`]'s body, outside Verus. Verus proves every call in this crate meets [`contract`],
+/// but Rust erases it, so the check guards callers Verus never saw.
 #[allow(clippy::too_many_arguments, reason = "the kernels' contract, spelled out")]
 fn kernels_dispatch(
 	isa: Isa,
@@ -575,17 +584,33 @@ fn kernels_dispatch(
 	w: usize,
 	h: usize,
 ) {
+	// origin + (h + 4) * src_stride + w + 5 <= src.len()
+	let footprint = (h + 4)
+		.checked_mul(src_stride)
+		.and_then(|rows| rows.checked_add(origin))
+		.and_then(|last| last.checked_add(w + 5))
+		.is_some_and(|end| end <= src.len());
+	assert!(
+		matches!(w, 4 | 8 | 16)
+			&& (1..=16).contains(&h)
+			&& dst_stride >= w
+			&& fits(dst.len(), dst_stride, w, h)
+			&& footprint,
+		"filter outside the kernels' contract"
+	);
+	#[cfg(not(target_arch = "x86_64"))]
+	let _ = isa;
 	// The block's G, two rows and two columns into the footprint.
 	let g = origin + 2 * src_stride + 2;
 	#[cfg(target_arch = "x86_64")]
 	if w == 16 && kind != Filter::Copy && isa.kernels != Kernels::Scalar {
-		debug_assert!(origin + (h + 4) * src_stride + w + 5 <= src.len());
-		debug_assert!((h - 1) * dst_stride + w <= dst.len());
-		let (d, s) = (dst.as_mut_ptr(), src[g..].as_ptr());
+		// From the whole slice, not `src[g..]`: the kernels read rows and columns before G.
+		// SAFETY: `g` is inside `src`, by the check above.
+		let (d, s) = (dst.as_mut_ptr(), unsafe { src.as_ptr().add(g) });
 		#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 		if isa.kernels == Kernels::Asm {
-			// SAFETY: `filter`'s precondition is the kernels' memory contract, and `Isa::new`
-			// admits `Asm` only with AVX2.
+			// SAFETY: the check above is the kernels' memory contract, and `Isa::new` admits
+			// `Asm` only with AVX2.
 			unsafe {
 				match kind {
 					Filter::H => kernels::asm::h16(d, dst_stride, s, src_stride, h),

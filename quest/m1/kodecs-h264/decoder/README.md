@@ -17,7 +17,7 @@ one motion compensation call site with Verus:
 
 - Verification takes about 3 seconds, so `just verify` runs in `just ci` and
   the merge queue's gate.
-- Proof lines per code line: 0.31 for the parsers, 1.19 for the kernel call
+- Proof lines per code line: 0.31 for the parsers, 1.18 for the kernel call
   site (its edge emulation carries most of it). Verus struggled only with
   nonlinear arithmetic, which needs explicit hints, tuples in derived `Clone`,
   and one large function that hit its resource limit until split. Prove each
@@ -25,13 +25,16 @@ one motion compensation call site with Verus:
 - Kani wasn't needed: Verus proved the Exp-Golomb reader without trouble. Its
   remaining use is [kernels](/quest/m1/kodecs-h264/decoder/kernels.md)'
   bounded equivalence proofs.
-- `global_asm!` beat AVX2 intrinsics by 9 to 16% per kernel (16% on the
-  two-pass HV filter, where LLVM added redundant clamps and constant reloads)
-  and 8% across a whole prediction, which justifies hand-written assembly for
-  the hot kernels. The proven safe call around it costs about 2.5 ns (3.5%),
-  well short of rav1d's stack cost, provided the glue keeps buffers on the
-  stack: heap buffers and a scalar average made a prediction 2.6 times
-  slower.
+- `global_asm!` beat AVX2 intrinsics by 6 to 16% per kernel over two
+  measurements (14 to 16% on the two-pass HV filter, where LLVM added
+  redundant clamps and constant reloads) and 7 to 8% across a whole
+  prediction, which justifies hand-written assembly for the hot kernels. The
+  safe call around it costs about 4 ns (6%), well short of rav1d's stack
+  cost, provided the glue keeps buffers on the stack: heap buffers and a
+  scalar average made a prediction 2.6 times slower. About 1.5 ns of that is
+  a runtime check of the kernel contract in the safe wrapper: Rust erases the
+  preconditions Verus proves, so without it a caller Verus never saw could
+  break memory safety through a safe function.
 - Differential fuzzing found six bugs in the new parsers and five spec
   violations the derived ones accept, so it stays the check on each new
   parser.

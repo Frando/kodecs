@@ -96,7 +96,10 @@ impl Parser {
 				self.pps.set(id as usize, Some((rbsp, pps)));
 				Ok(Unit::Pps(id))
 			},
-			1 | 2 | 3 | 4 | 5 | 20 | 21 => {
+			// Data partitioning (Extended profile) and the MVC and SVC extensions, whose
+			// headers start differently: refused before reading a PPS id they don't hold there.
+			2 | 3 | 4 | 20 | 21 => Err(Error::Unsupported),
+			1 | 5 => {
 				let pps_id = SliceHeader::pps_id(rbsp.as_slice())?;
 				let pps = match &self.pps[pps_id as usize] {
 					Some((_, pps)) => pps,

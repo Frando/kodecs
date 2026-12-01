@@ -31,6 +31,9 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 	// depends on them parses against different state in each, so goes uncompared.
 	let mut tainted_sps = [false; 32];
 	let mut tainted_pps = [false; 256];
+	// Ids whose latest PPS both parsers accepted, so both hold the same RBSP: once its SPS
+	// agrees again, so does the PPS each parses from it.
+	let mut shared_pps = [false; 256];
 	let mut cursor = Cursor::new(data);
 	let mut index = 0;
 	while let Ok(nalu) = old::Nalu::next(&mut cursor) {
@@ -54,7 +57,9 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 			} else if kind == old::NaluType::Pps
 				&& let Ok(theirs) = old.parse_pps(&nalu)
 			{
-				tainted_pps[usize::from(theirs.pic_parameter_set_id)] = true;
+				let id = usize::from(theirs.pic_parameter_set_id);
+				tainted_pps[id] = true;
+				shared_pps[id] = false;
 			}
 			continue;
 		}
@@ -74,12 +79,28 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 				)
 				.map_err(at)?;
 				if let Ok(theirs) = &theirs {
-					tainted_sps[usize::from(theirs.seq_parameter_set_id)] = explained;
+					let id = theirs.seq_parameter_set_id;
+					tainted_sps[usize::from(id)] = explained;
+					if !explained {
+						for pps_id in 0..=255u8 {
+							if shared_pps[usize::from(pps_id)] && new.pps(pps_id).is_some_and(|pps| pps.sps_id == id) {
+								tainted_pps[usize::from(pps_id)] = false;
+							}
+						}
+					}
 				}
 			}
 			old::NaluType::Pps => {
 				let theirs = old.parse_pps(&nalu).cloned();
-				let tainted = match Pps::ids(&rbsp) {
+				let ids = Pps::ids(&rbsp);
+				if let Ok(theirs) = &theirs {
+					shared_pps[usize::from(theirs.pic_parameter_set_id)] = false;
+				}
+				if let Ok((id, _)) = ids {
+					shared_pps[usize::from(id)] = matches!(&theirs, Ok(theirs) if theirs.pic_parameter_set_id == id)
+						&& matches!(unit, Ok(Unit::Pps(_)));
+				}
+				let tainted = match ids {
 					Ok((id, sps_id)) if tainted_sps[usize::from(sps_id)] => Some(id),
 					_ => None,
 				};
@@ -812,7 +833,8 @@ fn explain_slice(err: Error, nal: &[u8], theirs: &old::SliceHeader, pps: &old::P
 			let marking = &theirs.dec_ref_pic_marking;
 			let refs = u32::from(sps.max_num_ref_frames);
 			theirs.first_mb_in_slice >= frame_mbs
-				|| (kind == old::NaluType::SliceIdr && theirs.slice_type != old::SliceType::I)
+				|| (kind == old::NaluType::SliceIdr
+					&& (theirs.slice_type != old::SliceType::I || theirs.frame_num != 0 || nal[0] & 0x60 == 0))
 				|| !(0..=51).contains(&qp)
 				|| lists.iter().any(|(minus1, ops)| {
 					*minus1 > 15

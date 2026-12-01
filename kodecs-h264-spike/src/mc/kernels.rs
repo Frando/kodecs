@@ -133,7 +133,8 @@ pub mod intrinsics {
 		// SAFETY: the memory contract.
 		unsafe {
 			for y in 0..h {
-				let s = src.add(y * src_stride).sub(2 * src_stride);
+				// Up first: adding first could step past the source's end before stepping back.
+				let s = src.sub(2 * src_stride).add(y * src_stride);
 				let p = [
 					s,
 					s.add(src_stride),
@@ -157,7 +158,8 @@ pub mod intrinsics {
 		// SAFETY: the memory contract.
 		unsafe {
 			let row = |r: usize| {
-				let s = src.add(r * src_stride).sub(2 * src_stride);
+				// Up first, as in `v16`: row `h + 4` ends at the footprint's last sample.
+				let s = src.sub(2 * src_stride).add(r * src_stride);
 				tap6([s.sub(2), s.sub(1), s, s.add(1), s.add(2), s.add(3)])
 			};
 			let mut win = [row(0), row(1), row(2), row(3), row(4), row(0)];

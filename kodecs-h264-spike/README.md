@@ -27,7 +27,7 @@ nix develop --command cargo test -p kodecs-h264-spike
 
 # Differential fuzzing: cargo-fuzz needs a nightly the default shell lacks.
 nix shell --inputs-from . rust-overlay#rust-nightly nixpkgs#cargo-fuzz --command bash -c \
-	'cd kodecs-h264-spike/fuzz && cargo fuzz run --fuzz-dir . differential corpus/differential ../../kodecs-h264/tests/data'
+	'cd kodecs-h264-spike/fuzz && mkdir -p corpus/differential && cargo fuzz run --fuzz-dir . differential corpus/differential ../../kodecs-h264/tests/data'
 # Triage what it finds; -v lists each NAL unit and the new parser's result.
 nix develop --command cargo run --example differential -p kodecs-h264-spike -- [-v] FILE...
 
@@ -38,7 +38,7 @@ nix develop --command taskset -c 2 cargo run --release --example mc_bench -p kod
 ## Differences found
 
 The differential target ran clean for 45 minutes (3.7 million inputs) after
-these were settled. Each difference was a bug in the new parsers, fixed, or
+these were settled, and 10 more (0.8 million) after the last fixes. Each difference was a bug in the new parsers, fixed, or
 one of the kinds below, which `fuzz::compare` recognizes and skips.
 
 Bugs in the new parsers, fixed:
@@ -53,6 +53,9 @@ Bugs in the new parsers, fixed:
   may carry `cabac_zero_word`s.
 - A PPS's absent scaling lists fell back to its SPS's (rule B) when the SPS
   had none, where they take rule A's defaults (Table 7-2).
+- Found in review rather than by fuzzing: an IDR slice with a nonzero
+  `frame_num` or `nal_ref_idc` 0 accepted (7.4.1, 7.4.3). The old parser
+  accepts both.
 
 Spec violations the old parser accepts:
 
@@ -73,9 +76,9 @@ Verus 0.2026.11.22: 119 items verified in about 3 seconds.
 
 | Area | Proof lines | Code lines | Ratio |
 |---|---|---|---|
-| Parsers | 361 | 1148 | 0.31 |
-| Motion compensation call site | 242 | 203 | 1.19 |
-| Total | 603 | 1351 | 0.45 |
+| Parsers | 361 | 1152 | 0.31 |
+| Motion compensation call site | 237 | 201 | 1.18 |
+| Total | 598 | 1353 | 0.44 |
 
 Proof lines are specs, invariants, asserts, and lemmas; the kernels and the
 plain-Rust differential check are outside both counts.
@@ -85,11 +88,16 @@ block, best of three runs:
 
 | Kernels | H | V | HV | `predict` |
 |---|---|---|---|---|
-| Scalar | 720 | 715 | 3485 | 1955 |
-| Intrinsics | 44.1 | 43.6 | 84.7 | 108.6 |
-| `global_asm!` | 40.3 | 38.8 | 71.2 | 100 |
+| Scalar | 722 | 723 | 3344 | 1938 |
+| Intrinsics | 44.7 | 44.1 | 84.0 | 111.1 |
+| `global_asm!` | 42.0 | 40.7 | 73.4 | 103.8 |
 
-The safe, proven `mc::filter` around the assembly costs about 2.5 ns per call
-(71.4 against 68.8 ns for HV called directly). `predict` first took 262 ns,
-with heap buffers for the intermediate block and a scalar average; stack
-buffers and an AVX2 average brought it to 100.
+An earlier measurement, without the runtime check below, had `global_asm!` 9,
+11, and 16% ahead of intrinsics on H, V, and HV, and 8% on `predict`.
+
+The safe `mc::filter` around the assembly costs about 4 ns per call (73.5
+against 69.5 ns for HV called directly). About 1.5 ns of that is a runtime
+check of the kernels' contract, which guards callers Verus never saw: Rust
+erases the precondition Verus proves at this crate's own calls. `predict`
+first took 262 ns, with heap buffers for the intermediate block and a scalar
+average; stack buffers and an AVX2 average brought it to 100.
