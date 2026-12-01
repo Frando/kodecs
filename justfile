@@ -3,8 +3,9 @@
 export RUST_BACKTRACE := "1"
 
 # The conformance archives (flake.nix's h264-conformance) for the recipes whose tests and
-# benches read them, built or substituted on first use; set it to use another copy.
-conformance := 'export KODECS_H264_CONFORMANCE="${KODECS_H264_CONFORMANCE:-$(nix build --no-link --print-out-paths .#h264-conformance)}"'
+# benches read them, built or substituted on first use; set it to use another copy. Assigned
+# before the export, so a failed fetch stops the recipe under `set -e`.
+conformance := 'KODECS_H264_CONFORMANCE="${KODECS_H264_CONFORMANCE:-$(nix build --no-link --print-out-paths .#h264-conformance)}"; export KODECS_H264_CONFORMANCE'
 
 # List the available recipes.
 default:
@@ -68,7 +69,10 @@ v4l2:
 bench *args:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	{{conformance}}
+	# Only kodecs-h264-reference's benches read the conformance archives.
+	if [[ " $* " == *kodecs-h264-reference* || " $* " == *" --workspace "* ]]; then
+		{{conformance}}
+	fi
 	swole bench "$@"
 
 # The gate the merge queue runs (queue-build.yml); run it before pushing.
