@@ -9,6 +9,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# The cros-codecs-derived parsers, which the differential fuzz target checks these against.
+kodecs-h264 = { path = "../kodecs-h264" }
 # Verus's specs and ghost types, erased outside Verus. Pinned to the release in nix/verus.nix.
 vstd = "=0.0.0-2026-11-22-0344"
 

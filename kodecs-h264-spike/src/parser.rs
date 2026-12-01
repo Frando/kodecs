@@ -26,8 +26,9 @@ pub enum Unit {
 pub struct Parser {
     /// 32 entries, by `seq_parameter_set_id`.
     sps: Vec<Option<Sps>>,
-    /// 256 entries, by `pic_parameter_set_id`, each with the SPS it was parsed against.
-    pps: Vec<Option<(Pps, Sps)>>,
+    /// 256 entries, by `pic_parameter_set_id`, each with its RBSP to parse again when its SPS
+    /// changes.
+    pps: Vec<Option<(Vec<u8>, Pps)>>,
 }
 
 impl Parser {
@@ -37,7 +38,7 @@ impl Parser {
         &&& self.pps.len() == 256
         &&& forall|i: int| 0 <= i < 32 ==> (#[trigger] self.sps@[i] matches Some(s) ==> s.wf())
         &&& forall|i: int|
-            0 <= i < 256 ==> (#[trigger] self.pps@[i] matches Some((p, s)) ==> p.wf() && s.wf())
+            0 <= i < 256 ==> (#[trigger] self.pps@[i] matches Some((_, p)) ==> p.wf())
     }
 
     /// A parser that has seen no parameter sets.
@@ -46,7 +47,7 @@ impl Parser {
             p.wf(),
     {
         let mut sps: Vec<Option<Sps>> = Vec::new();
-        let mut pps: Vec<Option<(Pps, Sps)>> = Vec::new();
+        let mut pps: Vec<Option<(Vec<u8>, Pps)>> = Vec::new();
         let mut i: usize = 0;
         while i < 256
             invariant
@@ -73,7 +74,7 @@ impl Parser {
         ensures
             final(self).wf(),
     {
-        if nal.len() == 0 || nal[0] & 0x80 != 0 {
+        if nal.is_empty() || nal[0] & 0x80 != 0 {
             return Err(Error::Range);
         }
         let header = NalHeader { ref_idc: (nal[0] >> 5) & 3, unit_type: nal[0] & 0x1f };
@@ -82,31 +83,63 @@ impl Parser {
             7 => {
                 let sps = Sps::parse(rbsp.as_slice())?;
                 let id = sps.id;
+                self.reparse_pps(&sps);
                 self.sps.set(id as usize, Some(sps));
                 Ok(Unit::Sps(id))
             },
             8 => {
                 let (id, sps_id) = Pps::ids(rbsp.as_slice())?;
-                let sps = match &self.sps[sps_id as usize] {
-                    Some(sps) => sps.clone(),
+                let pps = match &self.sps[sps_id as usize] {
+                    Some(sps) => Pps::parse(rbsp.as_slice(), sps)?,
                     None => return Err(Error::Missing),
                 };
-                assert(sps.wf());
-                let pps = Pps::parse(rbsp.as_slice(), &sps)?;
-                self.pps.set(id as usize, Some((pps, sps)));
+                self.pps.set(id as usize, Some((rbsp, pps)));
                 Ok(Unit::Pps(id))
             },
             1 | 2 | 3 | 4 | 5 | 20 | 21 => {
                 let pps_id = SliceHeader::pps_id(rbsp.as_slice())?;
-                match &self.pps[pps_id as usize] {
-                    Some((pps, sps)) => {
-                        let h = SliceHeader::parse(rbsp.as_slice(), header, sps, pps)?;
-                        Ok(Unit::Slice(h))
-                    },
+                let pps = match &self.pps[pps_id as usize] {
+                    Some((_, pps)) => pps,
+                    None => return Err(Error::Missing),
+                };
+                match &self.sps[pps.sps_id as usize] {
+                    Some(sps) => Ok(Unit::Slice(SliceHeader::parse(rbsp.as_slice(), header, sps, pps)?)),
                     None => Err(Error::Missing),
                 }
             },
             other => Ok(Unit::Other(other)),
+        }
+    }
+}
+
+impl Parser {
+    /// Parses each PPS naming `sps` again against it, dropping those that no longer parse.
+    fn reparse_pps(&mut self, sps: &Sps)
+        requires
+            old(self).wf(),
+            sps.wf(),
+        ensures
+            final(self).wf(),
+    {
+        let mut i: usize = 0;
+        while i < 256
+            invariant
+                self.wf(),
+                sps.wf(),
+                i <= 256,
+            decreases 256 - i,
+        {
+            let reparsed = match &self.pps[i] {
+                Some((rbsp, pps)) if pps.sps_id == sps.id => match Pps::parse(rbsp.as_slice(), sps) {
+                    Ok(pps) => Some(Some((rbsp.clone(), pps))),
+                    Err(_) => Some(None),
+                },
+                _ => None,
+            };
+            if let Some(entry) = reparsed {
+                self.pps.set(i, entry);
+            }
+            i += 1;
         }
     }
 }
@@ -120,3 +153,21 @@ fn slice_tail(nal: &[u8]) -> (r: &[u8])
 }
 
 } // verus!
+
+impl Parser {
+    /// The SPS stored under `id`.
+    pub fn sps(&self, id: u8) -> Option<&Sps> {
+        self.sps.get(usize::from(id))?.as_ref()
+    }
+
+    /// The PPS stored under `id`.
+    pub fn pps(&self, id: u8) -> Option<&Pps> {
+        Some(&self.pps[usize::from(id)].as_ref()?.1)
+    }
+}
+
+impl Default for Parser {
+    fn default() -> Self {
+        Self::new()
+    }
+}

@@ -1,6 +1,7 @@
 //! The RBSP bit reader (7.2): fixed-length and Exp-Golomb codes (9.1), and emulation
 //! prevention removal (7.4.1).
 
+#[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::{lemma_pow2_strictly_increases, lemma_pow2_unfold, lemma2_to64, pow2};
 use vstd::prelude::*;
 
@@ -90,7 +91,7 @@ impl<'a> Reader<'a> {
         requires
             self.wf(),
     {
-        self.pos % 8 == 0
+        self.pos.is_multiple_of(8)
     }
 
     /// Reads one bit.
@@ -106,7 +107,7 @@ impl<'a> Reader<'a> {
         }
         let byte = self.data[self.pos / 8];
         let shift = (7 - self.pos % 8) as u8;
-        self.pos = self.pos + 1;
+        self.pos += 1;
         Ok((byte >> shift) & 1 == 1)
     }
 

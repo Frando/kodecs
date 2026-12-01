@@ -51,7 +51,7 @@ impl Limits {
             42 => (8704, 34816),
             50 => (22080, 110400),
             51 | 52 => (36864, 184320),
-            60 | 61 | 62 => (139264, 696320),
+            60..=62 => (139264, 696320),
             _ => return Err(Error::Range),
         };
         Ok(Limits { max_fs, max_dpb_mbs })
@@ -208,9 +208,9 @@ pub struct Restriction {
     pub max_bytes_per_pic_denom: u8,
     /// `max_bits_per_mb_denom`, up to 16.
     pub max_bits_per_mb_denom: u8,
-    /// `log2_max_mv_length_horizontal`, up to 15.
+    /// `log2_max_mv_length_horizontal`, up to 16.
     pub log2_max_mv_length_horizontal: u8,
-    /// `log2_max_mv_length_vertical`, up to 15.
+    /// `log2_max_mv_length_vertical`, up to 16.
     pub log2_max_mv_length_vertical: u8,
     /// `max_num_reorder_frames`, up to `max_dec_frame_buffering`.
     pub max_num_reorder_frames: u8,
@@ -323,8 +323,8 @@ impl Vui {
             let motion_vectors_over_pic_boundaries = r.flag()?;
             let max_bytes_per_pic_denom = r.ue_max(16)? as u8;
             let max_bits_per_mb_denom = r.ue_max(16)? as u8;
-            let log2_max_mv_length_horizontal = r.ue_max(15)? as u8;
-            let log2_max_mv_length_vertical = r.ue_max(15)? as u8;
+            let log2_max_mv_length_horizontal = r.ue_max(16)? as u8;
+            let log2_max_mv_length_vertical = r.ue_max(16)? as u8;
             // Checked against the DPB size by the caller, which knows it.
             let max_num_reorder_frames = r.ue_max(16)? as u8;
             let max_dec_frame_buffering = r.ue_max(16)? as u8;
@@ -588,12 +588,13 @@ impl Sps {
 
         let vui = if r.flag()? {
             let vui = Vui::parse(r)?;
-            if let Some(b) = vui.restriction {
-                if (b.max_dec_frame_buffering as u32) < max_num_ref_frames
+            match vui.restriction {
+                Some(b) if (b.max_dec_frame_buffering as u32) < max_num_ref_frames
                     || b.max_dec_frame_buffering as u32 > max_dpb_frames || b.max_num_reorder_frames
-                    > b.max_dec_frame_buffering {
+                    > b.max_dec_frame_buffering => {
                     return Err(Error::Level);
-                }
+                },
+                _ => {},
             }
             Some(vui)
         } else {
