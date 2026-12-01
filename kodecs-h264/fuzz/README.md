@@ -11,4 +11,4 @@ cargo +nightly fuzz run stream ../tests/data -- -max_total_time=300
 
 `../tests/data` seeds the corpus with libx264 and openh264 streams; libFuzzer
 writes what it discovers to `corpus/stream/`, which `.gitignore` keeps out of git.
-A crashing input goes in `regressions/` with a test that replays it.
+A crashing input, once fixed, goes in `regressions/stream/`, which `just test` replays.
