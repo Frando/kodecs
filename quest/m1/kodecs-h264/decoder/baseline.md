@@ -27,4 +27,5 @@ fuzz runs clean.
 ## Required
 
 - [Harness](/quest/m1/kodecs-h264/harness.md) - the conformance and differential tests this must pass
-- [Spike](/quest/m1/kodecs-h264/spike.md) - the parsers and kernel contract this builds on, and its verdict
+- [Spike](/quest/m1/kodecs-h264/spike.md) - the kernel contract this builds on, and its verdict
+- [Parsers](/quest/m1/kodecs-h264/parsers.md) - the proven parameter-set and slice-header parsers this decodes with

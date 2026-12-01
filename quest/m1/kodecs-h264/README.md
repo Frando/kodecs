@@ -45,25 +45,31 @@ What changed since #2 planned a standalone repository:
   until that lands, the crate is `k264/`) parses and writes NAL units,
   SPS (with VUI and HRD), PPS, and slice headers, starting from the
   cros-codecs parser moq-dev/moq's `moq-vaapi` carried, and is fuzzed for
-  panics and round trips. The decoder builds on these parsers rather than new
-  ones, and the [spike](/quest/m1/kodecs-h264/spike.md) proves them.
-- It is BSD-3-Clause, the license cros-codecs requires, so the
-  2026-11-28 license decision below (MIT OR Apache-2.0) cannot hold for the
-  crate as is; see Open.
+  panics and round trips. It is BSD-3-Clause, the license cros-codecs
+  requires. Per the decision below, the decoder builds on new parsers, and
+  the derived ones serve only as the differential oracle until they go.
 - The repository is public moq-dev/kodecs, so the Name and Home decisions
   below are settled history.
 
-Open (maintainer): the crate's license. Recommended: keep `kodecs-h264`
-BSD-3-Clause, which new decoder and encoder code can share and moq-video can
-depend on (alternatives: split the cros-codecs-derived parser into its
-own BSD crate so new code is MIT OR Apache-2.0, which costs a second crate and
-an API seam; rewrite the parsers clean, which throws away a fuzzed parser).
+Decided 2026-12-01 (maintainer, delegated to /quest-run): ✅ rewrite the
+parameter-set, slice-header, and bit-level parsers and writer clean,
+differentially fuzzed against the cros-codecs-derived ones until they replace
+them, then delete the derived code and relicense kodecs-h264 MIT OR
+Apache-2.0 (rejected: keep BSD-3-Clause; split the derived parser into its
+own BSD crate). The derived code is only the header layer; the decoder's
+macroblock layer is new either way, parsers shaped for Verus from the start
+beat retrofitting proofs onto 3k lines of builder-style code, and it keeps the
+2026-11-28 clean-room and license decisions.
+[Parsers](/quest/m1/kodecs-h264/parsers.md) replaces the parsers and
+[relicense](/quest/m1/kodecs-h264/relicense.md) the writer, then deletes the
+derived code.
 
 Rules for the crate's new code, carried from #2's agent instructions:
 
 - Clean room: work from the ITU-T H.264 spec, papers, and permissively
-  licensed code such as OpenH264, edge264, and cros-codecs, keeping any
-  copied code's notice. Don't read or copy x264, ffmpeg, or other copyleft
+  licensed code such as OpenH264 and edge264, keeping any copied code's
+  notice. The new parsers and writer are written clean, never copied from the
+  cros-codecs-derived code they replace. Don't read or copy x264, ffmpeg, or other copyleft
   codec source while writing kodecs-h264 code; benchmarking against them is
   fine.
 - `unsafe` lives only in the wrappers around SIMD and assembly kernels. Each
@@ -75,7 +81,7 @@ Rules for the crate's new code, carried from #2's agent instructions:
 
 Decided 2026-11-28 (maintainer, the first `/quest-plan`, draft PR
 [#1](https://github.com/kixelated/k264/pull/1)); Name and Home are
-superseded above, and License is open:
+superseded above, and License holds again once the derived code is gone:
 
 - Name: ✅ `k264`, free on crates.io (rejected: `veri264`, `proof264`,
   `safe264`, `avouch`, `hexproof`, `provenal`, `nalibi`).
@@ -132,7 +138,9 @@ Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
 
 Order: the [harness](/quest/m1/kodecs-h264/harness.md) and
 [spike](/quest/m1/kodecs-h264/spike.md) prove the approach, then
-[the decoder](/quest/m1/kodecs-h264/decoder/README.md) (m1),
+[parsers](/quest/m1/kodecs-h264/parsers.md) and
+[relicense](/quest/m1/kodecs-h264/relicense.md) replace the derived code,
+alongside [the decoder](/quest/m1/kodecs-h264/decoder/README.md) (m1),
 [the real-time encoder](/quest/m2/kodecs-h264/README.md) (m2), and
 [offline compression](/quest/m3/kodecs-h264/README.md) (m3). Each
 child's `## Required` holds it until what it builds on lands.

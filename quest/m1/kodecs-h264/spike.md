@@ -1,14 +1,18 @@
-# [L] Spike: Verus proves the parameter-set and slice-header parsers, and one global_asm kernel sits behind a proven contract
+# [L] Spike: Verus proves new parameter-set and slice-header parsers, and one global_asm kernel sits behind a proven contract
 
 ## Goal
 
 Within days, answer whether the [root goal's](/quest/m1/kodecs-h264/README.md) proofs and
 kernel approach are practical:
 
-- Parse SPS, PPS, and slice headers from arbitrary bytes with kodecs-h264's
-  existing parsers. Verus proves the parsers never panic, never overflow, and size every buffer they imply
-  within the stream's level limits (frame size, DPB size, reference counts),
-  rejecting anything over them.
+- Write a new bit reader and SPS, PPS, and slice-header parsers, shaped for
+  proof from the start rather than following the existing cros-codecs-derived
+  ones. Verus proves they never panic, never overflow, and size every buffer
+  they imply within the stream's level limits (frame size, DPB size,
+  reference counts), rejecting anything over them. A differential fuzz target
+  feeds the same bytes to the new parsers and the existing ones and fails
+  where they disagree; each difference is a bug in one of them, or a spec
+  violation the old parser accepted, recorded either way.
 - Write one kernel, luma 6-tap motion compensation, three ways: scalar Rust,
   `core::arch` AVX2 intrinsics, and AVX2 `global_asm!`, picked at startup by
   CPU features. Its memory footprint is a written contract, and Verus proves
@@ -36,7 +40,7 @@ beat intrinsics by enough to justify hand-written assembly for the hot kernels.
 - Prove first where hostile input has the most leverage: reference counts
   and indices in parameter sets and slice headers, and motion vectors past
   the picture edge.
-- Throwaway is fine; reuse what survives in the decoder.
+- Throwaway is fine; what survives seeds [parsers](/quest/m1/kodecs-h264/parsers.md), which finishes them.
 
 ## Hosts
 

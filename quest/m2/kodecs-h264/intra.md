@@ -11,7 +11,9 @@ compression is reported against x264 and OpenH264 on intra-only settings.
 ## Plan
 
 - Reuse the decoder's intra prediction, inverse transforms, and bitstream
-  reader types; the writer mirrors the reader so each syntax element exists once.
+  reader types, and [relicense](/quest/m1/kodecs-h264/relicense.md)'s clean
+  NAL, parameter-set, and slice-header writer; the macroblock-layer writer
+  mirrors the reader the same way, so each syntax element exists once.
 - Scalar kernels first, through the same dispatch table and scalar-twin tests
   as the decoder; [encoder speed](/quest/m2/kodecs-h264/speed.md) adds SIMD.
 
@@ -19,3 +21,4 @@ compression is reported against x264 and OpenH264 on intra-only settings.
 
 - [Encoder harness](/quest/m2/kodecs-h264/harness.md) - the decode check and benchmarks this must pass
 - [Baseline decoder](/quest/m1/kodecs-h264/decoder/baseline.md) - the intra prediction, transforms, and decoder the encoder's output is checked against
+- [Relicense](/quest/m1/kodecs-h264/relicense.md) - the clean header writer this extends to the macroblock layer
