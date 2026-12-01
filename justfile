@@ -102,9 +102,9 @@ fuzz *args:
 	fi
 	mkdir -p "$dir"/corpus/"$target"
 
-	# Nightly by PATH rather than `cargo +nightly`: the dev shell's cargo comes before the
-	# rustup shim, and cargo-fuzz shells out to a bare `cargo` and `rustc`, which both must
-	# be nightly for the sanitizer flags.
+	# cargo-fuzz shells out to a bare `cargo` and `rustc`, which both must be nightly for the
+	# sanitizer flags: the sysroot on PATH covers the dev shell's cargo, which isn't a rustup
+	# proxy, and RUSTUP_TOOLCHAIN below covers the proxies.
 	sysroot=$(rustup run nightly rustc --print sysroot)
 	if command -v cygpath > /dev/null; then
 		# Windows: PATH needs the POSIX form, and MSVC links libFuzzer only against Visual
@@ -124,8 +124,9 @@ fuzz *args:
 		export PATH="$vs/VC/Tools/MSVC/$msvc/bin/Hostx64/x64:$PATH"
 	fi
 	export PATH="$sysroot/bin:$PATH"
-	# Windows resolves a child's bare `cargo` in its parent's own directory before PATH, so
-	# cargo-fuzz reaches the rustup proxy beside it, which follows rust-toolchain.toml.
+	# Set everywhere, though only Windows needs it: there a child's bare `cargo` resolves in
+	# its parent's directory before PATH, reaching the rustup proxy beside cargo-fuzz, which
+	# would follow rust-toolchain.toml to stable.
 	export RUSTUP_TOOLCHAIN=nightly
 	# Fat LTO drops sanitizer-coverage globals ASan references; keep symbols for reports.
 	export CARGO_PROFILE_RELEASE_LTO=false
