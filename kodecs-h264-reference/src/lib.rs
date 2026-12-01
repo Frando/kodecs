@@ -5,7 +5,7 @@
 //!
 //! `tests/conformance.rs` checks each against the conformance streams, [`fuzz`] feeds the same
 //! bytes to a candidate and to FFmpeg, and `benches/decode.rs` times them. The crate sits outside
-//! the workspace's default members, so `just ci` never builds OpenH264 or binds libavcodec;
+//! the workspace's default members, so `just ci` never loads OpenH264 or binds libavcodec;
 //! `just reference` checks and tests it.
 
 pub mod ffmpeg;

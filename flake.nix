@@ -119,6 +119,30 @@
           version = "1.6.1";
           hash = "sha256-b/y1kyB76SWE3xWzJGbtZLvsmRCfAHyCIF8BlFckEaE=";
         };
+        # OpenH264, which kodecs-h264-reference loads as a reference decoder, built so the bench
+        # holds kodecs-h264 to its SIMD kernels (NASM and AVX2 on x86, NEON on aarch64), at the
+        # release openh264-sys2 0.9.10 vendors and binds. nixpkgs-unstable has 2.6.0, which
+        # fails four more conformance streams (2.7.0 is in NixOS/nixpkgs#589315, in staging).
+        openh264 = pkgs.openh264.overrideAttrs {
+          version = "2.7.0";
+          src = pkgs.fetchFromGitHub {
+            owner = "cisco";
+            repo = "openh264";
+            tag = "v2.7.0";
+            hash = "sha256-Elcd//UfC928mFXBwYN3L/+XegZ5aXoa/he/2Qw7YaQ=";
+          };
+          # 2.7.0 includes the one patch nixpkgs carries for 2.6.0.
+          patches = [ ];
+          # Upstream's meson build defines X86_ASM for C alone, so its C++, the whole decoder,
+          # links the x86 kernels but never calls them (its Makefile defines it for both).
+          postPatch = ''
+            substituteInPlace meson.build \
+              --replace-fail "'-DX86_ASM', language: 'c')" "'-DX86_ASM', language: ['c', 'cpp'])" \
+              --replace-fail "'-DX86_32_ASM', language: 'c')" "'-DX86_32_ASM', language: ['c', 'cpp'])"
+          '';
+          # nixpkgs builds meson projects as `plain`, without upstream's optimization flags.
+          mesonBuildType = "release";
+        };
         # RFC 8251's decoder test vectors.
         opus-testvectors = pkgs.fetchzip {
           url = "https://opus-codec.org/static/testvectors/opus_testvectors-rfc8251.tar.gz";
@@ -167,11 +191,11 @@
             pkgs.ffmpeg-headless
             pkgs.pkg-config
             pkgs.rustPlatform.bindgenHook
-          ]
-          # openh264-sys2 assembles OpenH264's x86 SIMD kernels with NASM and, without it,
-          # silently builds the C++ fallbacks, which would understate the baseline the bench
-          # holds kodecs-h264 to.
-          ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isx86 pkgs.nasm;
+          ];
+
+          # kodecs-h264-reference's tests, fuzz target, and benches load OpenH264 from here, and
+          # fail without it. Nix tracks its build, so no cache serves one without the assembly.
+          KODECS_OPENH264 = "${openh264}/lib/libopenh264${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
 
           # kodecs-opus-harness's tests, fuzz target, and benches read these, and fail without them.
           KODECS_LIBOPUS_1_3_1 = "${libopus-1_3_1}/lib/libopus${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";

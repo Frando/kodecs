@@ -1,8 +1,9 @@
 # kodecs-h264-reference
 
-OpenH264 (built from source) and FFmpeg's libavcodec as reference H.264 decoders for
-kodecs-h264, behind [`kodecs-h264-harness`](../kodecs-h264-harness)'s `Decoder` trait.
-Unpublished, and outside the workspace's default members, so `just ci` never builds them;
+OpenH264 (upstream's build from Nix, loaded from the dev shell's `KODECS_OPENH264`) and FFmpeg's
+libavcodec as reference H.264 decoders for kodecs-h264, behind
+[`kodecs-h264-harness`](../kodecs-h264-harness)'s `Decoder` trait.
+Unpublished, and outside the workspace's default members, so `just ci` never runs them;
 `just reference` lints and tests this crate, and the nightly runs it.
 
 - `tests/conformance.rs` checks both against every conformance stream, each with the exact

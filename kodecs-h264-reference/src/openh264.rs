@@ -1,4 +1,8 @@
-//! OpenH264's decoder, built from source by `openh264-sys2`.
+//! OpenH264's decoder, loaded at runtime from the library the Nix dev shell builds.
+//!
+//! The dev shell exports the path of upstream's own OpenH264 build in `KODECS_OPENH264`, with its
+//! SIMD kernels assembled. `openh264-sys2`'s source build only manages that when NASM happens to
+//! be on PATH the first time its build script runs, and never builds the AVX2 or ARM kernels.
 //!
 //! This calls OpenH264's C API directly rather than through the `openh264` crate, whose wrapper
 //! flushes a picture after every call by default, out of output order on streams with B-frames,
@@ -6,10 +10,11 @@
 
 use std::ffi::c_void;
 use std::ptr::{null_mut, slice_from_raw_parts};
+use std::sync::OnceLock;
 
 use openh264_sys2::{
-	API, DECODER_OPTION_NUM_OF_FRAMES_REMAINING_IN_BUFFER, DECODER_OPTION_TRACE_LEVEL, ISVCDecoder, SBufferInfo,
-	SDecodingParam, VIDEO_BITSTREAM_DEFAULT, WELS_LOG_QUIET, source::APILoader,
+	DECODER_OPTION_NUM_OF_FRAMES_REMAINING_IN_BUFFER, DECODER_OPTION_TRACE_LEVEL, ISVCDecoder, SBufferInfo,
+	SDecodingParam, VIDEO_BITSTREAM_DEFAULT, WELS_LOG_QUIET, libloading::APILoader,
 };
 
 use kodecs_h264_harness::{Decoder, Error, Picture, Plane, Result};
@@ -29,7 +34,7 @@ impl OpenH264 {
 	pub fn new() -> Result<Self> {
 		let mut decoder = null_mut();
 		// SAFETY: WelsCreateDecoder writes a decoder, or leaves null on failure.
-		let created = unsafe { APILoader.WelsCreateDecoder(&mut decoder) };
+		let created = unsafe { library().WelsCreateDecoder(&mut decoder) };
 		if created != 0 || decoder.is_null() {
 			return Err(fail(created as i32));
 		}
@@ -170,9 +175,39 @@ impl Drop for OpenH264 {
 			if self.initialized {
 				(self.vtable().Uninitialize.unwrap())(self.decoder);
 			}
-			APILoader.WelsDestroyDecoder(self.decoder);
+			library().WelsDestroyDecoder(self.decoder);
 		}
 	}
+}
+
+/// The release `openh264-sys2`'s bindings describe.
+const VERSION: (u32, u32, u32) = (2, 7, 0);
+
+/// The dev shell's OpenH264, loaded on first use.
+///
+/// # Panics
+///
+/// When `KODECS_OPENH264` is unset or names another release.
+fn library() -> &'static APILoader {
+	static LIBRARY: OnceLock<APILoader> = OnceLock::new();
+	LIBRARY.get_or_init(|| {
+		let path = std::env::var_os("KODECS_OPENH264")
+			.unwrap_or_else(|| panic!("KODECS_OPENH264 is unset: run inside `nix develop`, which builds OpenH264"));
+		// SAFETY: OpenH264's initializers only set up its own static tables.
+		let library =
+			unsafe { APILoader::new(&path) }.unwrap_or_else(|err| panic!("loading {}: {err}", path.display()));
+		// SAFETY: WelsGetCodecVersion takes nothing and returns a struct by value.
+		let version = unsafe { library.WelsGetCodecVersion() };
+		let reported = (version.uMajor, version.uMinor, version.uRevision);
+		// The vtables and structs this module reads are laid out as in this release's headers.
+		assert_eq!(
+			reported,
+			VERSION,
+			"KODECS_OPENH264 names {}, another release",
+			path.display()
+		);
+		library
+	})
 }
 
 /// A nonzero `DECODING_STATE` OpenH264 returned, a mask of its `dsXxx` flags.

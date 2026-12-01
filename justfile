@@ -39,7 +39,7 @@ test:
 	cargo test --all-targets --all-features --locked
 	cargo test --doc --all-features --locked
 
-# Lint and test kodecs-h264-reference, which builds OpenH264 and binds libavcodec, so the merge
+# Lint and test kodecs-h264-reference, which loads OpenH264 and binds libavcodec, so the merge
 # queue leaves it to this recipe and the nightly: it checks both against the conformance
 # streams and replays the differential fuzz target's corpus.
 reference:
