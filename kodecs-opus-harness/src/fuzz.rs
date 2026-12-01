@@ -12,7 +12,7 @@ use crate::{DecoderConfig, Implementation, MAX_FRAME, Mapping, Version};
 pub type Target = fn(&[u8]);
 
 /// Every target, keyed by the name of its `fuzz_targets/<name>.rs` shim.
-pub const TARGETS: &[(&str, Target)] = &[("decode", decode)];
+pub const TARGETS: &[(&str, Target)] = &[("opus_decode", decode)];
 
 /// The layouts the first input byte picks from: moq-audio's family 0 and 1 mappings, plus
 /// one with a silent channel and a stream mapped twice.
@@ -107,7 +107,7 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
 			data.extend_from_slice(&(packet.len() as u16).to_le_bytes());
 			data.extend_from_slice(packet);
 		}
-		seeds.push(("decode", spec.name.to_string(), data));
+		seeds.push(("opus_decode", spec.name.to_string(), data));
 	}
 	seeds
 }

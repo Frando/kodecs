@@ -5,7 +5,7 @@ They move in from moq-dev/moq one at a time.
 
 - [`kodecs-h264`](kodecs-h264): H.264 bitstream parsing and writing
 - `kodecs-h265`: H.265 bitstream parsing
-- [`kodecs-opus`](kodecs-opus): Opus, through libopus transpiled to Rust
+- [`kodecs-opus`](kodecs-opus): Opus, through libopus transpiled to Rust, checked against C libopus by the unpublished [`kodecs-opus-harness`](kodecs-opus-harness)
 - `kodecs-vaapi`: VA-API
 - [`kodecs-nvenc`](kodecs-nvenc): NVENC and NVDEC, loaded from the NVIDIA driver at runtime
 - [`kodecs-v4l`](kodecs-v4l): Video4Linux 2

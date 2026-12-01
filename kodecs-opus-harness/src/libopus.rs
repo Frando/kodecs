@@ -28,6 +28,8 @@ type EncodeFloat = unsafe extern "C" fn(*mut c_void, *const f32, c_int, *mut u8,
 
 /// One C libopus release's entry points.
 pub struct Library {
+	/// Kept loaded, in a static, for as long as the functions below are called.
+	_library: libloading::Library,
 	version: Version,
 	decoder_create: unsafe extern "C" fn(i32, c_int, c_int, c_int, *const u8, *mut c_int) -> *mut c_void,
 	decode_float: unsafe extern "C" fn(*mut c_void, *const u8, i32, *mut f32, c_int, c_int) -> c_int,
@@ -64,12 +66,9 @@ impl Library {
 			// SAFETY: libopus's initializers only set up its own static tables.
 			let library = unsafe { libloading::Library::new(&path) }
 				.unwrap_or_else(|err| panic!("loading {}: {err}", path.display()));
-			// The functions below live as long as the process.
-			let library: &'static libloading::Library = Box::leak(Box::new(library));
-			let loaded = Self::bind(library, version);
 			// SAFETY: opus_get_version_string takes nothing and returns a static C string.
 			let reported = unsafe {
-				let get: unsafe extern "C" fn() -> *const c_char = symbol(library, "opus_get_version_string");
+				let get: unsafe extern "C" fn() -> *const c_char = symbol(&library, "opus_get_version_string");
 				CStr::from_ptr(get()).to_string_lossy().into_owned()
 			};
 			assert_eq!(
@@ -78,28 +77,31 @@ impl Library {
 				"{var} names {}, another release",
 				path.display()
 			);
-			loaded
+			Self::bind(library, version)
 		})
 	}
 
-	fn bind(library: &'static libloading::Library, version: Version) -> Self {
+	/// The entry points of `library`, which the result keeps loaded.
+	fn bind(library: libloading::Library, version: Version) -> Self {
 		// SAFETY: each type matches the prototype in libopus's public headers, which have
-		// not changed between 1.3.1 and 1.6.1.
+		// not changed between 1.3.1 and 1.6.1, and the library moves into the result, which
+		// lives in a static and is never dropped.
 		unsafe {
 			Self {
 				version,
-				decoder_create: symbol(library, "opus_multistream_decoder_create"),
-				decode_float: symbol(library, "opus_multistream_decode_float"),
-				decoder_ctl: symbol(library, "opus_multistream_decoder_ctl"),
-				decoder_destroy: symbol(library, "opus_multistream_decoder_destroy"),
-				encoder_create: symbol(library, "opus_encoder_create"),
-				encode_float: symbol(library, "opus_encode_float"),
-				encoder_ctl: symbol(library, "opus_encoder_ctl"),
-				encoder_destroy: symbol(library, "opus_encoder_destroy"),
-				surround_create: symbol(library, "opus_multistream_surround_encoder_create"),
-				surround_encode_float: symbol(library, "opus_multistream_encode_float"),
-				surround_ctl: symbol(library, "opus_multistream_encoder_ctl"),
-				surround_destroy: symbol(library, "opus_multistream_encoder_destroy"),
+				decoder_create: symbol(&library, "opus_multistream_decoder_create"),
+				decode_float: symbol(&library, "opus_multistream_decode_float"),
+				decoder_ctl: symbol(&library, "opus_multistream_decoder_ctl"),
+				decoder_destroy: symbol(&library, "opus_multistream_decoder_destroy"),
+				encoder_create: symbol(&library, "opus_encoder_create"),
+				encode_float: symbol(&library, "opus_encode_float"),
+				encoder_ctl: symbol(&library, "opus_encoder_ctl"),
+				encoder_destroy: symbol(&library, "opus_encoder_destroy"),
+				surround_create: symbol(&library, "opus_multistream_surround_encoder_create"),
+				surround_encode_float: symbol(&library, "opus_multistream_encode_float"),
+				surround_ctl: symbol(&library, "opus_multistream_encoder_ctl"),
+				surround_destroy: symbol(&library, "opus_multistream_encoder_destroy"),
+				_library: library,
 			}
 		}
 	}
@@ -202,9 +204,10 @@ impl Library {
 ///
 /// # Safety
 ///
-/// `T` must be the function pointer type of `name`'s C prototype.
-unsafe fn symbol<T: Copy>(library: &'static libloading::Library, name: &str) -> T {
-	// SAFETY: the caller guarantees the type, and the library is never unloaded.
+/// `T` must be the function pointer type of `name`'s C prototype, and `library` must stay
+/// loaded for as long as the result is called.
+unsafe fn symbol<T: Copy>(library: &libloading::Library, name: &str) -> T {
+	// SAFETY: the caller guarantees the type and the library's lifetime.
 	*unsafe { library.get::<T>(name.as_bytes()) }.unwrap_or_else(|err| panic!("libopus lacks {name}: {err}"))
 }
 

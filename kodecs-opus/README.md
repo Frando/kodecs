@@ -25,8 +25,13 @@ without breaking this API.
   inline clamps in `silk/PLC.rs` and `silk/CNG.rs` now use the lower bound
   `-0x8000` (upstream's [#3](https://github.com/DCNick3/unsafe-libopus/pull/3) fixes the
   three in `PLC.rs` on master).
-- Upstream's tests, which link C libopus, are not carried; `moq-audio` (in
-  [moq-dev/moq](https://github.com/moq-dev/moq)) tests the decoder it uses.
+- Ties round to even in `float2int`, as libopus's `lrintf` does. unsafe-libopus validated
+  against a C build patched to round them up, so its SILK and hybrid encodes diverged from
+  stock libopus 1.3.1 within a few frames; they now match it packet for packet.
+- Upstream's tests, which link C libopus, are not carried. Instead
+  [`kodecs-opus-harness`](../kodecs-opus-harness) checks this crate against C libopus 1.3.1,
+  bit for bit: decoding moq-audio's streams through loss, RFC 8251's vectors, encoding, and a
+  differential fuzz target.
 - No pointer subtraction across allocations. c2rust turned libopus's
   `OPUS_COPY`/`OPUS_MOVE` type check, `0*((dst)-(src))`, into
   `0 * dst.offset_from(src)`, which is undefined behavior when the two point

@@ -14,6 +14,8 @@ mod encoder;
 mod error;
 mod multistream;
 pub mod packet;
+#[cfg(test)]
+mod spike;
 
 pub use encoder::{Application, Encoder, Signal};
 pub use error::Error;

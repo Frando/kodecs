@@ -1,0 +1,44 @@
+# kodecs-opus-harness
+
+Checks Opus implementations against C libopus, bit for bit. Unpublished: it loads C libopus
+and depends on candidate crates, which no user of `kodecs-opus` should build.
+
+Every implementation sits behind one `Decode` and `Encode` trait pair: kodecs-opus, C libopus
+1.3.1 and 1.6.1, and [opus-pure](https://crates.io/crates/opus-pure). Each is held to the C
+release it ports. [CANDIDATES.md](CANDIDATES.md) compares them for the opus-safe epic.
+
+## What it checks
+
+`just test` runs, inside the dev shell:
+
+- `tests/decode.rs`: kodecs-opus decodes the streams moq-audio's encoder produces (SILK,
+  hybrid, CELT; mono, stereo, 5.1; DTX; 10, 20, and 60 ms) exactly as C libopus 1.3.1 does,
+  clean, through isolated, burst, and long losses, across a reset, and with an output gain.
+- `tests/encode.rs`: kodecs-opus encodes moq-audio's settings into the same packets as C
+  libopus 1.3.1.
+- `tests/vectors.rs`: kodecs-opus passes RFC 8251's test vectors under `opus_compare`, mono and
+  stereo, and decodes them exactly as C libopus 1.3.1 does.
+- `fuzz::tests`: the committed fuzz regressions and seeds decode alike in both.
+
+The streams are generated speech and music (`src/stream.rs`), encoded by C libopus 1.3.1, so
+the tests need no recorded audio.
+
+## The rest
+
+```bash
+cargo run --release -p kodecs-opus-harness --example report  # every implementation against its C release
+cargo bench -p kodecs-opus-harness --bench opus              # swole benchmarks, decode and encode
+just fuzz opus_decode                                        # kodecs-opus's decoder against C 1.3.1
+```
+
+The benchmarks are swole `#[bench]` targets, one case per implementation and stream, each a
+whole stream per call; `swole sim` counts their instructions.
+
+## C libopus
+
+The Nix dev shell builds C libopus 1.3.1 and 1.6.1 from the official tarballs without SIMD or
+runtime CPU detection, as kodecs-opus's c2rust input was, and without floating-point
+contraction, which Rust never does. It exports each shared library's path
+(`KODECS_LIBOPUS_1_3_1`, `KODECS_LIBOPUS_1_6_1`), 1.3.1's `opus_compare`
+(`KODECS_OPUS_COMPARE`), and RFC 8251's vectors (`KODECS_OPUS_TESTVECTORS`). The harness loads
+each library at runtime, so both releases share one process, and panics without them.
