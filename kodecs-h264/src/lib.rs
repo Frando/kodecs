@@ -10,14 +10,14 @@
 //!
 //! ```
 //! // libx264's Constrained Baseline SPS for 64x64 pictures at 30 fps.
-//! let sps = k264::Sps::parse(&[
+//! let sps = kodecs_h264::Sps::parse(&[
 //!     0x67, 0x42, 0xc0, 0x0a, 0xd9, 0x04, 0x26, 0xc0, 0x44, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00,
 //!     0xf0, 0x3c, 0x48, 0x99, 0x20,
 //! ])?;
 //! assert_eq!((sps.width(), sps.height()), (64, 64));
 //! assert!(sps.frame_mbs_only_flag);
 //! assert_eq!(sps.vui_parameters.time_scale, 60);
-//! # Ok::<(), k264::Error>(())
+//! # Ok::<(), kodecs_h264::Error>(())
 //! ```
 
 mod bits;

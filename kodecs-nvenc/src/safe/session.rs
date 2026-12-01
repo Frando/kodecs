@@ -31,7 +31,7 @@ use crate::{
 ///
 /// ```compile_fail,E0277
 /// fn is_send<T: Send>() {}
-/// is_send::<nvenk::Session>();
+/// is_send::<kodecs_nvenc::Session>();
 /// ```
 pub struct Session {
 	pub(crate) encoder: Arc<Encoder>,
@@ -82,7 +82,7 @@ impl Session {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{
 	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
 	/// #         NV_ENC_CODEC_H264_GUID,
@@ -177,7 +177,7 @@ impl Session {
 	/// submission owns it:
 	///
 	/// ```compile_fail,E0382
-	/// # use nvenk::{Bitstream, Buffer, EncodePictureParams, Session};
+	/// # use kodecs_nvenc::{Bitstream, Buffer, EncodePictureParams, Session};
 	/// fn submit(session: &mut Session, input: Buffer, output: Bitstream) {
 	///     let pending = session.encode_picture(input, output, EncodePictureParams::default()).unwrap();
 	///     drop(input);
@@ -194,7 +194,7 @@ impl Session {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{
 	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
 	/// #         NV_ENC_CODEC_H264_GUID,

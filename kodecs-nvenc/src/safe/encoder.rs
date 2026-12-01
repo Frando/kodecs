@@ -88,7 +88,7 @@ impl Encoder {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::Encoder;
+	/// # use kodecs_nvenc::Encoder;
 	/// let cuda_ctx = CudaContext::new(0).unwrap();
 	/// let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
 	/// ```
@@ -135,7 +135,7 @@ impl Encoder {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{sys::nvEncodeAPI::NV_ENC_CODEC_H264_GUID, Encoder};
+	/// # use kodecs_nvenc::{sys::nvEncodeAPI::NV_ENC_CODEC_H264_GUID, Encoder};
 	/// # let cuda_ctx = CudaContext::new(0).unwrap();
 	/// let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
 	/// let encode_guids = encoder.get_encode_guids().unwrap();
@@ -172,7 +172,7 @@ impl Encoder {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{NV_ENC_CODEC_H264_GUID, NV_ENC_PRESET_P1_GUID},
 	/// #     Encoder,
 	/// # };
@@ -225,7 +225,7 @@ impl Encoder {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{NV_ENC_CODEC_H264_GUID, NV_ENC_H264_PROFILE_HIGH_GUID},
 	/// #     Encoder,
 	/// # };
@@ -278,7 +278,7 @@ impl Encoder {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{NV_ENC_BUFFER_FORMAT, NV_ENC_CODEC_H264_GUID},
 	/// #     Encoder,
 	/// # };
@@ -337,7 +337,7 @@ impl Encoder {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{
 	/// #         NV_ENC_CODEC_H264_GUID,
 	/// #         NV_ENC_PRESET_P1_GUID,
@@ -405,7 +405,7 @@ impl Encoder {
 	///
 	/// ```no_run
 	/// # use cudarc::driver::CudaContext;
-	/// # use nvenk::{
+	/// # use kodecs_nvenc::{
 	/// #     sys::nvEncodeAPI::{
 	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
 	/// #         NV_ENC_CODEC_H264_GUID,
