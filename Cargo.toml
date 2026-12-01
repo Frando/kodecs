@@ -1,6 +1,6 @@
 [workspace]
 # Each crate moves in from moq-dev/moq under a directory of its own name.
-members = ["k4l"]
+members = ["kodecs-v4l"]
 resolver = "3"
 
 [workspace.package]

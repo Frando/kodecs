@@ -20,7 +20,7 @@ impl Timestamp {
 	/// # Example
 	///
 	/// ```
-	/// use k4l::timestamp::Timestamp;
+	/// use kodecs_v4l::timestamp::Timestamp;
 	/// let ts = Timestamp::new(5, 5);
 	/// ```
 	pub fn new(sec: time_t, usec: time_t) -> Self {

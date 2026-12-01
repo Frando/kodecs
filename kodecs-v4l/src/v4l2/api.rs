@@ -53,7 +53,7 @@ mod detail {
 /// # Example
 ///
 /// ```
-/// use k4l::v4l2;
+/// use kodecs_v4l::v4l2;
 ///
 /// let fd = v4l2::open("/dev/video0", libc::O_RDWR);
 /// ```
@@ -90,8 +90,8 @@ pub fn open<P: AsRef<Path>>(path: P, flags: i32) -> io::Result<OwnedFd> {
 /// use std::mem;
 /// use std::os::fd::AsRawFd;
 ///
-/// use k4l::sys::*;
-/// use k4l::v4l2;
+/// use kodecs_v4l::sys::*;
+/// use kodecs_v4l::v4l2;
 ///
 /// let fd = v4l2::open("/dev/video0", libc::O_RDWR);
 /// let mut v4l2_caps: v4l2_capability;
@@ -142,7 +142,7 @@ pub unsafe fn ioctl(
 /// ```
 /// use std::os::fd::AsRawFd;
 /// use std::ptr;
-/// use k4l::v4l2;
+/// use kodecs_v4l::v4l2;
 ///
 /// let fd = v4l2::open("/dev/video0", libc::O_RDWR);
 /// if let Ok(fd) = fd {
@@ -191,7 +191,7 @@ pub unsafe fn mmap(
 /// ```
 /// use std::os::fd::AsRawFd;
 /// use std::ptr;
-/// use k4l::v4l2;
+/// use kodecs_v4l::v4l2;
 ///
 /// let fd = v4l2::open("/dev/video0", libc::O_RDWR);
 /// if let Ok(fd) = fd {

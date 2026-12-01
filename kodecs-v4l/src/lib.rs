@@ -38,9 +38,9 @@
 //! Here is a very brief example of streaming I/O with memory mapped buffers:
 //!
 //! ```no_run
-//! use k4l::buffer::Type;
-//! use k4l::io::traits::CaptureStream;
-//! use k4l::prelude::*;
+//! use kodecs_v4l::buffer::Type;
+//! use kodecs_v4l::io::traits::CaptureStream;
+//! use kodecs_v4l::prelude::*;
 //!
 //! let mut dev = Device::new(0).expect("Failed to open device");
 //!

@@ -28,7 +28,7 @@ impl Device {
 	/// # Example
 	///
 	/// ```
-	/// use k4l::device::Device;
+	/// use kodecs_v4l::device::Device;
 	/// let dev = Device::new(0);
 	/// ```
 	pub fn new(index: usize) -> io::Result<Self> {
@@ -50,7 +50,7 @@ impl Device {
 	/// # Example
 	///
 	/// ```
-	/// use k4l::device::Device;
+	/// use kodecs_v4l::device::Device;
 	/// let dev = Device::with_path("/dev/video0");
 	/// ```
 	pub fn with_path<P: AsRef<Path>>(path: P) -> io::Result<Self> {

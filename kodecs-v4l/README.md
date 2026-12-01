@@ -1,4 +1,4 @@
-# k4l
+# kodecs-v4l
 
 Safe Rust bindings for the kernel's Video4Linux 2 API. MoQ's `moq-video` uses
 them for camera capture and the memory-to-memory hardware codecs most ARM SoCs

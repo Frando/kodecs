@@ -30,7 +30,7 @@ jobs:
             accept-flake-config = true
             max-jobs = auto
 
-      # k4l's vivid tests stream from the kernel's virtual camera, a module load
+      # kodecs-v4l's vivid tests stream from the kernel's virtual camera, a module load
       # no merge queue runner should make. Azure kernels from 7.0 ship vivid in
       # the base modules package and have no linux-modules-extra; older ones
       # split it out there.

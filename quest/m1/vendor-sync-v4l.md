@@ -1,11 +1,11 @@
-# [XS] k4l has every libv4l-rs fix it needs
+# [XS] kodecs-v4l has every libv4l-rs fix it needs
 
 ## Goal
 
-k4l carries every fix
+kodecs-v4l carries every fix
 [raymanfx/libv4l-rs](https://github.com/raymanfx/libv4l-rs) has landed since
 the last check, each ported with its test or recorded as not applying, and
-`k4l/README.md`'s `Upstream` section names the newest upstream commit
+`kodecs-v4l/README.md`'s `Upstream` section names the newest upstream commit
 checked.
 
 ## Plan

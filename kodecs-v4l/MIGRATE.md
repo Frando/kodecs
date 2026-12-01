@@ -1,11 +1,11 @@
-# Migrating k4l
+# Migrating kodecs-v4l
 
 How to update your code for each breaking change, newest first.
 
 ## Unreleased
 
-`moq-v4l` is now `k4l`, published from [moq-dev/kodecs](https://github.com/moq-dev/kodecs).
-Replace `moq-v4l = "0.1"` with `k4l = "0.1"` in `Cargo.toml` and `moq_v4l::` with `k4l::` in code.
+`moq-v4l` is now `kodecs-v4l`, published from [moq-dev/kodecs](https://github.com/moq-dev/kodecs).
+Replace `moq-v4l = "0.1"` with `kodecs-v4l = "0.1"` in `Cargo.toml` and `moq_v4l::` with `kodecs_v4l::` in code.
 
 Changes since `moq-v4l` 0.1.0:
 

@@ -34,9 +34,9 @@ impl Stream {
 	/// # Example
 	///
 	/// ```
-	/// use k4l::buffer::Type;
-	/// use k4l::device::Device;
-	/// use k4l::io::userptr::Stream;
+	/// use kodecs_v4l::buffer::Type;
+	/// use kodecs_v4l::device::Device;
+	/// use kodecs_v4l::io::userptr::Stream;
 	///
 	/// let dev = Device::new(0);
 	/// if let Ok(dev) = dev {
