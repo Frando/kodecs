@@ -1,6 +1,6 @@
 use std::{fmt, str};
 
-#[derive(Debug, Default, Copy, Clone, Eq)]
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
 /// Four character code representing a pixelformat
 pub struct FourCC {
 	pub repr: [u8; 4],
@@ -44,12 +44,6 @@ impl fmt::Display for FourCC {
 			write!(f, "{}", string)?;
 		}
 		Ok(())
-	}
-}
-
-impl PartialEq for FourCC {
-	fn eq(&self, other: &FourCC) -> bool {
-		self.repr.iter().zip(other.repr.iter()).all(|(a, b)| a == b)
 	}
 }
 
