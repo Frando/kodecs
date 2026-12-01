@@ -16,6 +16,12 @@ platform backends (AudioToolbox, Media Foundation).
 ## Plan
 
 Decided 2026-12-01 (maintainer, /quest-run,
+[moq-dev/moq#10050](https://github.com/moq-dev/moq/pull/10050)): ✅ no `kopus`
+pointer release: `kopus` was never published, so Opus ships first as
+`kodecs-opus` (rejected: publishing a `kopus` placeholder to reserve the name).
+This supersedes the pointer part of the rename decision below.
+
+Decided 2026-12-01 (maintainer, /quest-run,
 [moq-dev/moq#10050](https://github.com/moq-dev/moq/pull/10050)): ✅ every
 kodecs crate is renamed to `kodecs-<codec>` before it is published, so `kopus`
 publishes as `kodecs-opus`, starting at 0.1.0 (rejected: keeping `kopus`'s
