@@ -191,7 +191,8 @@ dependencies = [
 [[package]]
 name = "kio"
 version = "0.7.0"
-source = "git+https://github.com/moq-dev/moq?rev=69b0e74e8153d9d5823fdd10f02fa712c2ed094a#69b0e74e8153d9d5823fdd10f02fa712c2ed094a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "160f8bb992df2bb176b539d8984d98775cc74305912970f4c5408c81c006c567"
 dependencies = [
  "crossbeam-epoch",
  "futures",
