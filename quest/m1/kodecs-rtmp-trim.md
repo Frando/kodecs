@@ -9,6 +9,8 @@ production does. Breaking changes ship as one version with a `MIGRATE.md`.
 
 ## Plan
 
+Decided 2026-12-01 (maintainer, /quest-run): ✅ trim the unused public API now, with the private simplification, as one 0.2.0 (rejected: private simplification only).
+
 Found by the code audit ([moq-dev/kodecs#23](https://github.com/moq-dev/kodecs/pull/23)) (2026-11-30), which lifted the
 crate's blanket lint allow and fixed only private, mechanical findings.
 moq-dev/moq reaches the crate through
@@ -73,9 +75,3 @@ Public, breaking:
 
 Check moq-dev/moq with a local `[patch.crates-io]` that never lands, then bump
 the version there.
-
-## Waiting
-
-- Maintainer: kodecs-rtmp has public API nothing uses (dead event and error variants, owned AMF0 getters, a duplicate publish-mode enum, infallible `Result`s). Ship the breaking trim with the private simplification?
-  - Trim the API now (Recommended) - one 0.2.0 while moq's only consumer is still an open PR that matches no error variant; every later consumer makes it costlier
-  - Private simplification only - keeps 0.1.x compatible; the dead variants stay public and documented

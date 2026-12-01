@@ -9,6 +9,8 @@ of truncating. Breaking changes ship as one version with a `MIGRATE.md` entry.
 
 ## Plan
 
+Decided 2026-12-01 (maintainer, /quest-run): ✅ delete all of it: userptr, `Output`/`OutputStream`, frame size and interval enumeration, and `Format`'s colour enums (rejected: userptr and `Output` only; keep the API and fix it).
+
 Found by the code audit ([moq-dev/kodecs#23](https://github.com/moq-dev/kodecs/pull/23)) (2026-11-30). moq-dev/moq's
 `main` still uses its in-tree `moq-v4l`, whose API matches; it uses `Device`
 (`new`, `with_path`, `query_caps`, `handle`), `Capabilities`, `context`,
@@ -38,9 +40,12 @@ Unused by any consumer:
   `Node::new` becomes `pub(crate)`.
 - `Format`'s `field_order`, `colorspace`, `quantization`, `transfer`, and
   `flags`, with their four enum modules (about 240 lines). moq reads only size,
-  stride, and fourcc. These enums are where
-  [v4l-hardening](/quest/m1/v4l-hardening.md)'s `From<v4l2_pix_format>` panics
-  live; raw `u32` codes would replace its `TryFrom` and `MIGRATE.md` work.
+  stride, and fourcc. v4l-hardening
+  ([moq-dev/kodecs#21](https://github.com/moq-dev/kodecs/pull/21)) made
+  `Format`'s conversion from `v4l2_pix_format` a `TryFrom` only because of
+  these enums; with them gone it is infallible again, so return it to `From`
+  and rewrite #21's `kodecs-v4l 0.1 -> 0.2` `MIGRATE.md` entry to describe the
+  removed fields instead, if 0.2 is still unpublished.
 
 Private, landing with it:
 
@@ -52,14 +57,11 @@ Private, landing with it:
   and `lib.rs` lists a DMA backend that doesn't exist and its example takes
   `&mut dev` for a `&Device` parameter.
 
-[v4l-hardening](/quest/m1/v4l-hardening.md) owns the driver-input panics; its
-plan misses two in `enum_devices` (`context.rs`): `to_str().unwrap()` on a
-non-UTF-8 `/dev` name, and the unwraps before `Node::index`'s digit parse. Hand
-them to it if it is still open, or fix them here.
-
-## Waiting
-
-- Maintainer: kodecs-v4l's userptr I/O, `Output` trait and `OutputStream`, frame-size and frame-interval enumeration, and `Format`'s colour fields have no consumer. Delete them (breaking), or keep and harden them?
-  - Delete all of them (Recommended) - about 1,000 lines gone, and v4l-hardening's userptr test and `TryFrom` change become unnecessary; re-add from upstream if a consumer appears
-  - Delete userptr and `Output` only - keeps the enumeration helpers (fixed to stop on `EINVAL` and return other errors) and colour enums (hardened by v4l-hardening) for future capture UIs
-  - Keep the API and fix it - no break; every fix lands on code nothing runs
+Also delete what v4l-hardening
+([moq-dev/kodecs#21](https://github.com/moq-dev/kodecs/pull/21)) added to the
+deleted code: userptr's start-failure handling and its two vivid tests in
+`io/userptr/stream.rs`, `unknown_codes_are_errors`
+in `format/mod.rs`, and the `format::Flags` line of
+`kernel_flags_survive_conversion` in `lib.rs`. Keep `io::vivid_node`, which the
+mmap capture tests use. #21 already fixed the two `enum_devices` unwraps
+(`context.rs`) the code audit had found; nothing remains here for them.

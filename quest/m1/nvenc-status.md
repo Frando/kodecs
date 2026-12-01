@@ -8,6 +8,8 @@ calls a fake driver function returning an unlisted code and gets an error.
 
 ## Plan
 
+Decided 2026-12-01 (maintainer, /quest-run): ✅ change `cuvid::Api`'s public return type to a status newtype, breaking (rejected: keep `CUresult`).
+
 Found by the code audit ([moq-dev/kodecs#23](https://github.com/moq-dev/kodecs/pull/23)) (2026-11-30). The NVENC
 function types in `safe/api.rs` return `NVENCSTATUS`, a `#[repr(u32)]` enum
 (`sys/linux_sys/nvEncodeAPI.rs`), and `cuvid.rs`'s return cudarc's
@@ -19,13 +21,10 @@ behavior the moment it is returned.
   returning `u32` (same ABI) and convert the `NV_ENCODE_API_FUNCTION_LIST` fields with `transmute` at
   load, then map the integer to `NVENCSTATUS` or an "unknown status" error.
   Private; the `sys` types stay as generated.
-- NVDEC: `cuvid::Api`'s fields are public and typed to return `CUresult`, so
-  returning `u32` there is breaking; take the decision below.
+- NVDEC: `cuvid::Api`'s public fields return a `#[repr(transparent)]` status
+  newtype over `u32` instead of `CUresult`, with a conversion to `CUresult` or
+  an "unknown status" error. Breaking: ship it as the next minor version with a
+  `MIGRATE.md` entry, and convert at each call in moq-video's NVDEC backend
+  when moq bumps it.
 - Record in `sys/mod.rs` that the bindgen config should emit these as
   constants or newtypes when the bindings are next regenerated.
-
-## Waiting
-
-- Maintainer: `kodecs_nvenc::cuvid::Api`'s public function pointers return cudarc's `CUresult` enum, which is undefined behavior if a driver returns a code it doesn't list. Fix it by changing their return type (breaking), or keep them?
-  - Return a status newtype (Recommended) - closes the UB for NVDEC too; moq-video's NVDEC backend converts at each call
-  - Keep `CUresult` - no break; NVDEC stays exposed to new driver codes

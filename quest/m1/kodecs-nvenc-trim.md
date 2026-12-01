@@ -9,6 +9,8 @@ entry.
 
 ## Plan
 
+Decided 2026-12-01 (maintainer, /quest-run): ✅ return the picture type from `Submission::finish` and delete `BitstreamLock`'s other getters (rejected: delete all four getters).
+
 Found by the code audit ([moq-dev/kodecs#23](https://github.com/moq-dev/kodecs/pull/23)) (2026-11-30), which already
 dropped the 15 NVENC table entries nothing called and lifted the crate-wide lint
 allow. moq-dev/moq's `main` still uses its in-tree `moq-nvenc`, whose API
@@ -24,7 +26,9 @@ Public, unused by moq:
   `Buffer::try_lock`, `Bitstream::try_lock`, and the unsafe `BufferLock::write`.
 - `BitstreamLock::{frame_index, timestamp, duration, picture_type}`: no caller
   reaches them, because `Submission::finish` returns only bytes, and moq parses
-  the Annex B stream to find keyframes instead.
+  the Annex B stream to find keyframes instead. `finish` returns the picture
+  type with the bytes, and the four getters go; moq's NVENC path can then drop
+  its keyframe scan when it bumps the version.
 - `NVENCSTATUS::{result, result_without_string}`: make them `pub(crate)`. A
   trait impl can't be private, so replace `From<NVENCSTATUS> for ErrorKind`,
   which hits `unreachable!` on success, with a private helper
@@ -44,9 +48,3 @@ Private:
   `Result<EntryPoints, LoadError>` to `load_with`.
 - `EncoderInitParams::encode_config` writes `param.encodeConfig`, which
   `start_session` overwrites.
-
-## Waiting
-
-- Maintainer: `BitstreamLock`'s frame index, timestamp, duration, and picture type are public but unreachable, since `Submission::finish` returns only the bitstream bytes. Expose them or delete them?
-  - Return the picture type from `finish` (Recommended) - moq's NVENC path drops its Annex B keyframe scan; the other three getters go
-  - Delete all four getters - smallest API; moq keeps parsing the bitstream for keyframes
