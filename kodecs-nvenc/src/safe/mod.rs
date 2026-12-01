@@ -1,7 +1,4 @@
-//! Safe wrapper around the raw bindings.
-//!
-//! Largely unfinished, so you might still have to dip into
-//! [`sys`](crate::sys) for the missing functionality.
+//! Safe wrapper around the raw bindings; drop to [`sys`](crate::sys) for what it doesn't cover.
 
 mod api;
 mod buffer;

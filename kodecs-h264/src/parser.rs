@@ -202,7 +202,7 @@ pub struct RefPicMarking {
 	/// picture as specified in Table 7-8.
 	pub adaptive_ref_pic_marking_mode_flag: bool,
 
-	/// An Vec with additional data used in the marking process.
+	/// A Vec with additional data used in the marking process.
 	pub inner: Vec<RefPicMarkingInner>,
 }
 
@@ -215,7 +215,6 @@ pub struct SliceHeader {
 	/// Specifies the coding type of the slice according to Table 7-6.
 	pub slice_type: SliceType,
 
-	// Specifies the picture parameter set in use
 	/// `pic_parameter_set_id`.
 	pub pic_parameter_set_id: u8,
 
@@ -248,8 +247,8 @@ pub struct SliceHeader {
 	/// `log2_max_pic_order_cnt_lsb_minus4` + 4 bits.
 	pub pic_order_cnt_lsb: u16,
 
-	///  Specifies the picture order count difference between the bottom field
-	///  and the top field of a coded frame as follows
+	/// Specifies the picture order count difference between the bottom field
+	/// and the top field of a coded frame.
 	pub delta_pic_order_cnt_bottom: i32,
 
 	/// The first entry specifies the picture order count difference from the
@@ -264,13 +263,13 @@ pub struct SliceHeader {
 	pub pic_order_cnt_bit_size: usize,
 
 	/// Shall be equal to 0 for slices and slice data partitions belonging to
-	/// the primary coded picture. The value of `redundant_pic_cnt shall` be
+	/// the primary coded picture. The value of `redundant_pic_cnt` shall be
 	/// greater than 0 for coded slices or coded slice data partitions of a
 	/// redundant coded picture
 	pub redundant_pic_cnt: u8,
 
 	/// Specifies the method used in the decoding process to derive motion
-	/// vectors and reference indices for inter prediction >
+	/// vectors and reference indices for inter prediction.
 	pub direct_spatial_mv_pred_flag: bool,
 
 	/// If set, specifies that the syntax element `num_ref_idx_l0_active_minus1`
@@ -904,6 +903,11 @@ impl Sps {
 	///
 	/// See 7-19 through 7-22 in the specification.
 	fn crop_unit_x_y(&self) -> (u32, u32) {
+		// A profile that doesn't code `chroma_format_idc` infers 4:2:0 (7.4.2.1.1), whatever
+		// a hand-built SPS holds.
+		if !codes_chroma_format(self.profile_idc) {
+			return (2, 2 * (2 - u32::from(self.frame_mbs_only_flag)));
+		}
 		match self.chroma_array_type() {
 			0 => (1, 2 - u32::from(self.frame_mbs_only_flag)),
 			_ => {
@@ -956,7 +960,9 @@ impl Sps {
 		Level::try_from(self.level_idc).ok()
 	}
 
-	/// `MaxDpbFrames` (A.3.1), `None` when the level is unknown.
+	/// The DPB size in frames: the larger of the level's `MaxDpbFrames` (A.3.1) and
+	/// `max_num_ref_frames`, or `max(1, max_dec_frame_buffering)` when the VUI carries
+	/// bitstream restrictions. `None` when the level is unknown.
 	pub fn max_dpb_frames(&self) -> Option<usize> {
 		let mut max_dpb_frames = std::cmp::max(self.level_dpb_frames()?, self.max_num_ref_frames.into());
 
@@ -971,8 +977,8 @@ impl Sps {
 	fn level_limits(&self) -> Option<Level> {
 		let level = self.level()?;
 		let profile = self.profile_idc;
-		// A.3.1 and A.3.2: Level 1b for Baseline, Constrained Baseline and Main
-		// profile if level_idc == 11 and constraint_set3_flag == 1
+		// A.3.1 and A.3.2: Level 1b for Baseline, Constrained Baseline, Main and
+		// Extended profile if level_idc == 11 and constraint_set3_flag == 1
 		if level == Level::L1_1 && matches!(profile, 66 | 77 | 88) && self.constraint_set3_flag {
 			return Some(Level::L1B);
 		}
@@ -1052,7 +1058,7 @@ impl Sps {
 	}
 }
 
-// TODO: Replace with builder
+// Hand-written: `[i32; 255]` has no `Default`.
 impl Default for Sps {
 	fn default() -> Self {
 		Self {
@@ -1100,9 +1106,20 @@ impl Default for Sps {
 	}
 }
 
+/// Whether an SPS of `profile_idc` codes `chroma_format_idc` (7.3.2.1.1); the rest infer 4:2:0.
+pub(crate) fn codes_chroma_format(profile_idc: u8) -> bool {
+	matches!(
+		profile_idc,
+		100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
+	)
+}
+
 #[derive(Default)]
 /// Builds an [`Sps`] for an encoder.
-pub struct SpsBuilder(Sps);
+///
+/// The second field holds a [`frame_crop`](Self::frame_crop) in luma samples, converted to
+/// crop units at [`build`](Self::build) once the profile and chroma format are final.
+pub struct SpsBuilder(Sps, Option<[u32; 4]>);
 
 impl SpsBuilder {
 	/// Starts an SPS with every field zero and no VUI.
@@ -1130,6 +1147,7 @@ impl SpsBuilder {
 
 	/// Crops output pictures by offsets in crop units (7.4.2.1.1).
 	pub fn frame_crop_offsets(mut self, top: u32, bottom: u32, left: u32, right: u32) -> Self {
+		self.1 = None;
 		self.0.frame_cropping_flag = true;
 		self.0.frame_crop_top_offset = top;
 		self.0.frame_crop_bottom_offset = bottom;
@@ -1139,19 +1157,10 @@ impl SpsBuilder {
 	}
 
 	/// Crops output pictures by counts of luma samples.
-	pub fn frame_crop(self, top: u32, bottom: u32, left: u32, right: u32) -> Self {
-		let sub_width_c = if self.0.chroma_format_idc > 2 { 1 } else { 2 };
-		let sub_height_c = if self.0.chroma_format_idc > 1 { 1 } else { 2 };
-
-		let crop_unit_x = sub_width_c;
-		let crop_unit_y = sub_height_c * (if self.0.frame_mbs_only_flag { 1 } else { 2 });
-
-		self.frame_crop_offsets(
-			top / crop_unit_y,
-			bottom / crop_unit_y,
-			left / crop_unit_x,
-			right / crop_unit_x,
-		)
+	pub fn frame_crop(mut self, top: u32, bottom: u32, left: u32, right: u32) -> Self {
+		self.0.frame_cropping_flag = true;
+		self.1 = Some([top, bottom, left, right]);
+		self
 	}
 
 	/// Sets the picture size in luma samples, cropping the coded macroblocks down to it.
@@ -1315,7 +1324,8 @@ impl SpsBuilder {
 		self = self.vui_parameters_present();
 		// important to set these before setting the restriction flag as max_num_reorder_frames
 		// only produces the default values we need when that flag is false
-		// The level the builder was given is always a known one.
+		// Without a known level (`level_idc` never set), this falls back to 0 reorder frames
+		// and a DPB of 0, which E.2.1 does not infer; set the level first.
 		self.0.vui_parameters.max_num_reorder_frames = self.0.max_num_reorder_frames().unwrap_or_default();
 		self.0.vui_parameters.max_dec_frame_buffering = self.0.vui_parameters.max_num_reorder_frames;
 		self.0.vui_parameters.bitstream_restriction_flag = true;
@@ -1399,7 +1409,14 @@ impl SpsBuilder {
 	}
 
 	/// Finishes the builder.
-	pub fn build(self) -> Arc<Sps> {
+	pub fn build(mut self) -> Arc<Sps> {
+		if let Some([top, bottom, left, right]) = self.1 {
+			let (crop_unit_x, crop_unit_y) = self.0.crop_unit_x_y();
+			self.0.frame_crop_top_offset = top / crop_unit_y;
+			self.0.frame_crop_bottom_offset = bottom / crop_unit_y;
+			self.0.frame_crop_left_offset = left / crop_unit_x;
+			self.0.frame_crop_right_offset = right / crop_unit_x;
+		}
 		Arc::new(self.0)
 	}
 }
@@ -1530,7 +1547,7 @@ pub struct Vui {
 	/// conformance) are present.
 	pub nal_hrd_parameters_present_flag: bool,
 	/* if nal_hrd_parameters_present_flag */
-	/// The NAL HDR parameters
+	/// The NAL HRD parameters
 	pub nal_hrd_parameters: Hrd,
 	/// Specifies that VCL HRD parameters (pertaining to all bitstream
 	/// conformance) are present.
@@ -1971,7 +1988,7 @@ impl Parser {
 
 	fn parse_sps_scaling_lists(r: &mut BitReader, sps: &mut Sps) -> Result<()> {
 		let scaling_lists4x4 = &mut sps.scaling_lists_4x4;
-		let scaling_lisst8x8 = &mut sps.scaling_lists_8x8;
+		let scaling_list8x8 = &mut sps.scaling_lists_8x8;
 
 		// Parse scaling_list4x4
 		for i in 0..6 {
@@ -1995,13 +2012,13 @@ impl Parser {
 			let seq_scaling_list_present_flag = r.read_bit()?;
 			if seq_scaling_list_present_flag {
 				let mut use_default = false;
-				Parser::parse_scaling_list(r, &mut scaling_lisst8x8[i], &mut use_default)?;
+				Parser::parse_scaling_list(r, &mut scaling_list8x8[i], &mut use_default)?;
 
 				if use_default {
-					Parser::fill_default_scaling_list_8x8(&mut scaling_lisst8x8[i], i);
+					Parser::fill_default_scaling_list_8x8(&mut scaling_list8x8[i], i);
 				}
 			} else {
-				Parser::fill_fallback_scaling_list_8x8(scaling_lisst8x8, i, &DEFAULT_8X8_INTRA, &DEFAULT_8X8_INTER);
+				Parser::fill_fallback_scaling_list_8x8(scaling_list8x8, i, &DEFAULT_8X8_INTRA, &DEFAULT_8X8_INTER);
 			}
 		}
 		Ok(())
@@ -2246,20 +2263,7 @@ impl Parser {
 		sps.level_idc = r.read_bits(8)?;
 		sps.seq_parameter_set_id = r.read_ue_max(31)?;
 
-		if sps.profile_idc == 100
-			|| sps.profile_idc == 110
-			|| sps.profile_idc == 122
-			|| sps.profile_idc == 244
-			|| sps.profile_idc == 44
-			|| sps.profile_idc == 83
-			|| sps.profile_idc == 86
-			|| sps.profile_idc == 118
-			|| sps.profile_idc == 128
-			|| sps.profile_idc == 138
-			|| sps.profile_idc == 139
-			|| sps.profile_idc == 134
-			|| sps.profile_idc == 135
-		{
+		if codes_chroma_format(sps.profile_idc) {
 			sps.chroma_format_idc = r.read_ue_max(3)?;
 			if sps.chroma_format_idc == 3 {
 				sps.separate_colour_plane_flag = r.read_bit()?;
@@ -2543,7 +2547,7 @@ impl Parser {
 			pt.luma_weight_l0[usize::from(i)] = default_luma_weight;
 		}
 
-		// When luma_weight_l1_flag is equal to 1, luma_weight_l1[i] shall be
+		// When luma_weight_l1_flag is equal to 0, luma_weight_l1[i] shall be
 		// inferred to be equal to 2 ^ luma_log2_weight_denom for
 		// RefPicList1[i].
 		if header.slice_type.is_b() {
@@ -2865,6 +2869,49 @@ mod tests {
 		let mut bytes = Vec::new();
 		sps.write(3, &mut bytes)?;
 		Sps::parse(&bytes[4..])
+	}
+
+	/// 7-19 to 7-22: the builder's luma crop survives a round trip at the crop unit the
+	/// bitstream signals, whatever order the setters ran in.
+	#[test]
+	fn frame_crop_uses_the_signalled_chroma_format() {
+		let visible = |sps: &Sps| {
+			let parsed = round_trip(sps).expect("the SPS parses");
+			assert_eq!(parsed.visible_rectangle(), sps.visible_rectangle());
+			parsed.visible_rectangle().max
+		};
+
+		// 7-19 and 7-20: monochrome High crops in single luma samples.
+		let mono = SpsBuilder::new()
+			.profile_idc(Profile::High)
+			.resolution(100, 66)
+			.chroma_format_idc(0)
+			.frame_mbs_only_flag(true)
+			.build();
+		assert_eq!((mono.frame_crop_right_offset, mono.frame_crop_bottom_offset), (12, 14));
+		assert_eq!(visible(&mono), Point { x: 100, y: 66 });
+
+		// Main doesn't code chroma_format_idc, so a decoder infers 4:2:0's pairs even
+		// though the builder left it at 0.
+		let main = SpsBuilder::new()
+			.profile_idc(Profile::Main)
+			.frame_mbs_only_flag(true)
+			.resolution(1920, 1080)
+			.build();
+		assert_eq!(main.frame_crop_bottom_offset, 4);
+		assert_eq!(visible(&main), Point { x: 1920, y: 1080 });
+	}
+
+	/// A failed write appends nothing, rather than leaving half a NAL unit.
+	#[test]
+	fn a_failed_write_appends_nothing() {
+		let sps = SpsBuilder::new().chroma_format_idc(1).frame_mbs_only_flag(true).build();
+		let mut pps = (*PpsBuilder::new(sps).build()).clone();
+		pps.num_slice_groups_minus1 = 1;
+
+		let mut out = vec![0xaa];
+		assert!(pps.write(3, &mut out).is_err());
+		assert_eq!(out, [0xaa]);
 	}
 
 	/// 7.4.2.1.1.1: a scaling list delta outside its range fails the SPS.

@@ -14,9 +14,8 @@
 //! - independent per-CSID message assembly with bounded connection state.
 //! - `sessions::ServerSession::set_connect_response_properties`, so a server
 //!   can advertise enhanced-RTMP capabilities in the connect `_result`.
-//! - guards against two reachable panics on malformed untrusted input (short
-//!   AMF0 command in `messages::types::amf0_command`, empty `onMetaData` array in
-//!   `sessions::server`).
+//! - a guard against a reachable panic on an empty `onMetaData` array in
+//!   `sessions::server`.
 //! - sessions stamp the messages they originate from [`kio`]'s ambient clock rather
 //!   than the host clock, so a simulated clock drives them in tests.
 //!
@@ -43,16 +42,12 @@
 //! Advisory Database (both crate names), and RustSec advisory database had no
 //! published advisories for rml_rtmp or rml_amf0 on that date. Upstream has had
 //! no commits since the checked head.
-//!
-//! Kept close to upstream (its own tests included), so the crate opts out of the
-//! workspace's `-D warnings` clippy/rustdoc gate rather than churning the fork to
-//! satisfy our lints.
-#![allow(warnings, reason = "forked rml code")]
-#![allow(clippy::all, reason = "forked rml code")]
-#![allow(clippy::pedantic, reason = "forked rml code")]
-#![allow(clippy::nursery, reason = "forked rml code")]
-#![allow(rustdoc::all, reason = "forked rml code")]
 #![deny(clippy::disallowed_methods, clippy::disallowed_types)]
+#![expect(
+	clippy::new_without_default,
+	clippy::len_without_is_empty,
+	reason = "adding `Default` or `is_empty` grows the published API; quest/m1/kodecs-rtmp-trim.md decides it"
+)]
 
 pub mod amf0;
 
