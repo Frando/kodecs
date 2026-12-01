@@ -50,8 +50,21 @@ v4l2:
 bench *args:
 	swole bench "$@"
 
+# Prove kodecs-h264-spike's parsers and kernel contracts with Verus, in the flake's .#verus
+# shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
+# so elsewhere this skips, saying so, and the merge queue proves it.
+verify:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	if [ "$(uname -s)" != Linux ]; then
+		echo "just verify: skipped, as Verus runs only on Linux; the merge queue runs it" >&2
+		exit 0
+	fi
+	nix develop .#verus --command cargo verus verify --locked -p kodecs-h264-spike \
+		--target-dir "${CARGO_TARGET_DIR:-target}/verus"
+
 # The gate the merge queue runs (queue-build.yml); run it before pushing.
-ci: check test
+ci: check test verify
 
 # Fix what the checks can fix themselves.
 fix:

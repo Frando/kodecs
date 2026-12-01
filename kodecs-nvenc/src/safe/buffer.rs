@@ -542,7 +542,6 @@ pub struct BitstreamLock<'a> {
 	timestamp: u64,
 	duration: u64,
 	picture_type: NV_ENC_PIC_TYPE,
-	// TODO: other fields
 }
 
 impl BitstreamLock<'_> {

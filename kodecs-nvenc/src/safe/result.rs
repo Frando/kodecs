@@ -29,7 +29,7 @@ pub enum ErrorKind {
 	DeviceNotExist = 5,
 	/// One or more of the pointers passed to the API call is invalid.
 	InvalidPtr = 6,
-	/// The completion event passed in the [`EncodeAPI.encode_picture`]
+	/// The completion event passed in the `NvEncEncodePicture`
 	/// call is invalid.
 	InvalidEvent = 7,
 	/// One or more of the parameter passed to the API call is invalid.
@@ -40,13 +40,13 @@ pub enum ErrorKind {
 	/// to perform the requested operation.
 	OutOfMemory = 10,
 	/// The encoder has not been initialized with
-	/// [`EncodeAPI.initialize_encoder`] or that initialization has failed.
+	/// `NvEncInitializeEncoder` or that initialization has failed.
 	/// The client cannot allocate input or output buffers or do any encoding
 	/// related operation before successfully initializing the encoder.
 	EncoderNotInitialized = 11,
 	/// An unsupported parameter was passed by the client.
 	UnsupportedParam = 12,
-	/// The [`EncodeAPI.lock_bitstream`] failed to lock the output
+	/// The `NvEncLockBitstream` failed to lock the output
 	/// buffer. This happens when the client makes a non-blocking lock call
 	/// to access the output bitstream by passing the `doNotWait` flag.
 	/// This is not a fatal error and client should retry the same operation
@@ -57,30 +57,30 @@ pub enum ErrorKind {
 	NotEnoughBuffer = 14,
 	/// An invalid struct version was used by the client.
 	InvalidVersion = 15,
-	/// [`EncodeAPI.map_input_resource`] failed to map the client provided
+	/// `NvEncMapInputResource` failed to map the client provided
 	/// input resource.
 	MapFailed = 16,
 	/// The encode driver requires more input buffers to produce an output
-	/// bitstream. If this error is returned from [`EncodeAPI.encode_picture`],
+	/// bitstream. If this error is returned from `NvEncEncodePicture`,
 	/// this is not a fatal error. If the client is encoding with B frames
-	/// then, [`EncodeAPI.encode_picture`] might be buffering the input
+	/// then, `NvEncEncodePicture` might be buffering the input
 	/// frame for re-ordering.
 	///
 	/// A client operating in synchronous mode cannot call
-	/// [`EncodeAPI.lock_bitstream`] on the output bitstream buffer if
-	/// [`EncodeAPI.encode_picture`] returned this variant. The client must
+	/// `NvEncLockBitstream` on the output bitstream buffer if
+	/// `NvEncEncodePicture` returned this variant. The client must
 	/// continue providing input frames until encode driver returns
 	/// successfully. After a success the client
-	/// can call [`EncodeAPI.lock_bitstream`] on the output buffers in the
-	/// same order in which it has called [`EncodeAPI.encode_picture`].
+	/// can call `NvEncLockBitstream` on the output buffers in the
+	/// same order in which it has called `NvEncEncodePicture`.
 	NeedMoreInput = 17,
 	/// The hardware encoder is busy encoding and is unable to encode
-	/// the input. The client should call [`EncodeAPI.encode_picture`] again
+	/// the input. The client should call `NvEncEncodePicture` again
 	/// after few milliseconds.
 	EncoderBusy = 18,
-	/// The completion event passed in [`EncodeAPI.encode_picture`]
+	/// The completion event passed in `NvEncEncodePicture`
 	/// has not been registered with encoder driver using
-	/// [`EncodeAPI.register_async_event`].
+	/// `NvEncRegisterAsyncEvent`.
 	EventNotRegistered = 19,
 	/// An unknown internal error has occurred.
 	Generic = 20,
@@ -90,7 +90,7 @@ pub enum ErrorKind {
 	/// the client is attempting to use a feature
 	/// that is not implemented for the current version.
 	Unimplemented = 22,
-	/// [`EncodeAPI.register_resource`] failed to register the resource.
+	/// `NvEncRegisterResource` failed to register the resource.
 	ResourceRegisterFailed = 23,
 	/// The client is attempting to unregister a resource
 	/// that has not been successfully registered.
@@ -100,12 +100,12 @@ pub enum ErrorKind {
 	ResourceNotMapped = 25,
 	/// The encode driver requires more output buffers to write an
 	/// output bitstream. If this error is returned from
-	/// [`EncodeAPI.restore_encoder_state`], this is not a fatal error. If the
+	/// `NvEncRestoreEncoderState`, this is not a fatal error. If the
 	/// client is encoding with B frames then,
-	/// [`EncodeAPI.restore_encoder_state`] API might be requiring the extra
+	/// `NvEncRestoreEncoderState` API might be requiring the extra
 	/// output buffer for accommodating overlay frame output in a separate
 	/// buffer, for AV1 codec. In this case, the client must call
-	/// [`EncodeAPI.restore_encoder_state`] API again with
+	/// `NvEncRestoreEncoderState` API again with
 	/// an output bitstream as input along with the parameters in the previous
 	/// call. When operating in asynchronous mode of encoding, client must
 	/// also specify the completion event.
@@ -269,7 +269,7 @@ impl NVENCSTATUS {
 				// Otherwise allocate an owned `String` with the error.
 				_ => unsafe { last_error_string((encoder.api.get_last_error_string)(encoder.ptr)) },
 			}
-			.and_then(|s| if s.is_empty() { None } else { Some(s) });
+			.filter(|s| !s.is_empty());
 			err
 		})
 	}

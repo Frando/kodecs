@@ -1,11 +1,10 @@
-use std::convert::TryFrom;
 use std::fmt;
 
 use crate::format::FourCC;
 use crate::sys::*;
 
 #[derive(Debug)]
-/// Format description as returned by [`crate::v4l2::vidioc::VIDIOC_ENUM_FRAMESIZES`]
+/// Frame size as returned by [`crate::v4l2::vidioc::VIDIOC_ENUM_FRAMESIZES`]
 pub struct FrameSize {
 	pub index: u32,
 	pub fourcc: FourCC,

@@ -1,6 +1,5 @@
-//! Module contains functionality for serializing values into an
-//! bytes based on the AMF0 specification
-//! (http://wwwimages.adobe.com/content/dam/Adobe/en/devnet/amf/pdf/amf0-file-format-specification.pdf)
+//! Serializes values into bytes per the
+//! [AMF0 specification](https://web.archive.org/web/20191226200437/https://www.adobe.com/content/dam/acom/en/devnet/pdf/amf0-file-format-specification.pdf).
 
 use super::Amf0Value;
 use super::errors::Amf0SerializationError;
@@ -20,29 +19,38 @@ pub fn serialize(values: &Vec<Amf0Value>) -> Result<Vec<u8>, Amf0SerializationEr
 
 fn serialize_value(value: &Amf0Value, bytes: &mut Vec<u8>) -> Result<(), Amf0SerializationError> {
 	match *value {
-		Amf0Value::Boolean(ref val) => Ok(serialize_bool(&val, bytes)),
-		Amf0Value::Null => Ok(serialize_null(bytes)),
-		Amf0Value::Undefined => Ok(serialize_undefined(bytes)),
-		Amf0Value::Number(ref val) => serialize_number(&val, bytes),
-		Amf0Value::Utf8String(ref val) => serialize_string(&val, bytes),
-		Amf0Value::Object(ref val) => serialize_object(&val, bytes),
-		Amf0Value::StrictArray(ref val) => serialize_strict_array(&val, bytes),
+		Amf0Value::Boolean(ref val) => {
+			serialize_bool(val, bytes);
+			Ok(())
+		}
+		Amf0Value::Null => {
+			serialize_null(bytes);
+			Ok(())
+		}
+		Amf0Value::Undefined => {
+			serialize_undefined(bytes);
+			Ok(())
+		}
+		Amf0Value::Number(ref val) => serialize_number(val, bytes),
+		Amf0Value::Utf8String(ref val) => serialize_string(val, bytes),
+		Amf0Value::Object(ref val) => serialize_object(val, bytes),
+		Amf0Value::StrictArray(ref val) => serialize_strict_array(val, bytes),
 	}
 }
 
 fn serialize_number(value: &f64, bytes: &mut Vec<u8>) -> Result<(), Amf0SerializationError> {
 	bytes.push(markers::NUMBER_MARKER);
-	bytes.write_f64::<BigEndian>(value.clone())?;
+	bytes.write_f64::<BigEndian>(*value)?;
 	Ok(())
 }
 
 fn serialize_bool(value: &bool, bytes: &mut Vec<u8>) {
 	bytes.push(markers::BOOLEAN_MARKER);
-	bytes.push((value.clone()) as u8);
+	bytes.push(*value as u8);
 }
 
 fn serialize_string(value: &String, bytes: &mut Vec<u8>) -> Result<(), Amf0SerializationError> {
-	if value.len() > (u16::max_value() as usize) {
+	if value.len() > (u16::MAX as usize) {
 		return Err(Amf0SerializationError::NormalStringTooLong);
 	}
 
@@ -67,10 +75,10 @@ fn serialize_object(
 	bytes.push(markers::OBJECT_MARKER);
 
 	for (name, value) in properties {
-		// TODO: Add check that property name isn't greater than a u16
-		bytes.write_u16::<BigEndian>(name.len() as u16)?;
+		let len = u16::try_from(name.len()).map_err(|_| Amf0SerializationError::NormalStringTooLong)?;
+		bytes.write_u16::<BigEndian>(len)?;
 		bytes.extend(name.as_bytes());
-		serialize_value(&value, bytes)?;
+		serialize_value(value, bytes)?;
 	}
 
 	bytes.write_u16::<BigEndian>(markers::UTF_8_EMPTY_MARKER)?;
@@ -84,7 +92,7 @@ fn serialize_strict_array(array: &Vec<Amf0Value>, bytes: &mut Vec<u8>) -> Result
 	bytes.write_u32::<BigEndian>(array.len() as u32)?;
 
 	for value in array {
-		serialize_value(&value, bytes)?;
+		serialize_value(value, bytes)?;
 	}
 
 	Ok(())
@@ -208,7 +216,7 @@ mod tests {
 	#[test]
 	fn error_when_string_length_greater_than_u16() {
 		let mut value = String::new();
-		let max = (u16::max_value() as u32) + 1;
+		let max = (u16::MAX as u32) + 1;
 		for _ in 0..max {
 			value.push('a');
 		}
@@ -216,10 +224,16 @@ mod tests {
 		let input = vec![Amf0Value::Utf8String(value)];
 		let result = serialize(&input);
 
-		assert!(match result {
-			Err(Amf0SerializationError::NormalStringTooLong) => true,
-			_ => false,
-		});
+		assert!(matches!(result, Err(Amf0SerializationError::NormalStringTooLong)));
+	}
+
+	#[test]
+	fn error_when_property_name_length_greater_than_u16() {
+		let name = "a".repeat(usize::from(u16::MAX) + 1);
+		let properties = HashMap::from([(name, Amf0Value::Null)]);
+		let result = serialize(&vec![Amf0Value::Object(properties)]);
+
+		assert!(matches!(result, Err(Amf0SerializationError::NormalStringTooLong)));
 	}
 
 	#[test]

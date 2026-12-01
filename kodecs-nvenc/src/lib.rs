@@ -3,8 +3,6 @@
 //! The raw bindings can be found in [`sys`].
 //! Parts of the API have been wrapped in [`safe`].
 //!
-//! Feel free to contribute!
-//!
 //! ---
 //!
 //! # Encoding
@@ -29,12 +27,6 @@
 //! table; there is no higher-level safe wrapper yet.
 
 #![warn(missing_docs)]
-#![allow(
-	clippy::all,
-	clippy::pedantic,
-	rustdoc::all,
-	reason = "vendored third-party bindings: keep the workspace's `clippy -D warnings` and `rustdoc -D warnings` from churning upstream code (broken intra-doc links, the strict clippy lints the crate opted into, etc.)"
-)]
 
 pub mod cuvid;
 pub mod safe;

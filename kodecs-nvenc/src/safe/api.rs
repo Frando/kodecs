@@ -1,17 +1,15 @@
 //! Fallible loading for the private NVENC function table.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use std::sync::OnceLock;
 
 use super::result::EncodeError;
 use crate::sys::nvEncodeAPI::{
 	GUID, NVENCAPI_MAJOR_VERSION, NVENCAPI_MINOR_VERSION, NVENCSTATUS, NV_ENCODE_API_FUNCTION_LIST,
-	NV_ENCODE_API_FUNCTION_LIST_VER, NV_ENC_BUFFER_FORMAT, NV_ENC_CAPS_PARAM, NV_ENC_CREATE_BITSTREAM_BUFFER,
-	NV_ENC_CREATE_INPUT_BUFFER, NV_ENC_CREATE_MV_BUFFER, NV_ENC_CUSTREAM_PTR, NV_ENC_EVENT_PARAMS,
+	NV_ENCODE_API_FUNCTION_LIST_VER, NV_ENC_BUFFER_FORMAT, NV_ENC_CREATE_BITSTREAM_BUFFER, NV_ENC_CREATE_INPUT_BUFFER,
 	NV_ENC_INITIALIZE_PARAMS, NV_ENC_INPUT_PTR, NV_ENC_LOCK_BITSTREAM, NV_ENC_LOCK_INPUT_BUFFER,
-	NV_ENC_LOOKAHEAD_PIC_PARAMS, NV_ENC_MAP_INPUT_RESOURCE, NV_ENC_MEONLY_PARAMS, NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS,
-	NV_ENC_OUTPUT_PTR, NV_ENC_PIC_PARAMS, NV_ENC_PRESET_CONFIG, NV_ENC_RECONFIGURE_PARAMS, NV_ENC_REGISTERED_PTR,
-	NV_ENC_REGISTER_RESOURCE, NV_ENC_RESTORE_ENCODER_STATE_PARAMS, NV_ENC_SEQUENCE_PARAM_PAYLOAD, NV_ENC_STAT,
+	NV_ENC_MAP_INPUT_RESOURCE, NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS, NV_ENC_OUTPUT_PTR, NV_ENC_PIC_PARAMS,
+	NV_ENC_PRESET_CONFIG, NV_ENC_RECONFIGURE_PARAMS, NV_ENC_REGISTERED_PTR, NV_ENC_REGISTER_RESOURCE,
 	NV_ENC_TUNING_INFO,
 };
 
@@ -61,17 +59,14 @@ pub enum LoadError {
 }
 
 // Function type aliases to shorten later definitions.
-type OpenEncodeSession = unsafe extern "C" fn(*mut c_void, u32, *mut *mut c_void) -> NVENCSTATUS;
 type GetEncodeGUIDCount = unsafe extern "C" fn(*mut c_void, *mut u32) -> NVENCSTATUS;
 type GetEncodeGUIDs = unsafe extern "C" fn(*mut c_void, *mut GUID, u32, *mut u32) -> NVENCSTATUS;
 type GetInputFormatCount = unsafe extern "C" fn(*mut c_void, GUID, *mut u32) -> NVENCSTATUS;
 type GetInputFormats = unsafe extern "C" fn(*mut c_void, GUID, *mut NV_ENC_BUFFER_FORMAT, u32, *mut u32) -> NVENCSTATUS;
-type GetEncodeCaps = unsafe extern "C" fn(*mut c_void, GUID, *mut NV_ENC_CAPS_PARAM, *mut c_int) -> NVENCSTATUS;
 type GetEncodePresetCount = unsafe extern "C" fn(*mut c_void, GUID, *mut u32) -> NVENCSTATUS;
 type GetEncodePresetGUIDs = unsafe extern "C" fn(*mut c_void, GUID, *mut GUID, u32, *mut u32) -> NVENCSTATUS;
 type GetEncodeProfileGUIDCount = GetEncodePresetCount;
 type GetEncodeProfileGUIDs = GetEncodePresetGUIDs;
-type GetEncodePresetConfig = unsafe extern "C" fn(*mut c_void, GUID, GUID, *mut NV_ENC_PRESET_CONFIG) -> NVENCSTATUS;
 type GetEncodePresetConfigEx =
 	unsafe extern "C" fn(*mut c_void, GUID, GUID, NV_ENC_TUNING_INFO, *mut NV_ENC_PRESET_CONFIG) -> NVENCSTATUS;
 type InitializeEncoder = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_INITIALIZE_PARAMS) -> NVENCSTATUS;
@@ -84,28 +79,15 @@ type LockBitstream = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_LOCK_BITSTREA
 type UnlockBitstream = unsafe extern "C" fn(*mut c_void, NV_ENC_OUTPUT_PTR) -> NVENCSTATUS;
 type LockInputBuffer = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_LOCK_INPUT_BUFFER) -> NVENCSTATUS;
 type UnlockInputBuffer = unsafe extern "C" fn(*mut c_void, NV_ENC_INPUT_PTR) -> NVENCSTATUS;
-type GetEncodeStats = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_STAT) -> NVENCSTATUS;
-type GetSequenceParams = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_SEQUENCE_PARAM_PAYLOAD) -> NVENCSTATUS;
-type RegisterAsyncEvent = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_EVENT_PARAMS) -> NVENCSTATUS;
-type UnregisterAsyncEvent = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_EVENT_PARAMS) -> NVENCSTATUS;
 type MapInputResource = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_MAP_INPUT_RESOURCE) -> NVENCSTATUS;
 type UnmapInputResource = unsafe extern "C" fn(*mut c_void, NV_ENC_INPUT_PTR) -> NVENCSTATUS;
 type DestroyEncoder = unsafe extern "C" fn(encoder: *mut c_void) -> NVENCSTATUS;
-type InvalidateRefFrames = unsafe extern "C" fn(*mut c_void, u64) -> NVENCSTATUS;
 type OpenEncodeSessionEx =
 	unsafe extern "C" fn(*mut NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS, *mut *mut c_void) -> NVENCSTATUS;
 type RegisterResource = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_REGISTER_RESOURCE) -> NVENCSTATUS;
 type UnregisterResource = unsafe extern "C" fn(*mut c_void, NV_ENC_REGISTERED_PTR) -> NVENCSTATUS;
 type ReconfigureEncoder = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_RECONFIGURE_PARAMS) -> NVENCSTATUS;
-type CreateMVBuffer = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_CREATE_MV_BUFFER) -> NVENCSTATUS;
-type DestroyMVBuffer = unsafe extern "C" fn(*mut c_void, NV_ENC_OUTPUT_PTR) -> NVENCSTATUS;
-type RunMotionEstimationOnly = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_MEONLY_PARAMS) -> NVENCSTATUS;
 type GetLastErrorString = unsafe extern "C" fn(encoder: *mut c_void) -> *const ::core::ffi::c_char;
-type SetIOCudaStreams = unsafe extern "C" fn(*mut c_void, NV_ENC_CUSTREAM_PTR, NV_ENC_CUSTREAM_PTR) -> NVENCSTATUS;
-type GetSequenceParamEx =
-	unsafe extern "C" fn(*mut c_void, *mut NV_ENC_INITIALIZE_PARAMS, *mut NV_ENC_SEQUENCE_PARAM_PAYLOAD) -> NVENCSTATUS;
-type RestoreEncoderState = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_RESTORE_ENCODER_STATE_PARAMS) -> NVENCSTATUS;
-type LookaheadPicture = unsafe extern "C" fn(*mut c_void, *mut NV_ENC_LOOKAHEAD_PIC_PARAMS) -> NVENCSTATUS;
 type GetMaxVersion = unsafe extern "C" fn(*mut u32) -> NVENCSTATUS;
 type CreateInstance = unsafe extern "C" fn(*mut NV_ENCODE_API_FUNCTION_LIST) -> NVENCSTATUS;
 
@@ -172,15 +154,8 @@ impl Loader for DynamicLoader {
 }
 
 /// The private `NvEncodeAPI` function table.
-#[allow(
-	dead_code,
-	missing_docs,
-	reason = "mirrors the whole NVENC function table, not all of which is called"
-)]
 #[derive(Debug, Clone)]
 pub(crate) struct EncodeAPI {
-	#[doc(alias = "NvEncOpenEncodeSession")]
-	pub open_encode_session: OpenEncodeSession,
 	#[doc(alias = "NvEncOpenEncodeSessionEx")]
 	pub open_encode_session_ex: OpenEncodeSessionEx,
 	#[doc(alias = "NvEncInitializeEncoder")]
@@ -205,12 +180,8 @@ pub(crate) struct EncodeAPI {
 	pub get_encode_preset_count: GetEncodePresetCount,
 	#[doc(alias = "NvEncGetEncodePresetGUIDs")]
 	pub get_encode_preset_guids: GetEncodePresetGUIDs,
-	#[doc(alias = "NvEncGetEncodePresetConfig")]
-	pub get_encode_preset_config: GetEncodePresetConfig,
 	#[doc(alias = "NvEncGetEncodePresetConfigEx")]
 	pub get_encode_preset_config_ex: GetEncodePresetConfigEx,
-	#[doc(alias = "NvEncGetEncodeCaps")]
-	pub get_encode_caps: GetEncodeCaps,
 	#[doc(alias = "NvEncCreateInputBuffer")]
 	pub create_input_buffer: CreateInputBuffer,
 	#[doc(alias = "NvEncDestroyInputBuffer")]
@@ -235,34 +206,10 @@ pub(crate) struct EncodeAPI {
 	pub register_resource: RegisterResource,
 	#[doc(alias = "NvEncUnregisterResource")]
 	pub unregister_resource: UnregisterResource,
-	#[doc(alias = "NvEncCreateMVBuffer")]
-	pub create_mv_buffer: CreateMVBuffer,
-	#[doc(alias = "NvEncDestroyMVBuffer")]
-	pub destroy_mv_buffer: DestroyMVBuffer,
 	#[doc(alias = "NvEncEncodePicture")]
 	pub encode_picture: EncodePicture,
-	#[doc(alias = "NvEncGetEncodeStats")]
-	pub get_encode_stats: GetEncodeStats,
-	#[doc(alias = "NvEncGetSequenceParams")]
-	pub get_sequence_params: GetSequenceParams,
-	#[doc(alias = "NvEncGetSequenceParamEx")]
-	pub get_sequence_param_ex: GetSequenceParamEx,
-	#[doc(alias = "NvEncRegisterAsyncEvent")]
-	pub register_async_event: RegisterAsyncEvent,
-	#[doc(alias = "NvEncUnregisterAsyncEvent")]
-	pub unregister_async_event: UnregisterAsyncEvent,
-	#[doc(alias = "NvEncInvalidateRefFrames")]
-	pub invalidate_ref_frames: InvalidateRefFrames,
-	#[doc(alias = "NvEncRunMotionEstimationOnly")]
-	pub run_motion_estimation_only: RunMotionEstimationOnly,
 	#[doc(alias = "NvEncGetLastErrorString")]
 	pub get_last_error_string: GetLastErrorString,
-	#[doc(alias = "NvEncSetIOCudaStreams")]
-	pub set_io_cuda_streams: SetIOCudaStreams,
-	#[doc(alias = "NvEncRestoreEncoderState")]
-	pub restore_encoder_state: RestoreEncoderState,
-	#[doc(alias = "NvEncLookaheadPicture")]
-	pub lookahead_picture: LookaheadPicture,
 }
 
 pub(crate) fn get() -> Result<&'static EncodeAPI, LoadError> {
@@ -308,7 +255,6 @@ impl EncodeAPI {
 		}
 
 		Ok(Self {
-			open_encode_session: required!(nvEncOpenEncodeSession),
 			open_encode_session_ex: required!(nvEncOpenEncodeSessionEx),
 			initialize_encoder: required!(nvEncInitializeEncoder),
 			reconfigure_encoder: required!(nvEncReconfigureEncoder),
@@ -321,9 +267,7 @@ impl EncodeAPI {
 			get_input_formats: required!(nvEncGetInputFormats),
 			get_encode_preset_count: required!(nvEncGetEncodePresetCount),
 			get_encode_preset_guids: required!(nvEncGetEncodePresetGUIDs),
-			get_encode_preset_config: required!(nvEncGetEncodePresetConfig),
 			get_encode_preset_config_ex: required!(nvEncGetEncodePresetConfigEx),
-			get_encode_caps: required!(nvEncGetEncodeCaps),
 			create_input_buffer: required!(nvEncCreateInputBuffer),
 			destroy_input_buffer: required!(nvEncDestroyInputBuffer),
 			lock_input_buffer: required!(nvEncLockInputBuffer),
@@ -336,20 +280,8 @@ impl EncodeAPI {
 			unmap_input_resource: required!(nvEncUnmapInputResource),
 			register_resource: required!(nvEncRegisterResource),
 			unregister_resource: required!(nvEncUnregisterResource),
-			create_mv_buffer: required!(nvEncCreateMVBuffer),
-			destroy_mv_buffer: required!(nvEncDestroyMVBuffer),
 			encode_picture: required!(nvEncEncodePicture),
-			get_encode_stats: required!(nvEncGetEncodeStats),
-			get_sequence_params: required!(nvEncGetSequenceParams),
-			get_sequence_param_ex: required!(nvEncGetSequenceParamEx),
-			register_async_event: required!(nvEncRegisterAsyncEvent),
-			unregister_async_event: required!(nvEncUnregisterAsyncEvent),
-			invalidate_ref_frames: required!(nvEncInvalidateRefFrames),
-			run_motion_estimation_only: required!(nvEncRunMotionEstimationOnly),
 			get_last_error_string: required!(nvEncGetLastErrorString),
-			set_io_cuda_streams: required!(nvEncSetIOCudaStreams),
-			restore_encoder_state: required!(nvEncRestoreEncoderState),
-			lookahead_picture: required!(nvEncLookaheadPicture),
 		})
 	}
 }
@@ -399,7 +331,6 @@ mod tests {
 			};
 		}
 		provide!(
-			nvEncOpenEncodeSession,
 			nvEncOpenEncodeSessionEx,
 			nvEncInitializeEncoder,
 			nvEncReconfigureEncoder,
@@ -412,9 +343,7 @@ mod tests {
 			nvEncGetInputFormats,
 			nvEncGetEncodePresetCount,
 			nvEncGetEncodePresetGUIDs,
-			nvEncGetEncodePresetConfig,
 			nvEncGetEncodePresetConfigEx,
-			nvEncGetEncodeCaps,
 			nvEncCreateInputBuffer,
 			nvEncDestroyInputBuffer,
 			nvEncLockInputBuffer,
@@ -427,20 +356,8 @@ mod tests {
 			nvEncUnmapInputResource,
 			nvEncRegisterResource,
 			nvEncUnregisterResource,
-			nvEncCreateMVBuffer,
-			nvEncDestroyMVBuffer,
 			nvEncEncodePicture,
-			nvEncGetEncodeStats,
-			nvEncGetSequenceParams,
-			nvEncGetSequenceParamEx,
-			nvEncRegisterAsyncEvent,
-			nvEncUnregisterAsyncEvent,
-			nvEncInvalidateRefFrames,
-			nvEncRunMotionEstimationOnly,
 			nvEncGetLastErrorString,
-			nvEncSetIOCudaStreams,
-			nvEncRestoreEncoderState,
-			nvEncLookaheadPicture,
 		);
 		functions
 	}
@@ -501,7 +418,7 @@ mod tests {
 		assert!(matches!(
 			error,
 			LoadError::Symbol {
-				name: "nvEncOpenEncodeSession",
+				name: "nvEncOpenEncodeSessionEx",
 				..
 			}
 		));

@@ -5,9 +5,8 @@
 //! [`sys`](crate::sys) declare the functions in an `extern "C"` block, but
 //! calling those directly would make the *linker* require `libnvcuvid`, which a
 //! GPU-less build machine doesn't have. So, like the encode side, everything is
-//! resolved at runtime with dlopen. Unlike the encode side's lazy static (which
-//! panics when the driver is absent), [`Api::get`] returns an error so callers
-//! can fall back to another decoder.
+//! resolved at runtime with dlopen, and [`Api::get`] returns an error when the
+//! driver is absent so callers can fall back to another decoder.
 
 use core::ffi::{c_int, c_uint, c_ulonglong};
 use std::sync::OnceLock;
