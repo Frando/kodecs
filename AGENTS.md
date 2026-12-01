@@ -20,4 +20,4 @@ nix develop --command just fix    # fix what the checks can
 
 Quests: before any work, run `quest context` and follow it, or read https://github.com/kixel-ai/quest/blob/main/docs/context.md where `quest` is not installed, unless this session already holds its rules.
 
-A crate's first publish adds its crates.io trusted-publisher quest here, not in moq-dev/moq.
+A PR adding a crate also adds its crates.io trusted-publisher quest here, not in moq-dev/moq.

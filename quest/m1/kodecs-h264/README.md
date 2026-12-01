@@ -2,7 +2,7 @@
 
 ## Goal
 
-`kodecs-h264` (`kodecs-h264/`), today H.264 bitstream parsing and writing,
+`kodecs-h264`, today H.264 bitstream parsing and writing,
 grows into an H.264 decoder and real-time encoder in Rust and assembly. What sets
 it apart is latency, encoding above all: the time from a captured frame to its
 last encoded byte, and from a frame's last received byte to the decoded picture,

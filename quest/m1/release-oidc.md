@@ -2,7 +2,7 @@
 
 ## Goal
 
-`release.yml` publishes through crates.io Trusted Publishing: the `Plz` job
+`release.yml` publishes through crates.io Trusted Publishing: the `release` job
 gets `id-token: write` and release-plz exchanges the GitHub OIDC token itself.
 `CARGO_REGISTRY_TOKEN` is removed from the `publish` environment and revoked
 on crates.io, so no long-lived crates.io credential remains.
@@ -10,14 +10,24 @@ on crates.io, so no long-lived crates.io credential remains.
 ## Plan
 
 - All five crates have their trusted publisher (moq-dev/kodecs, `release.yml`,
-  environment `publish`), added and verified on 2026-12-01. A crate added later
-  first-publishes by a token the maintainer supplies once, then gets its own
-  trusted-publisher quest before its next publish, which fails without one.
+  environment `publish`), added and verified on each crate's settings page on
+  2026-12-01 (https://github.com/moq-dev/kodecs/pull/22#issuecomment-7318375578).
+  Re-check each settings page before revoking the token.
+- Trusted Publishing cannot do a crate's first publish. Once the token is gone,
+  a crate added to the workspace lands with `publish = false`, so release-plz
+  skips it and `just release` still reaches `release-pr`. The maintainer then
+  publishes its first version by hand with a short-lived token, and its
+  trusted-publisher quest adds the trusted publisher and drops
+  `publish = false`. moq-dev/moq's kodecs move plan must wait for that manual
+  publish, not the `Release` workflow, before bumping its dependency.
 - release-plz's native OIDC exchange needs no separate authentication
   Action. The workflow's `permissions` is `contents: read`; add a job-level
   block with `id-token: write` and `contents: read` (the GitHub App token
   already carries release-plz's write access).
-- Verify on the first `Release` run that publishes a version, then revoke the
-  token (a `Maintainer (action):` step, needing the crates.io login).
+- Remove `CARGO_REGISTRY_TOKEN` from the workflow's env in the same change, so
+  the first `Release` run that publishes a version can succeed only through
+  OIDC. After it does, delete the `publish` environment's secret and revoke the
+  token on crates.io (a `Maintainer (action):` step, needing the crates.io
+  login).
 - moq-dev/moq's `quest/m3/release-rs-oidc.md` plans the same switch for moq's
   `release-rs.yml`.
