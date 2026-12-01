@@ -92,16 +92,19 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 			}
 			old::NaluType::Pps => {
 				let theirs = old.parse_pps(&nalu).cloned();
-				let ids = Pps::ids(&rbsp);
-				if let Ok(theirs) = &theirs {
-					shared_pps[usize::from(theirs.pic_parameter_set_id)] = false;
+				// Only a PPS a parser stores changes what it holds; one both refuse changes nothing.
+				let ours = match unit {
+					Ok(Unit::Pps(id)) => Some(id),
+					_ => None,
+				};
+				let stored = theirs.as_ref().ok().map(|theirs| theirs.pic_parameter_set_id);
+				for id in [ours, stored].into_iter().flatten() {
+					shared_pps[usize::from(id)] = ours.is_some() && ours == stored;
 				}
-				if let Ok((id, _)) = ids {
-					shared_pps[usize::from(id)] = matches!(&theirs, Ok(theirs) if theirs.pic_parameter_set_id == id)
-						&& matches!(unit, Ok(Unit::Pps(_)));
-				}
-				let tainted = match ids {
-					Ok((id, sps_id)) if tainted_sps[usize::from(sps_id)] => Some(id),
+				let tainted = match Pps::ids(&rbsp) {
+					Ok((id, sps_id)) if tainted_sps[usize::from(sps_id)] && (ours.is_some() || stored.is_some()) => {
+						Some(id)
+					}
 					_ => None,
 				};
 				if let Some(id) = tainted {
