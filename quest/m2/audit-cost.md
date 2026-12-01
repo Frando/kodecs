@@ -18,13 +18,13 @@ Baselines from the first run (2026-11-30, tree `d796e03`, a 32-core Linux host, 
 
 Check first:
 
-- Recorded history beats reruns: `gh api "repos/moq-dev/kodecs/actions/runs/<id>/jobs"` for queue step timings, and the queue's run count against `git log --first-parent origin/main` for landings that skipped it.
+- Recorded history beats reruns: `gh api "repos/moq-dev/kodecs/actions/runs/<id>/jobs"` for queue step timings. Match each landing on `git log --first-parent origin/main` to a successful `merge_group` run of that commit, since a bypassed landing after a failed group would leave the counts equal.
 - Nightly (V4L2) and Fuzz had not run yet. Time their first runs, and check whether fuzzing's cold ASan build or its 300 s budget dominates.
-- Landed since this run, and whether each kept its cost out of the merge gate:
-  - kodecs-h264's conformance harness ([harness](/quest/m1/kodecs-h264/harness.md), moq-dev/kodecs#18): conformance streams fetched by URL in `just test`, and OpenH264 and libavcodec, which `--all-targets --all-features` would build in the gate.
-  - The opus differential harness ([harness](/quest/m1/opus-safe/harness.md), moq-dev/kodecs#19): C libopus built from a tarball, and the RFC 8251 test vectors.
-  - The Verus and Kani spike ([spike](/quest/m1/kodecs-h264/spike.md), moq-dev/kodecs#17): `just verify`'s time, if it joins the gate, and whether its shells come from a binary cache.
-  - [Nightly benches](/quest/m1/bench-nightly.md): their hosted runtime.
+- For each of these that has landed since this run, whether it kept its cost out of the merge gate:
+  - kodecs-h264's conformance harness (`quest/m1/kodecs-h264/harness.md`, [moq-dev/kodecs#18](https://github.com/moq-dev/kodecs/pull/18)): conformance streams fetched by URL in `just test`, and OpenH264 and libavcodec, which `--all-targets --all-features` would build in the gate.
+  - The opus differential harness (`quest/m1/opus-safe/harness.md`, [moq-dev/kodecs#19](https://github.com/moq-dev/kodecs/pull/19)): C libopus built from a tarball, and the RFC 8251 test vectors.
+  - The Verus and Kani spike (`quest/m1/kodecs-h264/spike.md`, [moq-dev/kodecs#17](https://github.com/moq-dev/kodecs/pull/17)): `just verify`'s time, if it joins the gate, and whether its shells come from a binary cache.
+  - Nightly benches (`quest/m1/bench-nightly.md`): their hosted runtime.
 
 Rejected:
 
@@ -33,7 +33,7 @@ Rejected:
 - A slimmer release shell without the C toolchain: rustc links through `cc`.
 - Excluding kodecs-nvenc's vendored headers from its package: they hold the package's only copy of NVIDIA's license notice, which covers the bindings generated from them.
 
-No `Required` on m1: m1 also holds kodecs-h264's decoder, which would hold this audit for months (as [audit-invariants](/quest/m2/audit-invariants.md) notes).
+No `Required` on m1: m1 also holds kodecs-h264's decoder, which would hold this audit for months (as `quest/m2/audit-invariants.md` notes).
 
 ## Audit
 
