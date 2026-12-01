@@ -106,7 +106,7 @@ impl ChunkDeserializer {
 	///
 	/// ## Examples
 	///
-	/// ```ignore
+	/// ```
 	/// # extern crate bytes;
 	/// #
 	/// # use bytes::Bytes;
