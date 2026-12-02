@@ -86,6 +86,171 @@ fn a_stream_has_one_authorization_and_cannot_be_replaced() {
 	assert!(session.accept_request(1).is_err());
 }
 
+/// A rejected connection answers `_error` with the application's code and ends the session,
+/// so nothing the peer sends afterward reaches authorization.
+#[test]
+fn a_rejected_connection_authorizes_nothing_after() {
+	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
+	let payload = create_connect_message(TEST_APP_NAME.to_owned(), 0, 0, 0.0);
+	let packet = serializer.serialize(&payload, true, false).unwrap();
+	let results = session.handle_input(&packet.bytes).unwrap();
+	let (_, events) = split_results(&mut deserializer, results);
+	let [ServerSessionEvent::ConnectionRequested { request_id, .. }] = events[..] else {
+		panic!("expected a connection request, got {events:?}");
+	};
+
+	let results = session
+		.reject_request(request_id, "NetConnection.Connect.Rejected", "bad key")
+		.unwrap();
+	let (responses, events) = split_results(&mut deserializer, results);
+	assert!(events.is_empty());
+	verify_is_error(&responses, 1.0, 0, "NetConnection.Connect.Rejected", "bad key");
+	assert!(session.accept_request(request_id).is_err());
+	assert!(session.reject_request(request_id, "again", "again").is_err());
+
+	for (name, stream_id) in [("createStream", 0), ("publish", 1), ("play", 1)] {
+		let (responses, events) = send_command(name, stream_id, &mut session, &mut serializer, &mut deserializer);
+		assert!(
+			events.is_empty(),
+			"{name} after a rejected connection raised {events:?}"
+		);
+		assert!(
+			matches!(&responses[..], [(_, RtmpMessage::Amf0Command { command_name, .. })] if command_name == "_error")
+		);
+	}
+}
+
+/// A rejected publish or play answers `_error` on its stream and ends the session, so a retry
+/// on the same connection reaches no authorization either.
+#[test]
+fn a_rejected_stream_request_authorizes_no_retry() {
+	for name in ["publish", "play"] {
+		let (mut deserializer, mut serializer, mut session) = common_basic_setup();
+		perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
+		let stream_id = create_active_stream(&mut session, &mut serializer, &mut deserializer);
+		let (_, events) = send_command(name, stream_id, &mut session, &mut serializer, &mut deserializer);
+		let request_id = match events[..] {
+			[ServerSessionEvent::PublishStreamRequested { request_id, .. }]
+			| [ServerSessionEvent::PlayStreamRequested { request_id, .. }] => request_id,
+			_ => panic!("expected a {name} request, got {events:?}"),
+		};
+
+		let code = match name {
+			"publish" => "NetStream.Publish.BadName",
+			_ => "NetStream.Play.StreamNotFound",
+		};
+		let results = session.reject_request(request_id, code, "refused").unwrap();
+		let (responses, _) = split_results(&mut deserializer, results);
+		verify_is_error(&responses, 0.0, stream_id, code, "refused");
+		assert!(session.accept_request(request_id).is_err());
+
+		let (_, events) = send_command(name, stream_id, &mut session, &mut serializer, &mut deserializer);
+		assert!(events.is_empty(), "a {name} retry after rejection raised {events:?}");
+	}
+}
+
+/// A peer's SetChunkSize applies to the chunks after it in the same read: OBS sends one right
+/// before messages longer than the default 128-byte chunk.
+#[test]
+fn a_peer_chunk_size_applies_within_the_read() {
+	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
+	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
+	let stream_id = create_active_stream(&mut session, &mut serializer, &mut deserializer);
+	start_publishing(
+		TEST_STREAM_KEY,
+		stream_id,
+		&mut session,
+		&mut serializer,
+		&mut deserializer,
+	);
+
+	let mut input = BytesMut::from(
+		&serializer
+			.set_max_chunk_size(4096, RtmpTimestamp::new(0))
+			.unwrap()
+			.bytes[..],
+	);
+	let video = Bytes::from(vec![7_u8; 3000]);
+	let payload = RtmpMessage::VideoData { data: video.clone() }
+		.into_message_payload(RtmpTimestamp::new(1234), stream_id)
+		.unwrap();
+	let packet = serializer.serialize(&payload, false, false).unwrap();
+	// One chunk at the new size; at the default it would be 24.
+	assert!(packet.bytes.len() < video.len() + 20);
+	input.extend_from_slice(&packet.bytes);
+
+	let results = session.handle_input(&input).unwrap();
+	let (_, events) = split_results(&mut deserializer, results);
+	assert!(
+		matches!(&events[..], [ServerSessionEvent::VideoDataReceived { data, .. }] if *data == video),
+		"{events:?}"
+	);
+}
+
+/// Sends the command `name` on `stream_id` with a stream key and the arguments it needs.
+fn send_command(
+	name: &str,
+	stream_id: u32,
+	session: &mut ServerSession,
+	serializer: &mut ChunkSerializer,
+	deserializer: &mut ChunkDeserializer,
+) -> (Vec<(MessagePayload, RtmpMessage)>, Vec<ServerSessionEvent>) {
+	let additional_arguments = match name {
+		"createStream" => Vec::new(),
+		"publish" => vec![
+			Amf0Value::Utf8String(TEST_STREAM_KEY.to_owned()),
+			Amf0Value::Utf8String("live".to_owned()),
+		],
+		_ => vec![Amf0Value::Utf8String(TEST_STREAM_KEY.to_owned())],
+	};
+	let message = RtmpMessage::Amf0Command {
+		command_name: name.to_owned(),
+		transaction_id: 5.0,
+		command_object: Amf0Value::Null,
+		additional_arguments,
+	};
+	let payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
+	let packet = serializer.serialize(&payload, true, false).unwrap();
+	let results = session.handle_input(&packet.bytes).unwrap();
+	split_results(deserializer, results)
+}
+
+/// Asserts `responses` is one `_error` for `transaction_id` on `stream_id`, carrying `code` and
+/// `description`.
+fn verify_is_error(
+	responses: &[(MessagePayload, RtmpMessage)],
+	transaction_id: f64,
+	stream_id: u32,
+	code: &str,
+	description: &str,
+) {
+	let [
+		(
+			payload,
+			RtmpMessage::Amf0Command {
+				command_name,
+				transaction_id: id,
+				additional_arguments,
+				..
+			},
+		),
+	] = responses
+	else {
+		panic!("expected one command, got {responses:?}");
+	};
+	assert_eq!(command_name, "_error");
+	assert_eq!(*id, transaction_id);
+	assert_eq!(payload.message_stream_id, stream_id);
+	let [Amf0Value::Object(properties)] = &additional_arguments[..] else {
+		panic!("expected a status object, got {additional_arguments:?}");
+	};
+	assert_eq!(properties.get("code"), Some(&Amf0Value::Utf8String(code.to_owned())));
+	assert_eq!(
+		properties.get("description"),
+		Some(&Amf0Value::Utf8String(description.to_owned()))
+	);
+}
+
 #[test]
 fn new_config_creates_initial_responses() {
 	let config = get_basic_config();
@@ -152,10 +317,10 @@ fn on_bw_done_not_sent_when_config_disables_it() {
 	let (responses, _) = split_results(&mut deserializer, results);
 
 	for (_, message) in responses {
-		if let RtmpMessage::Amf0Command { command_name, .. } = message {
-			if command_name == "onBWDone" {
-				assert!(false, "onBWDone message received, but not expected");
-			}
+		if let RtmpMessage::Amf0Command { command_name, .. } = message
+			&& command_name == "onBWDone"
+		{
+			panic!("onBWDone message received, but not expected");
 		}
 	}
 }
@@ -261,11 +426,9 @@ fn connect_request_strips_trailing_slash() {
 	let (_, events) = split_results(&mut deserializer, connect_results);
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
 	match events[0] {
-		ServerSessionEvent::ConnectionRequested {
-			ref app_name,
-			request_id: _,
-			..
-		} => assert_eq!(app_name, "some_app", "Unexpected app name"),
+		ServerSessionEvent::ConnectionRequested { ref app_name, .. } => {
+			assert_eq!(app_name, "some_app", "Unexpected app name")
+		}
 		_ => panic!("First event was not as expected: {:?}", events[0]),
 	};
 }
@@ -652,7 +815,7 @@ fn can_accept_live_publishing_to_requested_stream_key() {
 }
 
 #[test]
-fn can_receive_and_raise_event_for_metadata_from_obs() {
+fn raises_publish_data_with_its_payload() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
 	let stream_id = create_active_stream(&mut session, &mut serializer, &mut deserializer);
@@ -694,31 +857,19 @@ fn can_receive_and_raise_event_for_metadata_from_obs() {
 	assert_eq!(events.len(), 1, "Unexpected number of metadata events");
 
 	match events.remove(0) {
-		ServerSessionEvent::StreamMetadataChanged {
+		ServerSessionEvent::DataReceived {
 			app_name,
 			stream_key,
-			metadata,
+			data,
+			timestamp,
 		} => {
 			assert_eq!(app_name, TEST_APP_NAME, "Unexpected metadata app name");
 			assert_eq!(stream_key, TEST_STREAM_KEY, "Unexpected metadata stream key");
-			assert_eq!(metadata.video_width, Some(1920), "Unexpected video width");
-			assert_eq!(metadata.video_height, Some(1080), "Unexepcted video height");
-			assert_eq!(metadata.video_codec_id, Some(10), "Unexepcted video codec");
-			assert_eq!(metadata.video_frame_rate, Some(30_f32), "Unexpected framerate");
-			assert_eq!(metadata.video_bitrate_kbps, Some(1200), "Unexpected video bitrate");
-			assert_eq!(metadata.audio_codec_id, Some(7), "Unexpected audio codec");
-			assert_eq!(metadata.audio_bitrate_kbps, Some(96), "Unexpected audio bitrate");
-			assert_eq!(metadata.audio_sample_rate, Some(48000), "Unexpected audio sample rate");
-			assert_eq!(metadata.audio_channels, Some(2), "Unexpected audio channels");
-			assert_eq!(metadata.audio_is_stereo, Some(true), "Unexpected audio is stereo value");
-			assert_eq!(
-				metadata.encoder,
-				Some("Test Encoder".to_string()),
-				"Unexpected encoder value"
-			);
+			// The payload arrives as sent, so a relay can repeat it byte for byte.
+			assert_eq!(data, metadata_payload.data, "Unexpected metadata payload");
+			assert_eq!(timestamp, RtmpTimestamp::new(0), "Unexpected metadata timestamp");
 		}
-
-		_ => panic!("Unexpected event received: {:?}", events[0]),
+		event => panic!("Unexpected event received: {event:?}"),
 	}
 }
 
@@ -951,7 +1102,7 @@ fn can_accept_play_command_with_no_optional_parameters_to_requested_stream_key()
 			assert_eq!(stream_key, TEST_STREAM_KEY, "Unexpected stream key");
 			assert_eq!(start_at, PlayStartValue::LiveOrRecorded, "Unexpected start at");
 			assert_eq!(duration, None, "Unexpected duration");
-			assert_eq!(reset, false, "Unexpected reset value");
+			assert!(!reset, "Unexpected reset value");
 			assert_eq!(sid, stream_id, "Unexpected stream id");
 			request_id
 		}
@@ -1068,7 +1219,7 @@ fn can_accept_play_command_with_all_optional_parameters_to_requested_stream_key(
 			assert_eq!(stream_key, TEST_STREAM_KEY, "Unexpected stream key");
 			assert_eq!(start_at, PlayStartValue::StartTimeInSeconds(5), "Unexpected start at");
 			assert_eq!(duration, Some(25), "Unexpected duration");
-			assert_eq!(reset, true, "Unexpected reset value");
+			assert!(reset, "Unexpected reset value");
 			assert_eq!(sid, stream_id, "Unexpected stream id");
 			request_id
 		}
@@ -1285,7 +1436,7 @@ fn can_send_video_data_to_playing_stream() {
 	let original_data = Bytes::from(vec![1_u8, 2_u8, 3_u8]);
 	let timestamp = RtmpTimestamp::new(500);
 	let packet = session
-		.send_video_data(stream_id, original_data.clone(), timestamp.clone(), false)
+		.send_video_data(stream_id, original_data.clone(), timestamp, false)
 		.unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 	let message = payload.to_rtmp_message().unwrap();
@@ -1323,7 +1474,7 @@ fn can_send_audio_data_to_playing_stream() {
 	let original_data = Bytes::from(vec![1_u8, 2_u8, 3_u8]);
 	let timestamp = RtmpTimestamp::new(500);
 	let packet = session
-		.send_audio_data(stream_id, original_data.clone(), timestamp.clone(), false)
+		.send_audio_data(stream_id, original_data.clone(), timestamp, false)
 		.unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 	let message = payload.to_rtmp_message().unwrap();
@@ -1561,9 +1712,8 @@ fn split_results(
 			ServerSessionResult::OutboundResponse(packet) => {
 				let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 				let message = payload.to_rtmp_message().unwrap();
-				match message {
-					RtmpMessage::SetChunkSize { size } => deserializer.set_max_chunk_size(size as usize).unwrap(),
-					_ => (),
+				if let RtmpMessage::SetChunkSize { size } = message {
+					deserializer.set_max_chunk_size(size as usize).unwrap()
 				}
 
 				println!("response received from server: {:?}", message);
@@ -1600,8 +1750,8 @@ fn create_connect_message(app_name: String, timestamp: u32, stream_id: u32, obje
 	};
 
 	let timestamp = RtmpTimestamp::new(timestamp);
-	let payload = message.into_message_payload(timestamp, stream_id).unwrap();
-	payload
+
+	message.into_message_payload(timestamp, stream_id).unwrap()
 }
 
 fn perform_connection(
@@ -1670,7 +1820,7 @@ fn create_active_stream(
 				"Unexpected number of additional arguments in response"
 			);
 			match additional_arguments[0] {
-				Amf0Value::Number(x) => return x as u32,
+				Amf0Value::Number(x) => x as u32,
 				_ => panic!("First additional argument was not an Amf0Value::Number"),
 			}
 		}

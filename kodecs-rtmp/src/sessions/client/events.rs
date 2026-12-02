@@ -43,12 +43,13 @@ pub enum ClientSessionEvent {
 	UnknownTransactionResultReceived { transaction_id: f64 },
 
 	/// The server sent an `onStatus` message with a `code` property that we don't know
-	/// how to handle.
-	UnhandleableOnStatusCode { code: String },
+	/// how to handle, or any `onStatus` whose `level` was `error`, a start code included.
+	/// `error` is whether its `level` was `error`.
+	UnhandleableOnStatusCode { code: String, error: bool },
 
-	/// The client has sent an acknowledgement that they have received the specified number of bytes
+	/// The server has sent an acknowledgement that they have received the specified number of bytes
 	AcknowledgementReceived { bytes_received: u32 },
 
-	/// The client has responded to a ping request
+	/// The server has responded to a ping request
 	PingResponseReceived { timestamp: RtmpTimestamp },
 }

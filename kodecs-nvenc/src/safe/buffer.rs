@@ -89,55 +89,14 @@ impl ResourceApi for Arc<Encoder> {
 impl Session {
 	/// Create a [`Buffer`].
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#creating-resources-required-to-hold-inputoutput-data).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#creating-resources-required-to-hold-input-output-data).
 	///
 	/// # Errors
 	///
 	/// Could error if the `width`, `height`, or `buffer_format` is invalid,
 	/// or if we run out of memory.
 	///
-	/// # Examples
-	///
-	/// ```no_run
-	/// # use cudarc::driver::CudaContext;
-	/// # use kodecs_nvenc::{
-	/// #     sys::nvEncodeAPI::{
-	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
-	/// #         NV_ENC_CODEC_H264_GUID,
-	/// #         NV_ENC_PIC_PARAMS,
-	/// #         NV_ENC_PIC_STRUCT,
-	/// #     },
-	/// #     Encoder, EncoderInitParams
-	/// # };
-	/// # const WIDTH: u32 = 1920;
-	/// # const HEIGHT: u32 = 1080;
-	/// //* Create encoder. *//
-	/// # let cuda_ctx = CudaContext::new(0).unwrap();
-	/// # let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
-	///
-	/// //* Set `encode_guid` and `buffer_format`, and check that H.264 encoding and the ARGB format are supported. *//
-	/// # let encode_guid = NV_ENC_CODEC_H264_GUID;
-	/// # let encode_guids = encoder.get_encode_guids().unwrap();
-	/// # assert!(encode_guids.contains(&encode_guid));
-	/// # let buffer_format = NV_ENC_BUFFER_FORMAT_ARGB;
-	/// # let input_formats = encoder.get_supported_input_formats(encode_guid).unwrap();
-	/// # assert!(input_formats.contains(&buffer_format));
-	///
-	/// //* Begin encoder session. *//
-	/// # let mut initialize_params = EncoderInitParams::new(encode_guid, WIDTH, HEIGHT);
-	/// # initialize_params.display_aspect_ratio(16, 9)
-	/// #     .framerate(30, 1)
-	/// #     .enable_picture_type_decision();
-	/// # let session = encoder.start_session(
-	/// #     buffer_format,
-	/// #     initialize_params,
-	/// # ).unwrap();
-	///
-	/// // Create an input buffer.
-	/// let _input_buffer = session
-	///     .create_input_buffer()
-	///     .unwrap();
-	/// ```
+	/// See [`Session::encode_picture`] for a complete encoding example.
 	pub fn create_input_buffer(&self) -> Result<Buffer, EncodeError> {
 		let mut create_input_buffer_params = NV_ENC_CREATE_INPUT_BUFFER {
 			version: NV_ENC_CREATE_INPUT_BUFFER_VER,
@@ -158,54 +117,13 @@ impl Session {
 
 	/// Create a [`Bitstream`].
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#creating-resources-required-to-hold-inputoutput-data).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#creating-resources-required-to-hold-input-output-data).
 	///
 	/// # Errors
 	///
-	/// Could error is we run out of memory.
+	/// Returns a driver error if the output buffer cannot be allocated.
 	///
-	/// # Examples
-	///
-	/// ```no_run
-	/// # use cudarc::driver::CudaContext;
-	/// # use kodecs_nvenc::{
-	/// #     sys::nvEncodeAPI::{
-	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
-	/// #         NV_ENC_CODEC_H264_GUID,
-	/// #         NV_ENC_PIC_PARAMS,
-	/// #         NV_ENC_PIC_STRUCT,
-	/// #     },
-	/// #     Encoder, EncoderInitParams
-	/// # };
-	/// # const WIDTH: u32 = 1920;
-	/// # const HEIGHT: u32 = 1080;
-	/// //* Create encoder. *//
-	/// # let cuda_ctx = CudaContext::new(0).unwrap();
-	/// # let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
-	///
-	/// //* Set `encode_guid` and `buffer_format`, and check that H.264 encoding and the ARGB format are supported. *//
-	/// # let encode_guid = NV_ENC_CODEC_H264_GUID;
-	/// # let encode_guids = encoder.get_encode_guids().unwrap();
-	/// # assert!(encode_guids.contains(&encode_guid));
-	/// # let buffer_format = NV_ENC_BUFFER_FORMAT_ARGB;
-	/// # let input_formats = encoder.get_supported_input_formats(encode_guid).unwrap();
-	/// # assert!(input_formats.contains(&buffer_format));
-	///
-	/// //* Begin encoder session. *//
-	/// # let mut initialize_params = EncoderInitParams::new(encode_guid, WIDTH, HEIGHT);
-	/// # initialize_params.display_aspect_ratio(16, 9)
-	/// #     .framerate(30, 1)
-	/// #     .enable_picture_type_decision();
-	/// # let session = encoder.start_session(
-	/// #     buffer_format,
-	/// #     initialize_params,
-	/// # ).unwrap();
-	///
-	/// // Create an output bitstream buffer.
-	/// let _output_bitstream = session
-	///     .create_output_bitstream()
-	///     .unwrap();
-	/// ```
+	/// See [`Session::encode_picture`] for a complete encoding example.
 	pub fn create_output_bitstream(&self) -> Result<Bitstream, EncodeError> {
 		let mut create_bitstream_buffer_params = NV_ENC_CREATE_BITSTREAM_BUFFER {
 			version: NV_ENC_CREATE_BITSTREAM_BUFFER_VER,
@@ -270,7 +188,7 @@ impl Session {
 	/// prefer using specific functions for the resource you are registering,
 	/// such as [`Session::register_cuda_resource`], when they are available.
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#input-buffers-allocated-externally).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#input-buffers-allocated-externally).
 	///
 	/// # Errors
 	///
@@ -324,59 +242,18 @@ impl Buffer {
 	///
 	/// On a successful lock you get a [`BufferLock`] which can be used to write
 	/// data to the input buffer. On drop, [`BufferLock`] will unlock the
-	/// buffer.
+	/// buffer. Use [`BufferLock::pitch`] when copying rows into it.
 	///
 	/// This function will block until a lock is acquired. For the non-blocking
 	/// version see [`Buffer::try_lock`].
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#input-buffers-allocated-through-nvidia-video-encoder-interface).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#input-buffers-allocated-through-nvidia-video-encoder-interface).
 	///
 	/// # Errors
 	///
 	/// Could error if we run out of memory.
 	///
-	/// # Examples
-	///
-	/// ```no_run
-	/// # use cudarc::driver::CudaContext;
-	/// # use kodecs_nvenc::{
-	/// #     sys::nvEncodeAPI::{
-	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
-	/// #         NV_ENC_CODEC_H264_GUID,
-	/// #         NV_ENC_PIC_PARAMS,
-	/// #         NV_ENC_PIC_STRUCT,
-	/// #     },
-	/// #     Encoder, EncoderInitParams
-	/// # };
-	/// # const WIDTH: u32 = 1920;
-	/// # const HEIGHT: u32 = 1080;
-	/// # const DATA_LEN: usize = (WIDTH * HEIGHT * 4) as usize;
-	/// //* Create encoder. *//
-	/// # let cuda_ctx = CudaContext::new(0).unwrap();
-	/// # let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
-	/// //* Set `encode_guid` and `buffer_format`, and check that H.264 encoding and the ARGB format are supported. *//
-	/// # let encode_guid = NV_ENC_CODEC_H264_GUID;
-	/// # let encode_guids = encoder.get_encode_guids().unwrap();
-	/// # assert!(encode_guids.contains(&encode_guid));
-	/// # let buffer_format = NV_ENC_BUFFER_FORMAT_ARGB;
-	/// # let input_formats = encoder.get_supported_input_formats(encode_guid).unwrap();
-	/// # assert!(input_formats.contains(&buffer_format));
-	/// //* Begin encoder session. *//
-	/// # let mut initialize_params = EncoderInitParams::new(encode_guid, WIDTH, HEIGHT);
-	/// # initialize_params.display_aspect_ratio(16, 9)
-	/// #     .framerate(30, 1)
-	/// #     .enable_picture_type_decision();
-	/// # let session = encoder.start_session(
-	/// #     buffer_format,
-	/// #     initialize_params,
-	/// # ).unwrap();
-	///
-	/// // Create an input buffer.
-	/// let mut input_buffer = session
-	///     .create_input_buffer()
-	///     .unwrap();
-	/// unsafe { input_buffer.lock().unwrap().write(&[0; DATA_LEN]) };
-	/// ```
+	/// See [`Session::encode_picture`] for a complete encoding example.
 	pub fn lock(&mut self) -> Result<BufferLock<'_>, EncodeError> {
 		self.lock_inner(true)
 	}
@@ -557,7 +434,7 @@ impl Bitstream {
 	/// This function will block until a lock is acquired. For the non-blocking
 	/// version see [`Bitstream::try_lock`].
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#retrieving-encoded-output).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#retrieving-encoded-output).
 	///
 	/// # Errors
 	///
@@ -665,7 +542,6 @@ pub struct BitstreamLock<'a> {
 	timestamp: u64,
 	duration: u64,
 	picture_type: NV_ENC_PIC_TYPE,
-	// TODO: other fields
 }
 
 impl BitstreamLock<'_> {

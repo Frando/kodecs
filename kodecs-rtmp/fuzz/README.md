@@ -1,12 +1,13 @@
 # Fuzzing kodecs-rtmp
 
-Coverage-guided fuzzing of the AMF0 decoder behind RTMP commands and script data, the
-first bytes a publisher sends after the handshake.
+Coverage-guided fuzzing of the AMF0 decoder for RTMP commands and script data.
+
+With `rustup` available, run these commands from the workspace root.
 
 ```bash
-cargo install --locked cargo-fuzz
 rustup toolchain install nightly
-just fuzz amf0
+cargo install --locked cargo-fuzz
+nix develop --command just fuzz amf0
 ```
 
 Extra arguments pass through to libFuzzer, so `just fuzz amf0 -- -max_total_time=300`
@@ -28,9 +29,9 @@ command); the rest is its body.
 
 ## What the target asserts
 
-Beyond "does not panic": reading a message through the session's borrowed views and
-walking every value it holds allocates nothing. The views keep the encoded bytes rather
-than a node per value, so what a peer sends cannot grow the heap.
+Reading a message through the session's borrowed views and walking its values
+allocates nothing during AMF0 decoding. The views refer to the message's
+already-buffered bytes.
 
 ## When something fails
 

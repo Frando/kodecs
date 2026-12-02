@@ -39,8 +39,8 @@ const RANDOM_CRUD: [u8; 32] = [
 	0x7e_u8, 0x57_u8, 0x6e_u8, 0xec_u8, 0x5d_u8, 0x2d_u8, 0x29_u8, 0x80_u8, 0x6f_u8, 0xab_u8, 0x93_u8, 0xb8_u8,
 	0xe6_u8, 0x36_u8, 0xcf_u8, 0xeb_u8, 0x31_u8, 0xae_u8,
 ];
-const GENUINE_FMS_CONST: &'static str = "Genuine Adobe Flash Media Server 001";
-const GENUINE_FP_CONST: &'static str = "Genuine Adobe Flash Player 001";
+const GENUINE_FMS_CONST: &str = "Genuine Adobe Flash Media Server 001";
+const GENUINE_FP_CONST: &str = "Genuine Adobe Flash Player 001";
 
 /// Contains the result after processing bytes for the handshaking process
 #[derive(PartialEq, Eq, Debug)]
@@ -104,7 +104,7 @@ enum Stage {
 ///
 /// ## Examples
 ///
-/// ```ignore
+/// ```
 /// use kodecs_rtmp::handshake::{Handshake, PeerType, HandshakeProcessResult};
 ///
 /// let mut client = Handshake::new(PeerType::Client);
@@ -136,10 +136,8 @@ enum Stage {
 pub struct Handshake {
 	current_stage: Stage,
 	peer_type: PeerType,
-	command_byte: u8,
 	input_buffer: Vec<u8>,
 	sent_p1: [u8; RTMP_PACKET_SIZE],
-	sent_digest: [u8; SHA256_DIGEST_LENGTH],
 }
 
 impl Handshake {
@@ -151,11 +149,9 @@ impl Handshake {
 	pub fn new(peer_type: PeerType) -> Self {
 		Self {
 			current_stage: Stage::NeedToSendP0AndP1,
-			command_byte: 0_u8,
 			input_buffer: Vec::with_capacity(RTMP_PACKET_SIZE),
 			sent_p1: [0_u8; RTMP_PACKET_SIZE],
 			peer_type,
-			sent_digest: [0_u8; SHA256_DIGEST_LENGTH],
 		}
 	}
 
@@ -182,17 +178,13 @@ impl Handshake {
 			PeerType::Client => (get_client_digest_offset(&self.sent_p1), GENUINE_FP_CONST),
 		};
 
-		{
-			let key_bytes = constant_key.as_bytes();
-			let pre_digest = &self.sent_p1[0..(digest_offset as usize)];
-			let post_digest = &self.sent_p1[(digest_offset as usize + SHA256_DIGEST_LENGTH)..];
-			self.sent_digest = calc_hmac_from_parts(&pre_digest, &post_digest, &key_bytes);
-		}
+		let digest_offset = digest_offset as usize;
+		let pre_digest = &self.sent_p1[..digest_offset];
+		let post_digest = &self.sent_p1[(digest_offset + SHA256_DIGEST_LENGTH)..];
+		let digest = calc_hmac_from_parts(pre_digest, post_digest, constant_key.as_bytes());
 
 		// Form packet #1
-		for index in 0..SHA256_DIGEST_LENGTH {
-			self.sent_p1[(digest_offset as usize) + index] = self.sent_digest[index];
-		}
+		self.sent_p1[digest_offset..digest_offset + SHA256_DIGEST_LENGTH].copy_from_slice(&digest);
 
 		let mut output = vec![3_u8];
 		output.extend_from_slice(&self.sent_p1);
@@ -234,16 +226,13 @@ impl Handshake {
 				Stage::Complete => Err(HandshakeError::HandshakeAlreadyCompleted),
 			};
 
-			match result {
-				Err(x) => return Err(x),
-				Ok(x) => match x {
-					HandshakeProcessResult::InProgress { response_bytes: bytes } => bytes_for_response.extend(bytes),
-					HandshakeProcessResult::Completed {
-						response_bytes: _,
-						remaining_bytes: bytes,
-					} => left_over_bytes.extend(bytes),
-				},
-			};
+			match result? {
+				HandshakeProcessResult::InProgress { response_bytes: bytes } => bytes_for_response.extend(bytes),
+				HandshakeProcessResult::Completed {
+					response_bytes: _,
+					remaining_bytes: bytes,
+				} => left_over_bytes.extend(bytes),
+			}
 
 			if self.current_stage == Stage::Complete || starting_stage == self.current_stage {
 				// If we are still on the same stage assume that we didn't have
@@ -265,14 +254,13 @@ impl Handshake {
 	}
 
 	fn parse_p0(&mut self) -> Result<HandshakeProcessResult, HandshakeError> {
-		if self.input_buffer.len() == 0 {
+		if self.input_buffer.is_empty() {
 			return Ok(HandshakeProcessResult::InProgress {
 				response_bytes: Vec::new(),
 			});
 		}
 
-		self.command_byte = self.input_buffer.remove(0);
-		if self.command_byte != 3_u8 {
+		if self.input_buffer.remove(0) != 3_u8 {
 			return Err(HandshakeError::BadVersionId);
 		};
 
@@ -292,12 +280,8 @@ impl Handshake {
 		let received_packet_1: [u8; RTMP_PACKET_SIZE];
 		{
 			let mut handshake = [0_u8; RTMP_PACKET_SIZE];
-			let mut index = 0;
-
-			for x in self.input_buffer.drain(..RTMP_PACKET_SIZE) {
-				handshake[index] = x;
-				index = index + 1;
-			}
+			handshake.copy_from_slice(&self.input_buffer[..RTMP_PACKET_SIZE]);
+			self.input_buffer.drain(..RTMP_PACKET_SIZE);
 
 			received_packet_1 = handshake;
 		}
@@ -344,9 +328,8 @@ impl Handshake {
 		let hmac2 = calc_hmac(&output_packet[..P2_SIG_START_INDEX], &hmac1);
 
 		// the hmac2 signature is written to the end of the p2 packet
-		for index in 0..SHA256_DIGEST_LENGTH {
-			output_packet[P2_SIG_START_INDEX + index] = hmac2[index];
-		}
+		output_packet[P2_SIG_START_INDEX..P2_SIG_START_INDEX + SHA256_DIGEST_LENGTH]
+			.copy_from_slice(&hmac2[..SHA256_DIGEST_LENGTH]);
 
 		self.current_stage = Stage::WaitingForPacket2;
 		Ok(HandshakeProcessResult::InProgress {
@@ -372,39 +355,21 @@ impl Handshake {
 
 		// If the peer sent back a p2 that is an exact copy of our p1, accept it as that mean's it
 		// is the old style handshake
-		if &self.sent_p1[..] == &received_packet_2[..] {
+		if self.sent_p1[..] == received_packet_2[..] {
 			self.current_stage = Stage::Complete;
-			let remaining_bytes = self.input_buffer.drain(..).collect();
+			let remaining_bytes = std::mem::take(&mut self.input_buffer);
 			return Ok(HandshakeProcessResult::Completed {
 				response_bytes: Vec::new(),
 				remaining_bytes,
 			});
 		}
 
-		// Not an exact match, so test the signature
-		let mut peer_key = match self.peer_type {
-			PeerType::Server => GENUINE_FP_CONST.as_bytes().to_vec(),
-			PeerType::Client => GENUINE_FMS_CONST.as_bytes().to_vec(),
-		};
-
-		peer_key.extend_from_slice(&RANDOM_CRUD[..]);
-
-		// TODO: Re-enable P2 verification.
-		// Verification of packet 2 had to be commented out for flash players to work.  For some
-		// reason flash players are failing the p2 validation even though VLC, ffmpeg, and others
-		// are handshaking just fine.  For now I am just going to assume that the p2 they sent
-		// us is fine if they don't disconnect after we sent them our p2, and can look at this
-		// later if there's a reason to really care.
-
-		//let expected_hmac = &received_packet_2[P2_SIG_START_INDEX..RTMP_PACKET_SIZE];
-		//let hmac1 = calc_hmac(&self.sent_digest, &peer_key[..]);
-		//let hmac2 = calc_hmac(&received_packet_2[..P2_SIG_START_INDEX], &hmac1);
-		//if &expected_hmac[..] != &hmac2[..] {
-		//    return Err(HandshakeError{kind: HandshakeErrorKind::InvalidP2Packet});
-		//}
+		// Not an exact echo, but packet 2's signature goes unverified: Flash players fail that
+		// check though VLC, ffmpeg, and others pass it, so a peer that stays connected after
+		// our packet 2 is taken as having completed the handshake (see `Handshake`'s docs).
 
 		self.current_stage = Stage::Complete;
-		let bytes_left = self.input_buffer.drain(..).collect();
+		let bytes_left = std::mem::take(&mut self.input_buffer);
 		Ok(HandshakeProcessResult::Completed {
 			response_bytes: Vec::new(),
 			remaining_bytes: bytes_left,
@@ -420,13 +385,13 @@ fn get_digest_for_received_packet(
 	// either at index 8 or 772 with no known reason for why one would be used over the other.  For
 	// the best compatibility just try both.
 
-	let v1_offset = get_client_digest_offset(&packet);
-	let v1_parts = get_message_parts(&packet, v1_offset)?;
-	let v1_hmac = calc_hmac_from_parts(&v1_parts.before_digest, &v1_parts.after_digest, &key);
+	let v1_offset = get_client_digest_offset(packet);
+	let v1_parts = get_message_parts(packet, v1_offset)?;
+	let v1_hmac = calc_hmac_from_parts(&v1_parts.before_digest, &v1_parts.after_digest, key);
 
-	let v2_offset = get_server_digest_offset(&packet);
-	let v2_parts = get_message_parts(&packet, v2_offset)?;
-	let v2_hmac = calc_hmac_from_parts(&v2_parts.before_digest, &v2_parts.after_digest, &key);
+	let v2_offset = get_server_digest_offset(packet);
+	let v2_parts = get_message_parts(packet, v2_offset)?;
+	let v2_hmac = calc_hmac_from_parts(&v2_parts.before_digest, &v2_parts.after_digest, key);
 
 	match true {
 		_ if v1_hmac == v1_parts.digest => Ok(v1_parts.digest),
@@ -437,14 +402,14 @@ fn get_digest_for_received_packet(
 
 fn get_server_digest_offset(data: &[u8; RTMP_PACKET_SIZE]) -> u32 {
 	let first_four_byte_sum = (data[772] as u32) + (data[773] as u32) + (data[774] as u32) + (data[775] as u32);
-	let offset = (first_four_byte_sum % 728) + 776;
-	offset
+
+	(first_four_byte_sum % 728) + 776
 }
 
 fn get_client_digest_offset(data: &[u8; RTMP_PACKET_SIZE]) -> u32 {
 	let first_four_byte_sum = (data[8] as u32) + (data[9] as u32) + (data[10] as u32) + (data[11] as u32);
-	let offset = (first_four_byte_sum % 728) + 12;
-	offset
+
+	(first_four_byte_sum % 728) + 12
 }
 
 fn get_message_parts(handshake: &[u8; RTMP_PACKET_SIZE], digest_offset: u32) -> Result<MessageParts, HandshakeError> {
@@ -452,9 +417,7 @@ fn get_message_parts(handshake: &[u8; RTMP_PACKET_SIZE], digest_offset: u32) -> 
 	let (raw_digest, part2) = rest.split_at(SHA256_DIGEST_LENGTH);
 
 	let mut digest = [0_u8; SHA256_DIGEST_LENGTH];
-	for index in 0..SHA256_DIGEST_LENGTH {
-		digest[index] = raw_digest[index];
-	}
+	digest.copy_from_slice(raw_digest);
 
 	Ok(MessageParts {
 		before_digest: Vec::from(part1),
@@ -773,7 +736,7 @@ mod tests {
 		let data1 = "Hi ".as_bytes();
 		let data2 = "There".as_bytes();
 		let key = [0x0b; 20];
-		let hmac = calc_hmac_from_parts(&data1, &data2, &key);
+		let hmac = calc_hmac_from_parts(data1, data2, &key);
 
 		let expected = [
 			176_u8, 52_u8, 76_u8, 97_u8, 216_u8, 219_u8, 56_u8, 83_u8, 92_u8, 168_u8, 175_u8, 206_u8, 175_u8, 11_u8,
@@ -788,7 +751,7 @@ mod tests {
 	fn hmac_test2() {
 		let data1 = "Hi There".as_bytes();
 		let key = [0x0b; 20];
-		let hmac = calc_hmac(&data1, &key);
+		let hmac = calc_hmac(data1, &key);
 
 		let expected = [
 			176_u8, 52_u8, 76_u8, 97_u8, 216_u8, 219_u8, 56_u8, 83_u8, 92_u8, 168_u8, 175_u8, 206_u8, 175_u8, 11_u8,
@@ -801,7 +764,7 @@ mod tests {
 
 	#[test]
 	fn can_get_digest_from_c1() {
-		match get_digest_for_received_packet(&JWPLAYER_C1, &(GENUINE_FP_CONST.as_bytes())) {
+		match get_digest_for_received_packet(&JWPLAYER_C1, GENUINE_FP_CONST.as_bytes()) {
 			Ok(_) => {}
 			Err(x) => panic!("Unexpected error: {:?}", x),
 		}
@@ -812,8 +775,8 @@ mod tests {
 		let mut message = [0_u8; RTMP_PACKET_SIZE];
 		let offset: u32 = 500;
 
-		for index in 0..message.len() {
-			message[index] = match index {
+		for (index, byte) in message.iter_mut().enumerate() {
+			*byte = match index {
 				x if x < (offset as usize) => 1,
 				x if x > (offset as usize) + SHA256_DIGEST_LENGTH - 1 => 3,
 				_ => 2,

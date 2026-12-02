@@ -13,7 +13,7 @@ macro_rules! impl_enum_frameintervals {
 			loop {
 				let ret = unsafe {
 					v4l2::ioctl(
-						self.handle().fd(),
+						self.handle.fd(),
 						v4l2::vidioc::VIDIOC_ENUM_FRAMEINTERVALS,
 						&mut v4l2_struct as *mut _ as *mut std::os::raw::c_void,
 					)
@@ -50,7 +50,7 @@ macro_rules! impl_enum_framesizes {
 			loop {
 				let ret = unsafe {
 					v4l2::ioctl(
-						self.handle().fd(),
+						self.handle.fd(),
 						v4l2::vidioc::VIDIOC_ENUM_FRAMESIZES,
 						&mut v4l2_struct as *mut _ as *mut std::os::raw::c_void,
 					)
@@ -88,7 +88,7 @@ macro_rules! impl_enum_formats {
 
 			unsafe {
 				ret = v4l2::ioctl(
-					self.handle().fd(),
+					self.handle.fd(),
 					v4l2::vidioc::VIDIOC_ENUM_FMT,
 					&mut v4l2_fmt as *mut _ as *mut std::os::raw::c_void,
 				);
@@ -110,7 +110,7 @@ macro_rules! impl_enum_formats {
 
 				unsafe {
 					ret = v4l2::ioctl(
-						self.handle().fd(),
+						self.handle.fd(),
 						v4l2::vidioc::VIDIOC_ENUM_FMT,
 						&mut v4l2_fmt as *mut _ as *mut std::os::raw::c_void,
 					);
@@ -131,12 +131,12 @@ macro_rules! impl_format {
 					..mem::zeroed()
 				};
 				v4l2::ioctl(
-					self.handle().fd(),
+					self.handle.fd(),
 					v4l2::vidioc::VIDIOC_G_FMT,
 					&mut v4l2_fmt as *mut _ as *mut std::os::raw::c_void,
 				)?;
 
-				Ok(Format::from(v4l2_fmt.fmt.pix))
+				Format::try_from(v4l2_fmt.fmt.pix)
 			}
 		}
 	};
@@ -151,7 +151,7 @@ macro_rules! impl_set_format {
 					fmt: v4l2_format__bindgen_ty_1 { pix: (*fmt).into() },
 				};
 				v4l2::ioctl(
-					self.handle().fd(),
+					self.handle.fd(),
 					v4l2::vidioc::VIDIOC_S_FMT,
 					&mut v4l2_fmt as *mut _ as *mut std::os::raw::c_void,
 				)?;

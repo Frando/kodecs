@@ -1,11 +1,10 @@
-use std::convert::TryFrom;
 use std::fmt;
 
 use crate::sys::*;
 use crate::{format::FourCC, fraction::Fraction};
 
 #[derive(Debug)]
-/// Format description as returned by [`crate::v4l2::vidioc::VIDIOC_ENUM_FRAMEINTERVALS`]
+/// Frame interval as returned by [`crate::v4l2::vidioc::VIDIOC_ENUM_FRAMEINTERVALS`]
 pub struct FrameInterval {
 	pub index: u32,
 	pub fourcc: FourCC,
@@ -56,7 +55,7 @@ impl TryFrom<v4l2_frmivalenum> for FrameIntervalEnum {
 						step: Fraction::from(desc.__bindgen_anon_1.stepwise.step),
 					})
 				}),
-				typ => Err(format!("Unknown frame size type: {}", typ)),
+				typ => Err(format!("Unknown frame interval type: {}", typ)),
 			}
 		}
 	}

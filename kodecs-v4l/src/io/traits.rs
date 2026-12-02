@@ -6,10 +6,10 @@ use crate::buffer::Metadata;
 pub trait Stream {
 	type Item: ?Sized;
 
-	/// Start streaming, takes exclusive ownership of a device
+	/// Start streaming (STREAMON)
 	fn start(&mut self) -> io::Result<()>;
 
-	/// Stop streaming, frees all buffers
+	/// Stop streaming (STREAMOFF); the buffers stay allocated until the stream drops
 	fn stop(&mut self) -> io::Result<()>;
 }
 

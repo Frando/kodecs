@@ -1,5 +1,5 @@
 use bitflags::bitflags;
-use std::{fmt, str};
+use std::fmt;
 
 use crate::sys::*;
 
@@ -81,18 +81,9 @@ pub struct Capabilities {
 impl From<v4l2_capability> for Capabilities {
 	fn from(cap: v4l2_capability) -> Self {
 		Self {
-			driver: str::from_utf8(&cap.driver)
-				.unwrap()
-				.trim_matches(char::from(0))
-				.to_string(),
-			card: str::from_utf8(&cap.card)
-				.unwrap()
-				.trim_matches(char::from(0))
-				.to_string(),
-			bus: str::from_utf8(&cap.bus_info)
-				.unwrap()
-				.trim_matches(char::from(0))
-				.to_string(),
+			driver: crate::c_string(&cap.driver),
+			card: crate::c_string(&cap.card),
+			bus: crate::c_string(&cap.bus_info),
 			version: (
 				((cap.version >> 16) & 0xff) as u8,
 				((cap.version >> 8) & 0xff) as u8,

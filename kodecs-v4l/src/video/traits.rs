@@ -17,9 +17,6 @@ pub trait Capture {
 	fn enum_framesizes(&self, fourcc: FourCC) -> io::Result<Vec<FrameSize>>;
 
 	/// Returns a vector of valid formats for this device
-	///
-	/// The "emulated" field describes formats filled in by libv4lconvert.
-	/// There may be a conversion related performance penalty when using them.
 	fn enum_formats(&self) -> io::Result<Vec<FormatDescription>>;
 
 	/// Returns the format currently in use
@@ -58,15 +55,12 @@ pub trait Output {
 	fn enum_framesizes(&self, fourcc: FourCC) -> io::Result<Vec<FrameSize>>;
 
 	/// Returns a vector of valid formats for this device
-	///
-	/// The "emulated" field describes formats filled in by libv4lconvert.
-	/// There may be a conversion related performance penalty when using them.
 	fn enum_formats(&self) -> io::Result<Vec<FormatDescription>>;
 
 	/// Returns the format currently in use
 	fn format(&self) -> io::Result<Format>;
 
-	/// Modifies the capture format and returns the actual format
+	/// Modifies the output format and returns the actual format
 	///
 	/// The driver tries to match the format parameters on a best effort basis.
 	/// Thus, if the combination of format properties cannot be achieved, the closest possible

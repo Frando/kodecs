@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
 	sys::nvEncodeAPI::{
-		GUID, NV_ENC_BUFFER_FORMAT, NV_ENC_CONFIG, NV_ENC_INITIALIZE_PARAMS, NV_ENC_PARAMS_RC_MODE, NV_ENC_PIC_FLAGS,
+		NV_ENC_BUFFER_FORMAT, NV_ENC_CONFIG, NV_ENC_INITIALIZE_PARAMS, NV_ENC_PARAMS_RC_MODE, NV_ENC_PIC_FLAGS,
 		NV_ENC_PIC_PARAMS, NV_ENC_PIC_PARAMS_VER, NV_ENC_PIC_STRUCT, NV_ENC_RECONFIGURE_PARAMS,
 		NV_ENC_RECONFIGURE_PARAMS_VER,
 	},
@@ -38,7 +38,6 @@ pub struct Session {
 	pub(crate) width: u32,
 	pub(crate) height: u32,
 	pub(crate) buffer_format: NV_ENC_BUFFER_FORMAT,
-	pub(crate) encode_guid: GUID,
 
 	/// The parameters the session was initialized with, retained so
 	/// [`reconfigure`](Self::reconfigure) can resubmit them with one field
@@ -46,9 +45,8 @@ pub struct Session {
 	/// delta.
 	pub(crate) init: NV_ENC_INITIALIZE_PARAMS,
 
-	/// Owned copy of the encode config `init.encodeConfig` points at. Boxed so
-	/// the pointer survives moving the `Session`, and owned because the caller's
-	/// config is borrowed only for the duration of `start_session`. `None` when
+	/// The encode config `init.encodeConfig` points at, taken from the
+	/// `EncoderInitParams`. Boxed so the pointer survives moving the `Session`. `None` when
 	/// the caller supplied no config (NVENC then uses preset defaults, which we
 	/// can't resubmit because we never saw them).
 	pub(crate) config: Option<Box<NV_ENC_CONFIG>>,
@@ -67,48 +65,12 @@ impl Debug for Session {
 			.field("width", &self.width)
 			.field("height", &self.height)
 			.field("buffer_format", &self.buffer_format)
-			.field("encode_guid", &self.encode_guid)
 			.finish_non_exhaustive()
 	}
 }
 
 impl Session {
-	/// Get the encoder used for this session.
-	///
-	/// This might be useful if you want to use some of
-	/// the functions on [`Encoder`].
-	///
-	/// # Examples
-	///
-	/// ```no_run
-	/// # use cudarc::driver::CudaContext;
-	/// # use kodecs_nvenc::{
-	/// #     sys::nvEncodeAPI::{
-	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
-	/// #         NV_ENC_CODEC_H264_GUID,
-	/// #     },
-	/// #     Encoder, EncoderInitParams
-	/// # };
-	/// //* Create encoder. *//
-	/// # let cuda_ctx = CudaContext::new(0).unwrap();
-	/// # let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
-	///
-	/// //* Set `encode_guid` and check that H.264 encoding is supported. *//
-	/// # let encode_guid = NV_ENC_CODEC_H264_GUID;
-	/// # let encode_guids = encoder.get_encode_guids().unwrap();
-	/// # assert!(encode_guids.contains(&encode_guid));
-	///
-	/// let session = encoder
-	///     .start_session(
-	///         NV_ENC_BUFFER_FORMAT_ARGB,
-	///         EncoderInitParams::new(encode_guid, 1920, 1080),
-	///     )
-	///     .unwrap();
-	/// // We can still use the encoder like this:
-	/// let _input_formats = session
-	///     .get_encoder()
-	///     .get_supported_input_formats(encode_guid);
-	/// ```
+	/// Borrow the encoder to query device capabilities during the session.
 	#[must_use]
 	pub fn get_encoder(&self) -> &Encoder {
 		&self.encoder
@@ -156,7 +118,7 @@ impl Session {
 
 	/// Encode a frame.
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#submitting-input-frame-for-encoding).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#submitting-input-frame-for-encoding).
 	///
 	/// # Errors
 	///
@@ -192,63 +154,57 @@ impl Session {
 	///
 	/// # Examples
 	///
+	/// Encode one NV12 frame on a Linux CUDA device that supports H.264 NVENC.
+	///
 	/// ```no_run
-	/// # use cudarc::driver::CudaContext;
-	/// # use kodecs_nvenc::{
-	/// #     sys::nvEncodeAPI::{
-	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
-	/// #         NV_ENC_CODEC_H264_GUID,
-	/// #         NV_ENC_PIC_PARAMS,
-	/// #         NV_ENC_PIC_STRUCT,
-	/// #     },
-	/// #     Encoder, EncoderInitParams,
-	/// #     EncodePictureParams
-	/// # };
-	/// # const WIDTH: u32 = 1920;
-	/// # const HEIGHT: u32 = 1080;
-	/// # const DATA_LEN: usize = (WIDTH * HEIGHT * 4) as usize;
-	/// //* Create encoder. *//
-	/// # let cuda_ctx = CudaContext::new(0).unwrap();
-	/// # let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
+	/// use cudarc::driver::CudaContext;
+	/// use kodecs_nvenc::{
+	///     Encoder, EncoderInitParams, EncodePictureParams,
+	///     sys::nvEncodeAPI::{
+	///         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_NV12,
+	///         NV_ENC_CODEC_H264_GUID, NV_ENC_PRESET_P1_GUID,
+	///         NV_ENC_TUNING_INFO::NV_ENC_TUNING_INFO_LOW_LATENCY,
+	///     },
+	/// };
 	///
-	/// //* Set `encode_guid` and `buffer_format`, and check that H.264 encoding and the ARGB format are supported. *//
-	/// # let encode_guid = NV_ENC_CODEC_H264_GUID;
-	/// # let encode_guids = encoder.get_encode_guids().unwrap();
-	/// # assert!(encode_guids.contains(&encode_guid));
-	/// # let buffer_format = NV_ENC_BUFFER_FORMAT_ARGB;
-	/// # let input_formats = encoder.get_supported_input_formats(encode_guid).unwrap();
-	/// # assert!(input_formats.contains(&buffer_format));
-	///
-	/// // Begin encoder session.
-	/// let mut initialize_params = EncoderInitParams::new(encode_guid, WIDTH, HEIGHT);
-	/// initialize_params.display_aspect_ratio(16, 9)
-	///     .framerate(30, 1)
+	/// const WIDTH: usize = 320;
+	/// const HEIGHT: usize = 240;
+	/// Encoder::load()?;
+	/// let cuda = CudaContext::new(0).map_err(|error| format!("CUDA device 0: {error:?}"))?;
+	/// let encoder = Encoder::initialize_with_cuda(cuda)?;
+	/// let codec = NV_ENC_CODEC_H264_GUID;
+	/// let preset = NV_ENC_PRESET_P1_GUID;
+	/// let tuning = NV_ENC_TUNING_INFO_LOW_LATENCY;
+	/// let mut config = encoder.get_preset_config(codec, preset, tuning)?.presetCfg;
+	/// // Synchronous completion needs each submission to produce its own output.
+	/// config.frameIntervalP = 1;
+	/// config.rcParams.set_enableLookahead(0);
+	/// config.rcParams.set_enableExtLookahead(0);
+	/// let mut init = EncoderInitParams::new(codec, WIDTH as u32, HEIGHT as u32);
+	/// init.preset_guid(preset).tuning_info(tuning).framerate(30, 1)
 	///     .enable_picture_type_decision();
-	/// let mut session = encoder.start_session(
-	///     buffer_format,
-	///     initialize_params,
-	/// ).unwrap();
-	///
-	/// //* Create input and output buffers. *//
-	/// # let mut input_buffer = session
-	/// #     .create_input_buffer()
-	/// #     .unwrap();
-	/// # let output_bitstream = session.create_output_bitstream().unwrap();
-	///
-	/// // Encode frame.
-	/// unsafe { input_buffer.lock().unwrap().write(&[0; DATA_LEN]) };
-	/// let submission = session
-	///     .encode_picture(
-	///         input_buffer,
-	///         output_bitstream,
-	///         // Optional picture parameters
-	///         EncodePictureParams {
-	///             input_timestamp: 42,
-	///             ..Default::default()
-	///         }
-	///     )
-	///     .unwrap();
-	/// let (data, _input_buffer, _output_bitstream) = submission.finish().unwrap();
+	/// // SAFETY: the preset configuration contains no borrowed extension pointers.
+	/// unsafe { init.encode_config(config) };
+	/// let mut session = encoder.start_session(NV_ENC_BUFFER_FORMAT_NV12, init)?;
+	/// let mut input = session.create_input_buffer()?;
+	/// let output = session.create_output_bitstream()?;
+	/// {
+	///     let mut lock = input.lock()?;
+	///     let pitch = lock.pitch() as usize;
+	///     assert!(pitch >= WIDTH);
+	///     let y = vec![16; WIDTH * HEIGHT];
+	///     let uv = vec![128; WIDTH * (HEIGHT / 2)];
+	///     // SAFETY: the NV12 buffer holds HEIGHT pitched luma rows followed by
+	///     // HEIGHT / 2 pitched chroma rows, with WIDTH source bytes for each row.
+	///     unsafe {
+	///         lock.write_rows(0, pitch, &y, WIDTH, HEIGHT);
+	///         lock.write_rows(pitch * HEIGHT, pitch, &uv, WIDTH, HEIGHT / 2);
+	///     }
+	/// }
+	/// let submission = session.encode_picture(input, output, EncodePictureParams::default())?;
+	/// let (data, _input, _output) = submission.finish()?;
+	/// assert!(!data.is_empty());
+	/// # Ok::<(), Box<dyn std::error::Error>>(())
 	/// ```
 	pub fn encode_picture<I: EncoderInput>(
 		&mut self,
@@ -507,6 +463,9 @@ impl<I> CompletionDriver for SdkDriver<I> {
 	}
 }
 
+/// A finished submission's bitstream bytes, with its buffers handed back.
+type Finished<D> = (Vec<u8>, <D as CompletionDriver>::Input, <D as CompletionDriver>::Output);
+
 #[derive(Debug)]
 struct Pending<D: CompletionDriver> {
 	driver: D,
@@ -522,7 +481,7 @@ impl<D: CompletionDriver> Pending<D> {
 		}
 	}
 
-	fn finish(&mut self) -> Result<(Vec<u8>, D::Input, D::Output), EncodeError> {
+	fn finish(&mut self) -> Result<Finished<D>, EncodeError> {
 		let (input, mut output) = self.buffers.take().expect("submission buffers");
 		// Wait without sending end-of-stream: flushing here would end the
 		// session, while the caller may still submit further frames.
@@ -806,8 +765,10 @@ mod tests {
 
 	fn refuse_explicit(set: fn(&mut NV_ENC_CONFIG)) {
 		let encoder = encoder();
-		let mut config = NV_ENC_CONFIG::default();
-		config.frameIntervalP = 1;
+		let mut config = NV_ENC_CONFIG {
+			frameIntervalP: 1,
+			..Default::default()
+		};
 		set(&mut config);
 		let mut init = EncoderInitParams::new(NV_ENC_CODEC_H264_GUID, 320, 240);
 		// SAFETY: this config holds no borrowed extension pointers.

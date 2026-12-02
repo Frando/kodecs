@@ -11,6 +11,14 @@ check:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	quest check
+	# Doc examples compile, and run unless they need hardware (`no_run`); an ignored one drifts unseen.
+	# grep exits 1 on no match; 0 is a match and 2 an error, and both fail.
+	found=0
+	grep -rnE --include='*.rs' '```[a-z_,[:space:]]*ignore' kodecs-*/ || found=$?
+	if [ "$found" -ne 1 ]; then
+		echo 'use no_run, not ignore, for a doc example that cannot run here' >&2
+		exit 1
+	fi
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
 	cargo fmt --all --check
@@ -35,8 +43,21 @@ v4l2:
 	[ "$(uname -s)" = Linux ] || { echo "just v4l2 needs Linux" >&2; exit 1; }
 	cargo test -p kodecs-v4l --lib --locked -- --ignored --test-threads=1 tests::vivid::
 
+# Prove kodecs-h264-spike's parsers and kernel contracts with Verus, in the flake's .#verus
+# shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
+# so elsewhere this skips, saying so, and the merge queue proves it.
+verify:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	if [ "$(uname -s)" != Linux ]; then
+		echo "just verify: skipped, as Verus runs only on Linux; the merge queue runs it" >&2
+		exit 0
+	fi
+	nix develop .#verus --command cargo verus verify --locked -p kodecs-h264-spike \
+		--target-dir "${CARGO_TARGET_DIR:-target}/verus"
+
 # The gate the merge queue runs (queue-build.yml); run it before pushing.
-ci: check test
+ci: check test verify
 
 # Fix what the checks can fix themselves.
 fix:
@@ -81,11 +102,32 @@ fuzz *args:
 	fi
 	mkdir -p "$dir"/corpus/"$target"
 
-	# Nightly by PATH rather than `cargo +nightly`: the dev shell's cargo comes before the
-	# rustup shim, and cargo-fuzz shells out to a bare `cargo` and `rustc`, which both must
-	# be nightly for the sanitizer flags.
+	# cargo-fuzz shells out to a bare `cargo` and `rustc`, which both must be nightly for the
+	# sanitizer flags: the sysroot on PATH covers the dev shell's cargo, which isn't a rustup
+	# proxy, and RUSTUP_TOOLCHAIN below covers the proxies.
 	sysroot=$(rustup run nightly rustc --print sysroot)
+	if command -v cygpath > /dev/null; then
+		# Windows: PATH needs the POSIX form, and MSVC links libFuzzer only against Visual
+		# Studio's AddressSanitizer runtime, even with `-s none`.
+		sysroot=$(cygpath -u "$sysroot")
+		# vswhere's documented fixed location; folder 42 is Program Files (x86), even under WOW64.
+		vswhere="$(cygpath -F 42)/Microsoft Visual Studio/Installer/vswhere.exe"
+		[[ -x $vswhere ]] || { echo "just fuzz needs Visual Studio, but $vswhere is missing" >&2; exit 1; }
+		vs=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.ASAN -property installationPath)
+		if [[ -z $vs ]]; then
+			echo "just fuzz needs Visual Studio's C++ AddressSanitizer component (Microsoft.VisualStudio.Component.VC.ASAN)" >&2
+			exit 1
+		fi
+		# The fuzzer loads the ASan runtime DLL, which only a Developer prompt puts on PATH.
+		vs=$(cygpath -u "$vs")
+		msvc=$(tr -d '[:space:]' < "$vs/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt")
+		export PATH="$vs/VC/Tools/MSVC/$msvc/bin/Hostx64/x64:$PATH"
+	fi
 	export PATH="$sysroot/bin:$PATH"
+	# Set everywhere, though only Windows needs it: there a child's bare `cargo` resolves in
+	# its parent's directory before PATH, reaching the rustup proxy beside cargo-fuzz, which
+	# would follow rust-toolchain.toml to stable.
+	export RUSTUP_TOOLCHAIN=nightly
 	# Fat LTO drops sanitizer-coverage globals ASan references; keep symbols for reports.
 	export CARGO_PROFILE_RELEASE_LTO=false
 	export CARGO_PROFILE_RELEASE_STRIP=none

@@ -38,12 +38,13 @@ use crate::sys::nvEncodeAPI::{
 /// This type has further function to create input and output buffers
 /// and encode pictures.
 ///
-/// See [NVIDIA Video Codec SDK - Video Encoder API Programming Guide](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html).
+/// See [NVIDIA Video Codec SDK - Video Encoder API Programming Guide](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html).
 #[derive(Debug)]
 pub struct Encoder {
 	pub(crate) ptr: *mut c_void,
 	pub(crate) api: &'static EncodeAPI,
-	// Used to fetch the device pointer for an externally allocated buffer
+	// Keeps the CUDA context the session was opened on alive for the encoder's lifetime,
+	// and gives `Session::register_cuda_resource` the context's default stream.
 	pub(crate) ctx: Arc<CudaContext>,
 }
 
@@ -56,7 +57,6 @@ pub struct Encoder {
 ///
 /// The client must free all the input and output resources before
 /// destroying the encoder.
-/// If using events, they must also be unregistered.
 impl Drop for Encoder {
 	fn drop(&mut self) {
 		let _ = unsafe { (self.api.destroy_encoder)(self.ptr) }.result(self);
@@ -76,7 +76,7 @@ impl Encoder {
 
 	/// Create an [`Encoder`] with CUDA as the encode device.
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#cuda).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#cuda).
 	///
 	/// # Errors
 	///
@@ -115,17 +115,13 @@ impl Encoder {
 		})
 	}
 
-	// TODO:
-	// - Make Encoder generic in Device.
-	// - Add functions to create Encoder from other encode devices.
-
 	/// Get the encode GUIDs which the encoder supports.
 	///
 	/// You should use this function to check whether your
 	/// machine supports the video compression standard
 	/// that you with to use.
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#selecting-encoder-codec-guid).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#selecting-encoder-codec-guid).
 	///
 	/// # Errors
 	///
@@ -161,7 +157,7 @@ impl Encoder {
 	/// You should use this function to check whether your
 	/// machine supports the encode preset that you wish to use.
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#selecting-encoder-preset-configuration).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#selecting-encoder-preset-configuration).
 	///
 	/// # Errors
 	///
@@ -214,7 +210,7 @@ impl Encoder {
 	/// You should use this function to check whether your
 	/// machine supports the encode profile that you wish to use.
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#selecting-an-encoder-profile).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#selecting-an-encoder-profile).
 	///
 	/// # Errors
 	///
@@ -267,7 +263,7 @@ impl Encoder {
 	/// You should use this function to check whether your
 	/// machine supports the buffer format that you wish to use.
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#getting-supported-list-of-input-formats).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#getting-supported-list-of-input-formats).
 	///
 	/// # Errors
 	///
@@ -323,7 +319,7 @@ impl Encoder {
 	/// You should use this function to generate a preset config for the
 	/// encoder session if you want to modify the preset further.
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#selecting-encoder-preset-configuration)
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#selecting-encoder-preset-configuration)
 	///
 	/// # Errors
 	///
@@ -392,7 +388,7 @@ impl Encoder {
 	/// You should use the [`EncoderInitParams`] builder
 	/// via [`EncoderInitParams::new`].
 	///
-	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/12.0/nvenc-video-encoder-api-prog-guide/index.html#initializing-the-hardware-encoder-session).
+	/// See [NVIDIA docs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-video-encoder-api-prog-guide/index.html#initializing-the-hardware-encoder-session).
 	///
 	/// # Errors
 	///
@@ -401,32 +397,7 @@ impl Encoder {
 	/// Lookahead (`enableLookahead` or `enableExtLookahead`) and B-frames
 	/// (`frameIntervalP` greater than 1) return [`ErrorKind::InvalidParam`].
 	///
-	/// # Examples
-	///
-	/// ```no_run
-	/// # use cudarc::driver::CudaContext;
-	/// # use kodecs_nvenc::{
-	/// #     sys::nvEncodeAPI::{
-	/// #         NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_ARGB,
-	/// #         NV_ENC_CODEC_H264_GUID,
-	/// #     },
-	/// #     Encoder, EncoderInitParams
-	/// # };
-	/// # let cuda_ctx = CudaContext::new(0).unwrap();
-	/// let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
-	///
-	/// //* Check if `NV_ENC_CODEC_H264_GUID` is supported. *//
-	/// # let encode_guids = encoder.get_encode_guids().unwrap();
-	/// # assert!(encode_guids.contains(&NV_ENC_CODEC_H264_GUID));
-	///
-	/// // Initialize the encoder session.
-	/// let _session = encoder
-	///     .start_session(
-	///         NV_ENC_BUFFER_FORMAT_ARGB,
-	///         EncoderInitParams::new(NV_ENC_CODEC_H264_GUID, 1920, 1080),
-	///     )
-	///     .unwrap();
-	/// ```
+	/// See [`Session::encode_picture`] for a complete encoding example.
 	pub fn start_session(
 		self,
 		buffer_format: NV_ENC_BUFFER_FORMAT,
@@ -465,12 +436,16 @@ impl Encoder {
 			None => std::ptr::null_mut(),
 		};
 
+		#[expect(
+			clippy::arc_with_non_send_sync,
+			reason = "the encoder is not `Send`, so `Rc` would do, but `EncoderInput::encoder` returns `&Arc<Encoder>` in the published API"
+		)]
+		let encoder = Arc::new(self);
 		Ok(Session {
-			encoder: Arc::new(self),
+			encoder,
 			width,
 			height,
 			buffer_format,
-			encode_guid: initialize_params.encodeGUID,
 			init,
 			config,
 			ended: false,
