@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A repeated `NetStream.Publish.Start` while publishing is a no-op instead of a session
   error.
 
+### Fixed
+
+- The chunk writer sends a header for a message with an empty payload.
+- Encoding or decoding a `SetChunkSize` control message rejects zero, matching the chunk codec.
+
 ## [0.1.0]
 
 First release: the RTMP handshake, chunk codec, AMF0, and client and server session
