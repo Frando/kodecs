@@ -1,7 +1,8 @@
 name: Nightly
 
-# Tests and benchmarks that need a runner to themselves. Nothing waits on this
-# workflow, so it uses GitHub's hosted runners (kodecs is public).
+# Tests and benchmarks that need a runner to themselves, plus the Windows
+# build the merge queue does not cover. Nothing waits on this workflow, so it
+# uses GitHub's hosted runners (kodecs is public).
 on:
   schedule:
     - cron: "0 7 * * *"
@@ -133,3 +134,37 @@ jobs:
             printf 'Estimated benchmark changes (head/base, 95%% interval)\n\n%s\n' "$changes" |
               tee -a "$GITHUB_STEP_SUMMARY"
           fi
+
+  # Native Windows (MSVC, no Nix) as a breakage signal; the merge queue gates
+  # on Linux only. Tool versions match the flake's.
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    if: github.repository == 'moq-dev/kodecs'
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: just@1.59.0,cargo-shear@1.14.1,cargo-sort@2.1.4
+
+      # The flake's quest rev, released as v0.32.1.
+      - name: Install quest
+        run: |
+          curl -fsSLo quest.zip https://github.com/kixel-ai/quest/releases/download/v0.32.1/quest-x86_64-pc-windows-msvc.zip
+          echo "46b59767420cfbf2a5d175080f5c68ca693b5dc068c2239a6d8e12ba6f40aa1c  quest.zip" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/quest"
+          unzip -q quest.zip -d "$RUNNER_TEMP/quest"
+          rm quest.zip
+          echo "$RUNNER_TEMP/quest" >> "$GITHUB_PATH"
+
+      # Installs rust-toolchain.toml's toolchain.
+      - run: rustup toolchain install
+
+      - run: just ci
