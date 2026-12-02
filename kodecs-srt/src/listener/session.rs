@@ -19,6 +19,7 @@ pub enum SessionState {
 	Pending(Listen),
 	Rejecting(Option<(Packet, SocketAddr)>),
 	Dropping,
+	Opening,
 	Open,
 }
 
@@ -35,6 +36,7 @@ impl SessionState {
 				self.handle_connection_result(session_id, result)
 			}
 			Rejecting(reject) => Action::RejectConnection(session_id, reject.clone()),
+			Opening => Action::WaitForInput,
 			Open => Action::DelegatePacket(session_id, packet),
 			Dropping => Action::DropConnection(session_id),
 		}
@@ -57,7 +59,7 @@ impl SessionState {
 				self.reject(session_id, reject)
 			}
 			// A verdict that outlived its handshake, now open again from the same address.
-			Open => Action::WaitForInput,
+			Opening | Open => Action::WaitForInput,
 			Dropping => Action::DropConnection(session_id),
 		}
 	}
@@ -112,9 +114,7 @@ impl SessionState {
 		packet: Option<(Packet, SocketAddr)>,
 		connection: Connection,
 	) -> Action<'_> {
-		if !matches!(self, SessionState::Open) {
-			*self = SessionState::Open;
-		}
+		*self = SessionState::Opening;
 		Action::OpenConnection(session_id, Box::new((packet, connection)))
 	}
 }

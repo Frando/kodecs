@@ -9,7 +9,7 @@ use rand::{SeedableRng, rngs::StdRng};
 use rand_distr::{Bernoulli, Normal};
 
 use kodecs_srt::{
-	connection::{Connection, DuplexConnection, Input},
+	connection::{DuplexConnection, Input},
 	listener::{self, AccessControlResponse, MultiplexListener},
 	packet::*,
 	protocol::pending_connection::{ConnectionResult, connect::Connect},
@@ -25,7 +25,7 @@ enum ConnectEntity {
 	/// A listener, and the passphrase it accepts each caller with.
 	PendingL(MultiplexListener, Option<KeySettings>),
 	PendingC(Connect, Instant),
-	Done(Option<Connection>),
+	Done(Option<DuplexConnection>),
 }
 
 struct Conn {
@@ -70,24 +70,8 @@ impl ConnectEntity {
 			}
 			ConnectEntity::PendingC(c, _) => c.handle_packet(Ok((packet, remote_sa)), now),
 			ConnectEntity::Done(Some(c)) => {
-				if let Packet::Control(ControlPacket {
-					control_type: ControlTypes::Handshake(hs),
-					..
-				}) = &packet
-				{
-					match c.handshake.handle_handshake(hs.clone()) {
-						Some(control_type) => SendPacket((
-							Packet::Control(ControlPacket {
-								control_type,
-								..packet.control().unwrap().clone() // this is chekced in the pattern, but can't be @'d
-							}),
-							remote_sa,
-						)),
-						None => NoAction,
-					}
-				} else {
-					NoAction
-				}
+				c.handle_packet_input(now, Ok((packet, remote_sa)));
+				c.next_packet(now).map_or(NoAction, SendPacket)
 			}
 			_ => unreachable!("ConnectEntity is drained"),
 		};
@@ -97,9 +81,9 @@ impl ConnectEntity {
 			SendPacket(pack) => conn.send_lossy(sim, now, pack),
 			Connected(Some(pack), c) => {
 				conn.send_lossy(sim, now, pack);
-				*self = ConnectEntity::Done(Some(c));
+				*self = ConnectEntity::Done(Some(DuplexConnection::new(c)));
 			}
-			Connected(None, conn) => *self = ConnectEntity::Done(Some(conn)),
+			Connected(None, conn) => *self = ConnectEntity::Done(Some(DuplexConnection::new(conn))),
 			NotHandled(_) | ConnectionResult::NoAction => {}
 			Failure(_) => {}
 			RequestAccess(_) => {}
@@ -125,9 +109,11 @@ impl ConnectEntity {
 				}
 				ConnectionResult::Connected(Some(pack), c) => {
 					conn.send_lossy(sim, now, pack);
-					*self = ConnectEntity::Done(Some(c));
+					*self = ConnectEntity::Done(Some(DuplexConnection::new(c)));
 				}
-				ConnectionResult::Connected(None, conn) => *self = ConnectEntity::Done(Some(conn)),
+				ConnectionResult::Connected(None, conn) => {
+					*self = ConnectEntity::Done(Some(DuplexConnection::new(conn)))
+				}
 				ConnectionResult::NotHandled(_) | ConnectionResult::NoAction => {}
 				ConnectionResult::Failure(_) => {}
 				ConnectionResult::RequestAccess(_) => {}
@@ -202,15 +188,15 @@ fn precise_ts0() {
 	);
 
 	// The caller times its induction round trip.
-	assert_eq!(a.settings.rtt, rtt2 * 2);
-	assert_eq!(a.settings.socket_start_time, start.saturating_add(rtt2 * 2));
+	assert_eq!(a.settings().rtt, rtt2 * 2);
+	assert_eq!(a.settings().socket_start_time, start.saturating_add(rtt2 * 2));
 	// The listener answered the induction without keeping state, so it starts from libsrt's
 	// initial 100ms RTT, half of it before the conclusion arrived; each receiver re-anchors
 	// its clock on the first packet it gets.
 	let handshake_rtt = Duration::from_millis(100);
-	assert_eq!(b.settings.rtt, handshake_rtt);
+	assert_eq!(b.settings().rtt, handshake_rtt);
 	assert_eq!(
-		b.settings.socket_start_time,
+		b.settings().socket_start_time,
 		start.saturating_add(rtt2 * 3).saturating_sub(handshake_rtt / 2)
 	);
 }
@@ -320,7 +306,7 @@ fn encrypted_connect() {
 		delay_dist: Normal::new(0.02, 0.0).unwrap(),
 		drop_dist: Bernoulli::new(0.).unwrap(),
 	};
-	let (caller, listener) = complete(
+	let (mut caller, mut listener) = complete(
 		Conn {
 			a: c,
 			b: l,
@@ -330,13 +316,11 @@ fn encrypted_connect() {
 		start,
 	);
 
-	let caller_keys = caller.settings.cipher.clone().expect("the caller encrypts");
-	let listener_keys = listener.settings.cipher.clone().expect("the listener encrypts");
+	let caller_keys = caller.settings().cipher.clone().expect("the caller encrypts");
+	let listener_keys = listener.settings().cipher.clone().expect("the listener encrypts");
 	assert_eq!(caller_keys.stream_keys, listener_keys.stream_keys);
 	assert_eq!(listener_keys.stream_keys.key_size(), KeySize::AES192);
 
-	let mut caller = DuplexConnection::new(caller);
-	let mut listener = DuplexConnection::new(listener);
 	let mut now = start.saturating_add(Duration::from_secs(1));
 	let payload = bytes::Bytes::from_static(b"encrypted payload");
 	caller.handle_data_input(now, Some((now, payload.clone())));
@@ -374,7 +358,7 @@ fn encrypted_connect() {
 	assert_eq!(received, Some(payload));
 }
 
-fn complete(mut conn: Conn, start: Instant) -> (Connection, Connection) {
+fn complete(mut conn: Conn, start: Instant) -> (DuplexConnection, DuplexConnection) {
 	const TIME_LIMIT: Duration = Duration::from_secs(20);
 
 	let mut current_time = start;

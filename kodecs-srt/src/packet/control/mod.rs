@@ -960,13 +960,11 @@ impl From<Range<SeqNumber>> for CompressedLossList {
 
 impl Debug for CompressedLossList {
 	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-		let mut iter = self.0.iter();
-		while let Some(a) = iter.next() {
-			if a & 0x80000000 != 0 {
-				let b = iter.next().expect("Unterminated list");
-				write!(f, "{}..={},", a & 0x7fffffff, b)?;
+		for (first, last) in self.iter_ranges() {
+			if first == last {
+				write!(f, "{first},")?;
 			} else {
-				write!(f, "{a},")?;
+				write!(f, "{first}..={last},")?;
 			}
 		}
 		Ok(())

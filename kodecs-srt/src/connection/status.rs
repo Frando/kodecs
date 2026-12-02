@@ -23,9 +23,13 @@ pub struct ConnectionStatus {
 
 impl ConnectionStatus {
 	pub fn new(flush_timeout: Duration) -> Self {
+		Self::with_timeouts(flush_timeout, flush_timeout)
+	}
+
+	pub(super) fn with_timeouts(flush_timeout: Duration, receive_timeout: Duration) -> Self {
 		Self {
 			connection: Status::Open(flush_timeout),
-			receiver: Status::Open(flush_timeout),
+			receiver: Status::Open(receive_timeout),
 			sender: Status::Open(flush_timeout),
 		}
 	}

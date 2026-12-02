@@ -12,6 +12,7 @@ pub struct Encapsulation {
 
 impl Encapsulation {
 	pub fn new(settings: &ConnectionSettings) -> Self {
+		assert!(settings.max_payload_size.0 > 0, "negotiated payload must be nonzero");
 		Self {
 			remote_socket_id: settings.remote_sockid,
 			max_packet_size: settings.max_payload_size,

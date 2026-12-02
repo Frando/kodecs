@@ -115,7 +115,7 @@ impl DuplexConnection {
 			settings: settings.clone(),
 			handshake: connection.handshake,
 			output: Output::new(&settings),
-			status: ConnectionStatus::new(settings.send_tsbpd_latency * 2), // the timeout should be larger than latency as otherwise packets that have just arrived definitely have a change to flush
+			status: ConnectionStatus::with_timeouts(settings.send_tsbpd_latency * 2, settings.recv_tsbpd_latency * 2),
 			timers: Timers::new(
 				settings.socket_start_time,
 				settings.statistics_interval,
@@ -318,6 +318,22 @@ impl DuplexConnection {
 		// We don't care about packets from elsewhere
 		if from != self.settings.remote {
 			self.info(now, "invalid address", &(packet, from));
+			return;
+		}
+
+		// A caller still waiting for the conclusion response does not know our socket ID.
+		if let Packet::Control(ControlPacket {
+			dest_sockid: SocketId(0),
+			control_type: ControlTypes::Handshake(request),
+			..
+		}) = &packet
+			&& let Handshake::Listener(ControlTypes::Handshake(response)) = &self.handshake
+			&& request.shake_type == ShakeType::Conclusion
+			&& request.socket_id == self.settings.remote_sockid
+			&& request.init_seq_num == self.settings.init_seq_num
+			&& request.syn_cookie == response.syn_cookie
+		{
+			self.output.send_control(now, ControlTypes::Handshake(response.clone()));
 			return;
 		}
 

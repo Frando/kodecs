@@ -47,6 +47,8 @@ impl SynchronizedRemoteClock {
 				None
 			}
 			Some(stats) => {
+				// Keep the 32-bit timestamp epoch current even between phase corrections.
+				self.time_base.adjust(now, TimeSpan::ZERO);
 				stats.add(drift.as_micros());
 				if stats.len() < Self::MAX_SAMPLES {
 					return None;

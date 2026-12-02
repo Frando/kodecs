@@ -69,17 +69,6 @@ impl BufferPacket {
 		matches!(self, BufferPacket::Received(data) if data.message_loc.contains(PacketLocation::FIRST))
 	}
 
-	fn lost_or_dropped(&self) -> Option<SeqNumber> {
-		match self {
-			BufferPacket::Lost(LostPacket {
-				data_sequence_number: sn,
-				..
-			})
-			| BufferPacket::Dropped(sn) => Some(*sn),
-			_ => None,
-		}
-	}
-
 	pub fn lost_ready_for_feedback_mut(&mut self, now: Instant, rtt_mean: TimeSpan) -> Option<&mut LostPacket> {
 		match self {
 			BufferPacket::Lost(lost) if now > lost.feedback_time + (rtt_mean * lost.k) => Some(lost),
@@ -159,6 +148,7 @@ pub struct ReceiveBuffer {
 	seqno0: SeqNumber,
 
 	too_late_packet_drop: bool,
+	discarding_fragments: bool,
 	remote_clock: SynchronizedRemoteClock,
 	buffer: VecDeque<BufferPacket>,
 	max_buffer_size: PacketCount,
@@ -177,6 +167,7 @@ impl ReceiveBuffer {
 			// TODO: perhaps make this configurable
 			tsbpd_tolerance: Duration::from_millis(5),
 			too_late_packet_drop,
+			discarding_fragments: false,
 			lrsn: init_seq_num,
 			seqno0: init_seq_num,
 			remote_clock: SynchronizedRemoteClock::new(socket_start_time),
@@ -237,6 +228,7 @@ impl ReceiveBuffer {
 	}
 
 	pub fn pop_next_message(&mut self, now: Instant) -> Result<Option<(Instant, Bytes)>, MessageError> {
+		self.discard_abandoned_prefix();
 		let timestamp = match self.front_ts() {
 			Some(timestamp) => timestamp,
 			None => return self.drop_too_late_packets(now),
@@ -306,24 +298,78 @@ impl ReceiveBuffer {
 
 	/// Returns how many packets were actually dropped
 	pub fn drop_packets(&mut self, range: Range<SeqNumber>) -> usize {
-		// if start of the range has been dropped already, just drop everything after
-		let first_idx = self.clamped_index_for_seqno(range.start);
-		let last_idx = self.clamped_index_for_seqno(range.end);
-		if first_idx >= last_idx {
+		let span = range.end - range.start;
+		if span == 0 || span > SeqNumber::MAX_DIFF {
 			return 0;
 		}
-		self.buffer
-			.range_mut(first_idx..last_idx)
+		// Intersect one forward interval with the buffer in a common coordinate system.
+		let offset = range.start - self.seqno0;
+		let start = if offset >= SeqNumber::MAX_DIFF {
+			i64::from(offset) - i64::from(SeqNumber::MAX)
+		} else {
+			i64::from(offset)
+		};
+		let clamp = |offset: i64| (offset.max(0) as usize).min(self.buffer.len());
+		let indices = clamp(start)..clamp(start + i64::from(span));
+		let count = self
+			.buffer
+			.range_mut(indices)
 			.filter_map(|p| p.drop_unreceived())
-			.count()
+			.count();
+		if count > 0 {
+			self.discard_abandoned_prefix();
+			self.recalculate_lrsn(0);
+		}
+		count
+	}
+
+	// A missing fragment explicitly abandoned by the sender makes the surrounding
+	// message undeliverable, even when automatic late drop is disabled.
+	fn discard_abandoned_prefix(&mut self) {
+		loop {
+			let mut count = 0;
+			for packet in &self.buffer {
+				match packet {
+					BufferPacket::Dropped(_) => {
+						count += 1;
+						self.discarding_fragments = true;
+						break;
+					}
+					BufferPacket::Received(_) if self.discarding_fragments && !packet.is_first() => {
+						count += 1;
+						break;
+					}
+					BufferPacket::Received(data) => {
+						self.discarding_fragments = false;
+						if data.message_loc.contains(PacketLocation::LAST) {
+							return;
+						}
+						count += 1;
+					}
+					BufferPacket::Lost(_) => return,
+				}
+			}
+			if !self.discarding_fragments || count == 0 {
+				return;
+			}
+			self.buffer.drain(..count);
+			self.seqno0 += count as u32;
+		}
 	}
 
 	pub fn next_message_release_time(&self) -> Option<Instant> {
-		self.buffer.front().filter(|p| p.is_first())?.data_packet().map(|d| {
-			self.remote_clock
-				.instant_from(d.timestamp)
-				.saturating_add(self.tsbpd_latency)
-		})
+		let first = self.buffer.iter().find_map(BufferPacket::data_packet)?;
+		let release = self
+			.remote_clock
+			.instant_from(first.timestamp)
+			.saturating_add(self.tsbpd_latency);
+		if self.next_message_packet_count().is_some() {
+			Some(release)
+		} else if self.too_late_packet_drop {
+			Some(release.saturating_add(self.tsbpd_tolerance))
+		} else {
+			None
+		}
 	}
 
 	fn append_next(&mut self, data: DataPacket) -> Result<DataPacketAction, DataPacketError> {
@@ -369,7 +415,11 @@ impl ReceiveBuffer {
 			seq_number_0: self.seqno0,
 		})?;
 
-		self.buffer.get_mut(index).unwrap().update_data(data)?;
+		let entry = self.buffer.get_mut(index).ok_or(DataPacketError::PacketTooLate {
+			seq_number,
+			seq_number_0: self.seqno0,
+		})?;
+		entry.update_data(data)?;
 
 		// first lost packet was recovered, update LRSN
 		if self.lrsn == seq_number {
@@ -428,12 +478,12 @@ impl ReceiveBuffer {
 			})
 		});
 
-		let tsbpd_threshold = now
-			.saturating_sub(self.tsbpd_latency)
-			.saturating_sub(self.tsbpd_tolerance);
 		let too_late_packets = data_packets.take_while(|packet| {
 			packet.is_none_or(|(_, packet_time, message_loc)| {
-				packet_time <= tsbpd_threshold || !message_loc.contains(PacketLocation::FIRST)
+				packet_time
+					.saturating_add(self.tsbpd_latency)
+					.saturating_add(self.tsbpd_tolerance)
+					<= now || !message_loc.contains(PacketLocation::FIRST)
 			})
 		});
 
@@ -466,8 +516,8 @@ impl ReceiveBuffer {
 		self.lrsn = self
 			.buffer
 			.range(start_idx..)
-			.filter_map(|p| p.lost_or_dropped())
-			.next()
+			.find(|p| matches!(p, BufferPacket::Lost(_)))
+			.map(BufferPacket::data_sequence_number)
 			.unwrap_or_else(|| self.next_packet_dsn())
 	}
 
@@ -544,7 +594,10 @@ mod receive_buffer {
 			})
 		);
 		assert_eq!(buf.next_ack_dsn(), init_seq_num + 1);
-		assert_eq!(buf.next_message_release_time(), Some(start.saturating_add(tsbpd)));
+		assert_eq!(
+			buf.next_message_release_time(),
+			Some(start.saturating_add(tsbpd + buf.tsbpd_tolerance))
+		);
 		assert_eq!(buf.pop_next_message(start.saturating_add(tsbpd)), Ok(None));
 	}
 
@@ -571,7 +624,10 @@ mod receive_buffer {
 			})
 		);
 		assert_eq!(buf.next_ack_dsn(), init_seq_num + 1);
-		assert_eq!(buf.next_message_release_time(), Some(start.saturating_add(tsbpd)));
+		assert_eq!(
+			buf.next_message_release_time(),
+			Some(start.saturating_add(tsbpd + buf.tsbpd_tolerance))
+		);
 		assert_eq!(buf.pop_next_message(start.saturating_add(tsbpd)), Ok(None));
 
 		// 1 lost packet
@@ -587,7 +643,10 @@ mod receive_buffer {
 			Ok(ReceivedWithLoss([init_seq_num + 1].iter().collect()))
 		);
 		assert_eq!(buf.next_ack_dsn(), init_seq_num + 1);
-		assert_eq!(buf.next_message_release_time(), Some(start.saturating_add(tsbpd)));
+		assert_eq!(
+			buf.next_message_release_time(),
+			Some(start.saturating_add(tsbpd + buf.tsbpd_tolerance))
+		);
 		assert_eq!(
 			buf.pop_next_message(start.saturating_add(tsbpd * 2)),
 			Err(MessageError {
@@ -620,7 +679,10 @@ mod receive_buffer {
 			})
 		);
 		assert_eq!(buf.next_ack_dsn(), init_seq_num + 1);
-		assert_eq!(buf.next_message_release_time(), Some(start.saturating_add(tsbpd)));
+		assert_eq!(
+			buf.next_message_release_time(),
+			Some(start.saturating_add(tsbpd + buf.tsbpd_tolerance))
+		);
 		assert_eq!(buf.pop_next_message(start.saturating_add(tsbpd)), Ok(None));
 		assert_eq!(buf.pop_next_message(start.saturating_add(tsbpd)), Ok(None));
 
@@ -639,7 +701,10 @@ mod receive_buffer {
 			})
 		);
 		assert_eq!(buf.next_ack_dsn(), init_seq_num + 2);
-		assert_eq!(buf.next_message_release_time(), Some(start.saturating_add(tsbpd)));
+		assert_eq!(
+			buf.next_message_release_time(),
+			Some(start.saturating_add(tsbpd + buf.tsbpd_tolerance))
+		);
 		assert_eq!(buf.pop_next_message(start.saturating_add(tsbpd)), Ok(None));
 	}
 
@@ -964,6 +1029,23 @@ mod receive_buffer {
 		// no longer schedule the dropped packets for NAK
 		let now = now + mean_rtt * 3;
 		assert_eq!(buf.prepare_loss_list(now, mean_rtt), None);
+	}
+
+	#[test]
+	fn explicit_drop_releases_the_next_message_without_late_drop() {
+		let start = Instant::ZERO;
+		let mut buf = ReceiveBuffer::new(start, Duration::ZERO, false, SeqNumber(10), PacketCount(8));
+		buf.push_packet(
+			start,
+			DataPacket {
+				seq_number: SeqNumber(11),
+				..basic_pack()
+			},
+		)
+		.unwrap();
+		assert_eq!(buf.drop_packets(SeqNumber(10)..SeqNumber(11)), 1);
+		assert_eq!(buf.next_ack_dsn(), SeqNumber(12));
+		assert_eq!(buf.pop_next_message(start), Ok(Some((start, basic_pack().payload))));
 	}
 
 	#[test]

@@ -239,8 +239,13 @@ impl MultiplexListener {
 				self.stats.cx_rejected += 1;
 				self.sessions.remove(&session_id);
 			}
-			OpenConnection(_) => {
-				self.stats.cx_opened += 1;
+			OpenConnection(id) => {
+				if let Some(session) = self.sessions.get_mut(&id)
+					&& matches!(session.state, SessionState::Opening)
+				{
+					session.state = SessionState::Open;
+					self.stats.cx_opened += 1;
+				}
 			}
 			DelegatePacket(_) => {
 				self.stats.delegated_packets += 1;
@@ -259,10 +264,26 @@ impl MultiplexListener {
 
 		use ResultOf::*;
 		match result_of {
+			RequestAccess(id) => {
+				if self
+					.sessions
+					.get(&id)
+					.is_some_and(|s| matches!(s.state, SessionState::Pending(_)))
+				{
+					self.sessions.remove(&id);
+				}
+				Action::WaitForInput
+			}
+			OpenConnection(id) => {
+				if let Some(session) = self.sessions.get_mut(&id)
+					&& matches!(session.state, SessionState::Opening)
+				{
+					session.state = SessionState::Dropping;
+					return Action::DropConnection(id);
+				}
+				Action::WaitForInput
+			}
 			DelegatePacket(session_id) => Action::DropConnection(session_id),
-			// A request access control couldn't take drops the session without a verdict, so the
-			// caller's next conclusion starts it over.
-			RequestAccess(session_id) => Action::DropConnection(session_id),
 			// TODO: stats? anything else?
 			_ => Action::WaitForInput,
 		}
@@ -404,6 +425,31 @@ mod test {
 	}
 
 	#[test]
+	fn failed_listener_actions_allow_a_new_handshake() {
+		let now = start();
+		let mut listener = listener();
+		let cookie = induce(&mut listener, now);
+		let conclusion = build_hs_pack(test_conclusion(cookie));
+		let request = packet(&mut listener, now, conclusion.clone());
+		let failed = NextInputContext::for_action(&request).input_from(Err::<(), _>(()));
+		assert_eq!(listener.handle_input(now, failed), Action::WaitForInput);
+		assert_matches!(
+			packet(&mut listener, now, conclusion.clone()),
+			Action::RequestAccess(_, _)
+		);
+		let open = listener.handle_input(
+			now,
+			Input::AccessResponse(Some((session_id(), AccessControlResponse::Accepted(None)))),
+		);
+		let failed = NextInputContext::for_action(&open).input_from(Err::<(), _>(()));
+		let drop = listener.handle_input(now, failed);
+		assert_matches!(drop, Action::DropConnection(_));
+		let done = NextInputContext::for_action(&drop).input_from(Ok::<(), ()>(()));
+		assert_eq!(listener.handle_input(now, done), Action::WaitForInput);
+		assert_matches!(packet(&mut listener, now, conclusion), Action::RequestAccess(_, _));
+	}
+
+	#[test]
 	fn reject() {
 		let mut listener = listener();
 
@@ -467,25 +513,6 @@ mod test {
 		assert_eq!(packet(&mut listener, start(), keepalive), Action::WaitForInput);
 		assert!(listener.sessions.is_empty());
 		assert_eq!(listener.stats.rx_unsolicited, 1);
-	}
-
-	/// A request the driver couldn't hand to access control drops its session without a
-	/// verdict, and the caller's next conclusion asks again.
-	#[test]
-	fn a_request_access_control_cannot_take_starts_over() {
-		let mut listener = listener();
-		let cookie = induce(&mut listener, start());
-		let action = packet(&mut listener, start(), build_hs_pack(test_conclusion(cookie)));
-		assert_matches!(action, Action::RequestAccess(_, _));
-
-		let action = listener.handle_input(start(), Input::Failure(ResultOf::RequestAccess(session_id())));
-		assert_eq!(action, Action::DropConnection(session_id()));
-		let action = listener.handle_input(start(), Input::Success(ResultOf::DropConnection(session_id())));
-		assert_eq!(action, Action::WaitForInput);
-		assert!(listener.sessions.is_empty());
-
-		let action = packet(&mut listener, start(), build_hs_pack(test_conclusion(cookie)));
-		assert_matches!(action, Action::RequestAccess(_, _));
 	}
 
 	/// A verdict that arrives once its address's session is open is ignored.

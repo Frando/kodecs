@@ -14,7 +14,7 @@ use crate::{
 
 use super::{
 	ConclusionError, ConnectError, ConnectionReject, ConnectionResult,
-	hsv5::{MIN_PACKET_SIZE, StartedInitiator, start_hsv5_initiation},
+	hsv5::{MIN_PACKET_SIZE, StartedInitiator, segment_size, start_hsv5_initiation},
 };
 
 #[derive(Clone)]
@@ -136,7 +136,7 @@ impl Connect {
 						unsupported: Some(unsupported),
 						..
 					}) => Some(ConclusionError::Unsupported(*unsupported)),
-					_ if info.max_packet_size < MIN_PACKET_SIZE => {
+					_ if segment_size(&self.init_settings, info.max_packet_size) < MIN_PACKET_SIZE => {
 						Some(ConclusionError::PacketSizeTooSmall(info.max_packet_size))
 					}
 					_ if !initiator.accepts_key_material(&info.info) => Some(ConclusionError::Unsecure),

@@ -38,8 +38,6 @@ it in tests.
 - Every access control answer ends its handshake: a conclusion without a handshake
   request is refused as rogue rather than left pending, and a verdict arriving after its
   address's session reopened no longer panics.
-- A request the driver can't hand to access control (`Input::Failure`) drops its session
-  without a verdict, so the caller's next conclusion asks again.
 
 ### Changed
 
