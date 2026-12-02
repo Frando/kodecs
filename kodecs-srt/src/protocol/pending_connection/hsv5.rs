@@ -33,6 +33,10 @@ fn payload_size(settings: &ConnInitSettings, mss: PacketSize) -> PacketSize {
 	)
 }
 
+#[allow(
+	clippy::large_enum_variant,
+	reason = "short-lived and one per connection, so boxing buys nothing"
+)]
 pub enum GenHsv5Result {
 	Accept(HandshakeVsInfo, ConnectionSettings),
 	NotHandled(ConnectError),
@@ -46,7 +50,13 @@ pub fn gen_access_control_response(
 	induction_time: Instant,
 	with_hsv5: HandshakeControlInfo,
 	incoming: HsV5Info,
+	key_settings: Option<KeySettings>,
 ) -> GenHsv5Result {
+	// The access control handler's passphrase, for this connection only.
+	if let Some(ks) = key_settings {
+		settings.key_settings = Some(ks);
+	}
+
 	if let Some(unsupported) = incoming.unsupported {
 		return GenHsv5Result::Reject(ConnectionReject::Rejecting(unsupported.reject_reason()));
 	}
@@ -61,6 +71,23 @@ pub fn gen_access_control_response(
 		None => return GenHsv5Result::NotHandled(ConnectError::ExpectedExtFlags),
 	};
 
+	// Keys come only with a passphrase, and are taken at the size the caller sent them, as
+	// libsrt's responder does whatever its own `SRTO_PBKEYLEN`.
+	let (cipher, ext_km) = match (&settings.key_settings, &incoming.ext_km) {
+		(None, None) => (None, None),
+		(Some(ks), Some(SrtControlPacket::KeyRefreshRequest(km))) => {
+			match CipherSettings::new(&ks.passphrase, &settings.key_refresh, km) {
+				// libsrt's response echoes the request.
+				Ok(cipher) => (Some(cipher), Some(SrtControlPacket::KeyRefreshResponse(km.clone()))),
+				Err(_) => {
+					return GenHsv5Result::Reject(ConnectionReject::Rejecting(CoreRejectReason::BadSecret.into()));
+				}
+			}
+		}
+		// No keys for a passphrase, keys without one, or a response in place of a request.
+		_ => return GenHsv5Result::Reject(ConnectionReject::Rejecting(CoreRejectReason::Unsecure.into())),
+	};
+
 	let sid = if let HandshakeVsInfo::V5(info) = &with_hsv5.info {
 		info.sid.clone()
 	} else {
@@ -71,12 +98,16 @@ pub fn gen_access_control_response(
 
 	GenHsv5Result::Accept(
 		HandshakeVsInfo::V5(HsV5Info {
+			key_size: cipher
+				.as_ref()
+				.map_or(KeySize::Unspecified, |c| c.stream_keys.key_size()),
 			ext_hs: Some(SrtControlPacket::HandshakeResponse(SrtHandshake {
 				version: SrtVersion::CURRENT,
 				flags: SrtShakeFlags::SUPPORTED,
 				send_latency: settings.send_latency,
 				recv_latency: settings.recv_latency,
 			})),
+			ext_km,
 			sid,
 			unsupported: None,
 		}),
@@ -86,6 +117,7 @@ pub fn gen_access_control_response(
 			socket_start_time: now.saturating_sub(rtt / 2), // initiate happened 0.5RTT ago
 			remote_sockid: with_hsv5.socket_id,
 			init_seq_num: with_hsv5.init_seq_num,
+			cipher,
 			stream_id: incoming.sid,
 			max_flow_size: max(settings.max_flow_size, with_hsv5.max_flow_size),
 			max_payload_size: payload_size(settings, with_hsv5.max_packet_size),
@@ -104,6 +136,7 @@ pub fn gen_access_control_response(
 
 #[derive(Debug, Clone)] // TOOD: make not clone
 pub struct StartedInitiator {
+	cipher: Option<CipherSettings>,
 	settings: ConnInitSettings,
 	streamid: Option<String>,
 	initiate_time: Instant,
@@ -115,18 +148,33 @@ pub fn start_hsv5_initiation(
 	streamid: Option<String>,
 	now: Instant,
 ) -> (HandshakeVsInfo, StartedInitiator) {
+	let cipher = settings
+		.key_settings
+		.as_ref()
+		.map(|ks| CipherSettings::new_random(ks, &settings.key_refresh));
+	let ext_km = cipher
+		.as_ref()
+		.and_then(CipherSettings::wrap_keying_material)
+		.map(|km| SrtControlPacket::KeyRefreshRequest(Box::new(km)));
+
 	(
 		HandshakeVsInfo::V5(HsV5Info {
+			key_size: settings
+				.key_settings
+				.as_ref()
+				.map_or(KeySize::Unspecified, |ks| ks.key_size),
 			ext_hs: Some(SrtControlPacket::HandshakeRequest(SrtHandshake {
 				version: SrtVersion::CURRENT,
 				flags: SrtShakeFlags::SUPPORTED,
 				send_latency: settings.send_latency,
 				recv_latency: settings.recv_latency,
 			})),
+			ext_km,
 			sid: streamid.clone(),
 			unsupported: None,
 		}),
 		StartedInitiator {
+			cipher,
 			settings,
 			streamid,
 			initiate_time: now,
@@ -135,6 +183,19 @@ pub fn start_hsv5_initiation(
 }
 
 impl StartedInitiator {
+	/// Whether the listener's response keys the connection as this side asked: it echoes the
+	/// key material sent, or carries none when none was.
+	pub fn accepts_key_material(&self, response: &HandshakeVsInfo) -> bool {
+		let ext_km = match response {
+			HandshakeVsInfo::V5(hs) => hs.ext_km.as_ref(),
+			HandshakeVsInfo::V4(_) => None,
+		};
+		matches!(
+			(&self.cipher, ext_km),
+			(None, None) | (Some(_), Some(SrtControlPacket::KeyRefreshResponse(_)))
+		)
+	}
+
 	#[allow(clippy::result_large_err, reason = "once per handshake")]
 	pub fn finish_hsv5_initiation(
 		self,
@@ -161,6 +222,7 @@ impl StartedInitiator {
 			socket_start_time: self.initiate_time,
 			init_seq_num: response.init_seq_num,
 			remote_sockid: response.socket_id,
+			cipher: self.cipher,
 			stream_id: self.streamid,
 			max_flow_size: max(self.settings.max_flow_size, response.max_flow_size),
 			max_payload_size: payload_size(&self.settings, response.max_packet_size),

@@ -37,6 +37,7 @@ fn timestamp_rollover() {
 		max_flow_size: PacketCount(8192),
 		send_tsbpd_latency: Duration::from_millis(20),
 		recv_tsbpd_latency: Duration::from_millis(20),
+		cipher: None,
 		stream_id: None,
 		bandwidth: Default::default(),
 		recv_buffer_size: PacketCount(8192),
@@ -58,6 +59,7 @@ fn timestamp_rollover() {
 
 		send_tsbpd_latency: Duration::from_millis(20),
 		recv_tsbpd_latency: Duration::from_millis(20),
+		cipher: None,
 		stream_id: None,
 		bandwidth: Default::default(),
 		recv_buffer_size: PacketCount(8192),

@@ -13,6 +13,7 @@ use crate::{
 	options::*,
 	packet::*,
 	protocol::{
+		encryption::Encryption,
 		output::Output,
 		time::{TimeBase, Timers},
 	},
@@ -27,6 +28,7 @@ use encapsulate::Encapsulation;
 pub struct Sender {
 	time_base: TimeBase,
 	encapsulation: Encapsulation,
+	encryption: Encryption,
 	send_buffer: SendBuffer,
 	congestion_control: SenderCongestionControl,
 }
@@ -36,6 +38,7 @@ impl Sender {
 		Self {
 			time_base: TimeBase::new(settings.socket_start_time),
 			encapsulation: Encapsulation::new(&settings),
+			encryption: Encryption::new(settings.cipher.clone()),
 			send_buffer: SendBuffer::new(&settings),
 			congestion_control: SenderCongestionControl::new(settings.bandwidth.clone()),
 		}
@@ -91,13 +94,24 @@ impl<'a> SenderContext<'a> {
 		let (time, data) = item;
 		let (mut packets, mut bytes) = (0, 0);
 		let ts = self.sender.time_base.timestamp_from(time);
-		for packet in self.sender.encapsulation.encapsulate(ts, data) {
+		for mut packet in self.sender.encapsulation.encapsulate(ts, data) {
+			let (encrypted, km) = self.sender.encryption.encrypt(&mut packet);
 			packets += 1;
 			bytes += packet.payload.len() as u64;
+			if encrypted > 0 {
+				self.stats.tx_encrypted_data += 1;
+			}
 
 			if let Err((p_count, b_count)) = self.sender.send_buffer.push_data(packet) {
 				self.stats.tx_dropped_data += p_count.0;
 				self.stats.tx_dropped_bytes += b_count.0;
+			}
+
+			if let Some(km) = km {
+				self.output.send_control(
+					now,
+					ControlTypes::Srt(SrtControlPacket::KeyRefreshRequest(Box::new(km))),
+				);
 			}
 		}
 
@@ -108,6 +122,12 @@ impl<'a> SenderContext<'a> {
 		if let Some(snd_period) = snd_period {
 			self.timers.update_snd_period(snd_period)
 		}
+	}
+
+	/// Stops announcing new keys once the peer acknowledges them; any other response is the
+	/// peer's own business and changes nothing.
+	pub fn handle_key_refresh_response(&mut self, keying_material: KeyingMaterialMessage) {
+		let _ = self.sender.encryption.handle_key_refresh_response(keying_material);
 	}
 
 	pub fn handle_ack_packet(&mut self, now: Instant, ack: Acknowledgement) {

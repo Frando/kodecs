@@ -176,6 +176,7 @@ impl RandomLossSimulation {
 			max_flow_size: PacketCount(8192),
 			send_tsbpd_latency: latency,
 			recv_tsbpd_latency: latency,
+			cipher: None,
 			stream_id: None,
 			bandwidth: Default::default(),
 			recv_buffer_size: PacketCount(8192),

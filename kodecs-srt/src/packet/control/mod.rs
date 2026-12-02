@@ -18,7 +18,7 @@ use bytes::{Buf, BufMut};
 use log::warn;
 
 use crate::{
-	options::{PacketCount, PacketSize},
+	options::{KeySize, PacketCount, PacketSize},
 	protocol::time::Rtt,
 };
 
@@ -122,8 +122,15 @@ bitflags! {
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct HsV5Info {
+	/// The advertised key size (`SRTO_PBKEYLEN`), `Unspecified` without one. The key material
+	/// carries the size the keys actually have.
+	pub key_size: KeySize,
+
 	/// The extension HSReq/HSResp
 	pub ext_hs: Option<SrtControlPacket>,
+
+	/// The extension KMREQ/KMRSP
+	pub ext_km: Option<SrtControlPacket>,
 
 	/// The SID
 	pub sid: Option<String>,
@@ -136,8 +143,6 @@ pub struct HsV5Info {
 /// An SRT feature a peer's handshake can ask for that this crate does not implement.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Unsupported {
-	/// A nonzero crypto size or a key material extension.
-	Encryption,
 	/// A congestion controller other than `live`.
 	Congestion,
 	/// A packet filter, such as FEC.
@@ -150,7 +155,6 @@ impl Unsupported {
 	/// The reason to refuse it with, matching libsrt's.
 	pub fn reject_reason(self) -> RejectReason {
 		match self {
-			Unsupported::Encryption => CoreRejectReason::Unsecure,
 			Unsupported::Congestion => CoreRejectReason::Congestion,
 			Unsupported::Filter => CoreRejectReason::Filter,
 			Unsupported::Group => CoreRejectReason::Group,
@@ -369,11 +373,14 @@ impl HandshakeVsInfo {
 				if hs.ext_hs.is_some() {
 					flags |= ExtFlags::HS;
 				}
+				if hs.ext_km.is_some() {
+					flags |= ExtFlags::KM;
+				}
 				if hs.sid.is_some() {
 					flags |= ExtFlags::CONFIG;
 				}
-				// The upper 16 bits are the crypto size, which stays zero: no encryption.
-				u32::from(flags.bits())
+				// The upper 16 bits are the key size in bytes, shifted right by three.
+				(u32::from(hs.key_size.as_raw()) >> 3 << 16) | u32::from(flags.bits())
 			}
 		}
 	}
@@ -567,12 +574,15 @@ impl ControlTypes {
 								}
 							};
 
-							// Any crypto size or key material asks for encryption, which this
-							// crate refuses rather than connecting in the clear.
-							let mut unsupported = (crypto_size != 0 || extensions.contains(ExtFlags::KM))
-								.then_some(Unsupported::Encryption);
+							// An unknown size advertises none; the key material says what it is.
+							let key_size = KeySize::try_from(crypto_size).unwrap_or_else(|_| {
+								warn!("Unrecognized crypto key length: {crypto_size}");
+								KeySize::Unspecified
+							});
+							let mut unsupported = None;
 							let mut sid = None;
 							let mut ext_hs = None;
+							let mut ext_km = None;
 
 							while buf.remaining() >= 4 {
 								let pack_type = buf.try_get_u16()?;
@@ -601,7 +611,14 @@ impl ControlTypes {
 										ext_hs = Some(SrtControlPacket::parse(pack_type, &mut buffer)?);
 									}
 									// KMREQ and KMRSP
-									3 | 4 => unsupported = Some(Unsupported::Encryption),
+									3 | 4 => {
+										if ext_km.is_some() {
+											warn!(
+												"Handshake contains multiple key material extensions, only the last will be applied!"
+											);
+										}
+										ext_km = Some(SrtControlPacket::parse(pack_type, &mut buffer)?);
+									}
 									5 => {
 										if !extensions.contains(ExtFlags::CONFIG) {
 											warn!(
@@ -648,7 +665,9 @@ impl ControlTypes {
 							}
 
 							HandshakeVsInfo::V5(HsV5Info {
+								key_size,
 								ext_hs,
+								ext_km,
 								sid,
 								unsupported,
 							})
@@ -1055,9 +1074,12 @@ impl Debug for HandshakeVsInfo {
 		match self {
 			HandshakeVsInfo::V4(stype) => write!(f, "UDT: {stype:?}"),
 			HandshakeVsInfo::V5(hs) => {
-				write!(f, "SRT:")?;
+				write!(f, "SRT: crypto={:?}", hs.key_size)?;
 				if let Some(pack) = &hs.ext_hs {
 					write!(f, " hs={pack:?}")?;
+				}
+				if let Some(pack) = &hs.ext_km {
+					write!(f, " km={pack:?}")?;
 				}
 				if let Some(sid) = &hs.sid {
 					write!(f, " sid={sid:?}")?;
@@ -1336,8 +1358,12 @@ impl HandshakeControlInfo {
 					.ext_hs
 					.as_ref()
 					.map_or(0, |hs| 4 + usize::from(hs.size_words()) * 4);
+				let km = info
+					.ext_km
+					.as_ref()
+					.map_or(0, |km| 4 + usize::from(km.size_words()) * 4);
 				let sid = info.sid.as_ref().map_or(0, |sid| 4 + sid.len().div_ceil(4) * 4);
-				hs + sid
+				hs + km + sid
 			}
 		};
 		FIXED + extensions
@@ -1372,7 +1398,7 @@ impl HandshakeControlInfo {
 		if let HandshakeVsInfo::V5(hs) = &self.info
 			&& self.shake_type != ShakeType::Induction
 		{
-			for ext in [&hs.ext_hs, &hs.sid.clone().map(SrtControlPacket::StreamId)]
+			for ext in [&hs.ext_hs, &hs.ext_km, &hs.sid.clone().map(SrtControlPacket::StreamId)]
 				.into_iter()
 				.filter_map(|s| s.as_ref())
 			{
@@ -1450,6 +1476,8 @@ mod test {
 				syn_cookie: 0,
 				peer_addr: "127.0.0.1".parse().unwrap(),
 				info: HandshakeVsInfo::V5(HsV5Info {
+					key_size: KeySize::Unspecified,
+					ext_km: None,
 					ext_hs: Some(SrtControlPacket::HandshakeResponse(SrtHandshake {
 						version: SrtVersion::CURRENT,
 						flags: SrtShakeFlags::NAKREPORT | SrtShakeFlags::TSBPDSND,
@@ -1508,6 +1536,8 @@ mod test {
 				syn_cookie: 0,
 				peer_addr: [127, 0, 0, 1].into(),
 				info: HandshakeVsInfo::V5(HsV5Info {
+					key_size: KeySize::Unspecified,
+					ext_km: None,
 					ext_hs: None,
 					sid: None,
 					unsupported: None,
@@ -1530,6 +1560,8 @@ mod test {
 				syn_cookie: 0,
 				peer_addr: [127, 0, 0, 1].into(),
 				info: HandshakeVsInfo::V5(HsV5Info {
+					key_size: KeySize::Unspecified,
+					ext_km: None,
 					ext_hs: None,
 					sid: Some("Hello hello".into()),
 					unsupported: None,
@@ -1643,6 +1675,7 @@ mod test {
 					syn_cookie: -471_595_555,
 					peer_addr: "127.0.0.1".parse().unwrap(),
 					info: HandshakeVsInfo::V5(HsV5Info {
+						key_size: KeySize::Unspecified,
 						ext_hs: Some(SrtControlPacket::HandshakeRequest(SrtHandshake {
 							version: SrtVersion::new(1, 3, 1),
 							flags: SrtShakeFlags::TSBPDSND
@@ -1653,6 +1686,7 @@ mod test {
 							send_latency: Duration::from_millis(120),
 							recv_latency: Duration::new(0, 0)
 						})),
+						ext_km: None,
 						sid: None,
 						unsupported: None,
 					})
@@ -1687,6 +1721,8 @@ mod test {
 					syn_cookie: 559_217_622,
 					peer_addr: "127.0.0.1".parse().unwrap(),
 					info: HandshakeVsInfo::V5(HsV5Info {
+						key_size: KeySize::Unspecified,
+						ext_km: None,
 						ext_hs: Some(SrtControlPacket::HandshakeRequest(SrtHandshake {
 							version: SrtVersion::new(1, 4, 1),
 							flags: SrtShakeFlags::TSBPDSND
@@ -1733,6 +1769,7 @@ mod test {
 					syn_cookie: 1_561_775_338,
 					peer_addr: "127.0.0.1".parse().unwrap(),
 					info: HandshakeVsInfo::V5(HsV5Info {
+						key_size: KeySize::Unspecified,
 						ext_hs: Some(SrtControlPacket::HandshakeRequest(SrtHandshake {
 							version: SrtVersion::new(1, 3, 1),
 							flags: SrtShakeFlags::TSBPDSND
@@ -1743,12 +1780,26 @@ mod test {
 							send_latency: Duration::from_millis(500),
 							recv_latency: Duration::from_millis(500)
 						})),
+						ext_km: Some(SrtControlPacket::KeyRefreshRequest(Box::new(KeyingMaterialMessage {
+							pt: PacketType::KeyingMaterial,
+							key_flags: KeyFlags::EVEN,
+							keki: 0,
+							cipher: CipherType::Ctr,
+							auth: Auth::None,
+							salt: hex::decode("9D75B0AC924C6E4C9EC40FEB4FE973DB").unwrap(),
+							wrapped_keys: hex::decode("1D215D426C18A2871EBF77E2646D9BAB15DBD7689AEF60EC").unwrap()
+						}))),
 						sid: None,
-						unsupported: Some(Unsupported::Encryption),
+						unsupported: None,
 					})
 				})
 			}
 		);
+
+		let mut buf = vec![];
+		packet.serialize(&mut buf);
+
+		assert_eq!(&buf[..], &packet_data[..])
 	}
 
 	#[test]
@@ -1805,6 +1856,7 @@ mod test {
 				syn_cookie: 0xda7ee4e7u32 as i32,
 				peer_addr: [127, 0, 0, 1].into(),
 				info: HandshakeVsInfo::V5(HsV5Info {
+					key_size: KeySize::AES256,
 					ext_hs: Some(SrtControlPacket::HandshakeRequest(SrtHandshake {
 						version: SrtVersion::new(1, 4, 2),
 						flags: SrtShakeFlags::TSBPDSND
@@ -1817,7 +1869,19 @@ mod test {
 						send_latency: Duration::from_millis(60),
 						recv_latency: Duration::from_millis(60),
 					})),
-					unsupported: Some(Unsupported::Encryption),
+					ext_km: Some(SrtControlPacket::KeyRefreshRequest(Box::new(KeyingMaterialMessage {
+						pt: PacketType::KeyingMaterial,
+						key_flags: KeyFlags::EVEN,
+						keki: 0,
+						cipher: CipherType::Ctr,
+						auth: Auth::None,
+						salt: hex::decode("437937d8c23ce2090754c5a7a9e608c1").unwrap(),
+						wrapped_keys: hex::decode(
+							"4631aef7ac0b8a46b77b8c0b97d4061e565dcb86e4c5cc3701e1f992a5b2de3651c937c94f3333a6",
+						)
+						.unwrap(),
+					}))),
+					unsupported: None,
 					sid: Some("#!::u=hex".into()),
 				}),
 			}),

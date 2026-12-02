@@ -12,7 +12,11 @@ use arq::AutomaticRepeatRequestAlgorithm;
 use crate::{
 	connection::ConnectionSettings,
 	packet::*,
-	protocol::{output::Output, time::Timers},
+	protocol::{
+		encryption::{Decryption, DecryptionError},
+		output::Output,
+		time::Timers,
+	},
 	statistics::SocketStatistics,
 };
 
@@ -38,8 +42,7 @@ pub enum DataPacketError {
 	DiscardedDuplicate {
 		seq_number: SeqNumber,
 	},
-	/// The packet is encrypted, which this crate never negotiates.
-	Encrypted,
+	DecryptionError(DecryptionError),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -52,6 +55,7 @@ pub enum DataPacketAction {
 #[derive(Debug)]
 pub struct Receiver {
 	pub arq: AutomaticRepeatRequestAlgorithm,
+	pub decryption: Decryption,
 }
 
 impl Receiver {
@@ -64,6 +68,7 @@ impl Receiver {
 				settings.init_seq_num,
 				settings.recv_buffer_size,
 			),
+			decryption: Decryption::new(settings.cipher),
 		}
 	}
 
@@ -112,9 +117,15 @@ impl<'a> ReceiverContext<'a> {
 		self.stats.rx_data += 1;
 		self.stats.rx_bytes += bytes;
 
-		let data = match data.encryption {
-			DataEncryption::None => self.receiver.arq.handle_data_packet(now, data),
-			DataEncryption::Even | DataEncryption::Odd => Err(DataPacketError::Encrypted),
+		let mut data = data;
+		let data = match self.receiver.decryption.decrypt(&mut data) {
+			Ok(decrypted) => {
+				if decrypted > 0 {
+					self.stats.rx_decrypted_data += 1;
+				}
+				self.receiver.arq.handle_data_packet(now, data)
+			}
+			Err(e) => Err(DataPacketError::DecryptionError(e)),
 		};
 
 		match data {
@@ -144,7 +155,7 @@ impl<'a> ReceiverContext<'a> {
 						self.stats.rx_dropped_data += 1;
 						self.stats.rx_dropped_bytes += bytes;
 					}
-					Encrypted => {
+					DecryptionError(_) => {
 						self.stats.rx_decrypt_errors += 1;
 						self.stats.rx_decrypt_error_bytes += bytes;
 					}
@@ -184,6 +195,17 @@ impl<'a> ReceiverContext<'a> {
 	pub fn on_nak_event(&mut self, now: Instant) {
 		if let Some(loss_list) = self.receiver.arq.on_nak_event(now) {
 			self.output.send_control(now, ControlTypes::Nak(loss_list));
+		}
+	}
+
+	/// Takes the peer's new keys and acknowledges them. Keys that fail to unwrap go
+	/// unacknowledged, so the peer keeps announcing them.
+	pub fn handle_key_refresh_request(&mut self, now: Instant, keying_material: KeyingMaterialMessage) {
+		if let Ok(response) = self.receiver.decryption.refresh_key_material(keying_material) {
+			self.output.send_control(
+				now,
+				ControlTypes::Srt(SrtControlPacket::KeyRefreshResponse(Box::new(response))),
+			);
 		}
 	}
 

@@ -17,6 +17,7 @@ use crate::{
 		sender::{Sender, SenderContext},
 		time::Timers,
 	},
+	settings::CipherSettings,
 	statistics::SocketStatistics,
 };
 
@@ -68,6 +69,8 @@ pub struct ConnectionSettings {
 	pub recv_buffer_size: PacketCount,
 	/// Size of the send buffer, in packets
 	pub send_buffer_size: PacketCount,
+	/// The keys, if the connection is encrypted.
+	pub cipher: Option<CipherSettings>,
 	pub stream_id: Option<String>,
 	pub bandwidth: LiveBandwidthMode,
 	pub statistics_interval: Duration,
@@ -367,6 +370,8 @@ impl DuplexConnection {
 		use self::SrtControlPacket::*;
 		match pack {
 			HandshakeRequest(_) | HandshakeResponse(_) => self.warn(now, "handshake", &pack),
+			KeyRefreshRequest(keying_material) => self.receiver().handle_key_refresh_request(now, *keying_material),
+			KeyRefreshResponse(keying_material) => self.sender().handle_key_refresh_response(*keying_material),
 			Reject | StreamId(_) => self.warn(now, "unexpected SRT control", &pack),
 		}
 	}
@@ -459,6 +464,7 @@ mod duplex_connection {
 				recv_tsbpd_latency: TSBPD,
 				recv_buffer_size: PacketCount(1024),
 				send_buffer_size: PacketCount(1024),
+				cipher: None,
 				stream_id: None,
 				bandwidth: LiveBandwidthMode::Unlimited,
 				statistics_interval: Duration::from_secs(10),

@@ -14,15 +14,22 @@ keywords = ["srt", "streaming", "live", "udp", "mpeg-ts"]
 categories = ["multimedia", "network-programming"]
 
 [dependencies]
+# HaiCrypt: AES-CTR payloads, with stream keys wrapped (RFC 3394) under a PBKDF2-HMAC-SHA1 key.
+aes = "0.9.4"
+aes-kw = { version = "0.3.1", default-features = false }
 array-init = "2.0.0"
 arraydeque = "0.5.1"
 bitflags = "2.0.2"
 bytes = "1"
+cipher = "0.5.2"
+ctr = "0.10.1"
 derive_more = { version = "2", features = ["add", "deref", "display", "into", "mul"] }
 keyed_priority_queue = "0.4.1"
 kio = "0.7.0"
 log = "0.4"
+pbkdf2 = "0.13.0"
 rand = "0.10.1"
+sha1 = "0.11.0"
 streaming-stats = "0.2.3"
 thiserror = "2"
 

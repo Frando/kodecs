@@ -9,7 +9,7 @@ use rand::{SeedableRng, rngs::StdRng};
 use rand_distr::{Bernoulli, Normal};
 
 use kodecs_srt::{
-	connection::{Connection, Input},
+	connection::{Connection, DuplexConnection, Input},
 	listener::{self, AccessControlResponse, MultiplexListener},
 	packet::*,
 	protocol::pending_connection::{ConnectionResult, connect::Connect},
@@ -22,7 +22,8 @@ const CONN_TICK_TIME: Duration = Duration::from_millis(100);
 
 #[allow(clippy::large_enum_variant, reason = "a test")]
 enum ConnectEntity {
-	PendingL(MultiplexListener),
+	/// A listener, and the passphrase it accepts each caller with.
+	PendingL(MultiplexListener, Option<KeySettings>),
 	PendingC(Connect, Instant),
 	Done(Option<Connection>),
 }
@@ -45,7 +46,7 @@ impl ConnectEntity {
 	) {
 		use ConnectionResult::*;
 		let res = match self {
-			ConnectEntity::PendingL(l) => {
+			ConnectEntity::PendingL(l, key_settings) => {
 				// Accept whatever asks, and hand the connection over once it opens.
 				let mut input = listener::Input::Packet(Ok((packet, remote_sa)));
 				let opened = loop {
@@ -54,9 +55,10 @@ impl ConnectEntity {
 							conn.send_lossy(sim, now, pack);
 							break None;
 						}
-						listener::Action::RequestAccess(id, _) => {
-							listener::Input::AccessResponse(Some((id, AccessControlResponse::Accepted)))
-						}
+						listener::Action::RequestAccess(id, _) => listener::Input::AccessResponse(Some((
+							id,
+							AccessControlResponse::Accepted(key_settings.clone()),
+						))),
 						listener::Action::OpenConnection(_, opened) => break Some(*opened),
 						_ => break None,
 					};
@@ -106,7 +108,7 @@ impl ConnectEntity {
 
 	fn handle_tick(&mut self, now: Instant, sim: &mut RandomLossSimulation, conn: &mut NetworkSimulator) {
 		let nct = match self {
-			ConnectEntity::PendingL(_) | ConnectEntity::Done(_) => return,
+			ConnectEntity::PendingL(..) | ConnectEntity::Done(_) => return,
 			ConnectEntity::PendingC(_, nct) => nct,
 		};
 
@@ -135,7 +137,7 @@ impl ConnectEntity {
 
 	fn next_tick_time(&self) -> Option<Instant> {
 		match self {
-			ConnectEntity::Done(_) | ConnectEntity::PendingL(_) => None,
+			ConnectEntity::Done(_) | ConnectEntity::PendingL(..) => None,
 			ConnectEntity::PendingC(_, ntt) => Some(*ntt),
 		}
 	}
@@ -169,14 +171,17 @@ fn precise_ts0() {
 		start,
 	);
 
-	let recv = ConnectEntity::PendingL(MultiplexListener::new(
-		start,
-		r_sa,
-		ConnInitSettings {
-			local_sockid: r_sid,
-			..ConnInitSettings::default()
-		},
-	));
+	let recv = ConnectEntity::PendingL(
+		MultiplexListener::new(
+			start,
+			r_sa,
+			ConnInitSettings {
+				local_sockid: r_sid,
+				..ConnInitSettings::default()
+			},
+		),
+		None,
+	);
 
 	let conn = NetworkSimulator::new(s_sa, r_sa);
 
@@ -255,16 +260,118 @@ fn do_lossy_connect(seed: u64) {
 		start,
 	);
 
-	let l = ConnectEntity::PendingL(MultiplexListener::new(
-		start,
-		l_sa,
-		ConnInitSettings {
-			local_sockid: r_sid,
-			..ConnInitSettings::default()
-		},
-	));
+	let l = ConnectEntity::PendingL(
+		MultiplexListener::new(
+			start,
+			l_sa,
+			ConnInitSettings {
+				local_sockid: r_sid,
+				..ConnInitSettings::default()
+			},
+		),
+		None,
+	);
 
 	complete(Conn { a: c, b: l, conn, sim }, start);
+}
+
+fn key_settings(key_size: KeySize) -> KeySettings {
+	KeySettings {
+		key_size,
+		passphrase: Passphrase::try_from("a passphrase".to_string()).unwrap(),
+	}
+}
+
+/// A caller with a passphrase connects to a listener that accepts it with the same one, at
+/// the caller's key size, and data crosses encrypted and arrives decrypted.
+#[test]
+fn encrypted_connect() {
+	let c_sa: SocketAddr = ([127, 0, 0, 1], 2222).into();
+	let l_sa: SocketAddr = ([127, 0, 0, 1], 2224).into();
+	let start = Instant::now();
+
+	let c = ConnectEntity::PendingC(
+		Connect::new(
+			l_sa,
+			c_sa.ip(),
+			ConnInitSettings {
+				local_sockid: SocketId(2234),
+				key_settings: Some(key_settings(KeySize::AES192)),
+				..ConnInitSettings::default()
+			},
+			None,
+			SeqNumber::new_truncate(0),
+		),
+		start,
+	);
+	let l = ConnectEntity::PendingL(
+		MultiplexListener::new(
+			start,
+			l_sa,
+			ConnInitSettings {
+				local_sockid: SocketId(1234),
+				..ConnInitSettings::default()
+			},
+		),
+		Some(key_settings(KeySize::AES256)),
+	);
+	let sim = RandomLossSimulation {
+		rng: StdRng::seed_from_u64(0),
+		delay_dist: Normal::new(0.02, 0.0).unwrap(),
+		drop_dist: Bernoulli::new(0.).unwrap(),
+	};
+	let (caller, listener) = complete(
+		Conn {
+			a: c,
+			b: l,
+			conn: NetworkSimulator::new(c_sa, l_sa),
+			sim,
+		},
+		start,
+	);
+
+	let caller_keys = caller.settings.cipher.clone().expect("the caller encrypts");
+	let listener_keys = listener.settings.cipher.clone().expect("the listener encrypts");
+	assert_eq!(caller_keys.stream_keys, listener_keys.stream_keys);
+	assert_eq!(listener_keys.stream_keys.key_size(), KeySize::AES192);
+
+	let mut caller = DuplexConnection::new(caller);
+	let mut listener = DuplexConnection::new(listener);
+	let mut now = start.saturating_add(Duration::from_secs(1));
+	let payload = bytes::Bytes::from_static(b"encrypted payload");
+	caller.handle_data_input(now, Some((now, payload.clone())));
+
+	let mut sent = Vec::new();
+	for _ in 0..10 {
+		caller.check_timers(now);
+		while let Some((packet, _)) = caller.next_packet(now) {
+			sent.push(packet);
+		}
+		now = now.saturating_add(Duration::from_millis(10));
+	}
+	let data = sent
+		.iter()
+		.find_map(|packet| match packet {
+			Packet::Data(data) => Some(data.clone()),
+			Packet::Control(_) => None,
+		})
+		.expect("a data packet");
+	assert_ne!(data.encryption, DataEncryption::None);
+	assert_ne!(data.payload, payload);
+
+	for packet in sent {
+		listener.handle_packet_input(now, Ok((packet, c_sa)));
+	}
+	let mut received = None;
+	for _ in 0..50 {
+		now = now.saturating_add(Duration::from_millis(100));
+		listener.check_timers(now);
+		if let Some((_, data)) = listener.next_data(now) {
+			received = Some(data);
+			break;
+		}
+	}
+	assert_eq!(received, Some(payload));
 }
 
 fn complete(mut conn: Conn, start: Instant) -> (Connection, Connection) {

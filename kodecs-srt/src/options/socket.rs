@@ -4,6 +4,7 @@ use super::*;
 pub struct SocketOptions {
 	pub connect: Connect,
 	pub session: Session,
+	pub encryption: Encryption,
 	pub sender: Sender,
 	pub receiver: Receiver,
 }
@@ -20,6 +21,7 @@ impl Validation for SocketOptions {
 	fn is_valid(&self) -> Result<(), Self::Error> {
 		self.connect.is_valid()?;
 		self.session.is_valid()?;
+		self.encryption.is_valid()?;
 		self.sender.is_valid()?;
 		self.receiver.is_valid()?;
 		self.is_valid_composite()
@@ -71,6 +73,12 @@ impl OptionsOf<Session> for SocketOptions {
 	}
 }
 
+impl OptionsOf<Encryption> for SocketOptions {
+	fn set_options(&mut self, value: Encryption) {
+		self.encryption = value;
+	}
+}
+
 impl OptionsOf<Sender> for SocketOptions {
 	fn set_options(&mut self, value: Sender) {
 		self.sender = value;
@@ -102,6 +110,11 @@ mod test {
 				peer_idle_timeout: Duration::from_secs(20),
 				..Default::default()
 			})?
+			.with(Encryption {
+				key_size: KeySize::AES192,
+				passphrase: Some(Passphrase::try_from("this is a passphrase".to_string())?),
+				..Default::default()
+			})?
 			.with(Sender {
 				buffer_size: ByteCount(1000000),
 				..Default::default()
@@ -118,6 +131,11 @@ mod test {
 			},
 			session: Session {
 				peer_idle_timeout: Duration::from_secs(20),
+				..Default::default()
+			},
+			encryption: Encryption {
+				key_size: KeySize::AES192,
+				passphrase: Some(Passphrase::try_from("this is a passphrase".to_string())?),
 				..Default::default()
 			},
 			sender: Sender {

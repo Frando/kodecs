@@ -16,6 +16,10 @@ use super::{
 };
 
 #[derive(Clone)]
+#[allow(
+	clippy::large_enum_variant,
+	reason = "short-lived and one per connection, so boxing buys nothing"
+)]
 enum ConnectState {
 	Configured,
 	/// keep induction packet around for retransmit
@@ -132,6 +136,7 @@ impl Connect {
 					_ if info.max_packet_size < MIN_PACKET_SIZE => {
 						Some(ConclusionError::PacketSizeTooSmall(info.max_packet_size))
 					}
+					_ if !initiator.accepts_key_material(&info.info) => Some(ConclusionError::Unsecure),
 					_ => None,
 				};
 				if let Some(refused) = refused {
@@ -296,6 +301,8 @@ mod test {
 				max_flow_size: options::PacketCount(8192),
 				peer_idle_timeout: Duration::from_secs(5),
 				too_late_packet_drop: true,
+				key_settings: None,
+				key_refresh: Default::default(),
 			},
 			sid,
 			random(),

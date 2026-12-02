@@ -25,6 +25,9 @@ pub struct ConnInitSettings {
 	/// The largest payload this side puts in a data packet, if the MSS leaves room for it.
 	pub max_payload_size: options::PacketSize,
 	pub max_flow_size: options::PacketCount,
+	/// The passphrase, if connections are encrypted.
+	pub key_settings: Option<KeySettings>,
+	pub key_refresh: KeyMaterialRefreshSettings,
 }
 
 impl Default for ConnInitSettings {
@@ -57,6 +60,16 @@ impl From<options::SocketOptions> for ConnInitSettings {
 			max_payload_size: options.sender.max_payload_size,
 			max_flow_size: options.sender.flow_control_window_size,
 			too_late_packet_drop: options.receiver.too_late_packet_drop,
+			key_settings: options.encryption.passphrase.clone().map(|passphrase| KeySettings {
+				key_size: options.encryption.key_size,
+				passphrase,
+			}),
+			// Validation refuses a schedule this would not take.
+			key_refresh: KeyMaterialRefreshSettings::new(
+				options.encryption.km_refresh.period.0 as usize,
+				options.encryption.km_refresh.pre_announcement_period.0 as usize,
+			)
+			.unwrap_or_default(),
 		}
 	}
 }

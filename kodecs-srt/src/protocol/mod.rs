@@ -1,3 +1,4 @@
+pub mod encryption;
 pub mod handshake;
 pub mod output;
 pub mod pending_connection;

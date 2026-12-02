@@ -1,6 +1,7 @@
 //! Sans-io [SRT](https://github.com/Haivision/srt) in live mode: the HSv5 caller and
 //! listener handshakes, stream IDs and their access-control syntax, negotiated TSBPD
-//! latency, ACK/NAK retransmission, too-late packet drop, and statistics.
+//! latency, AES-CTR encryption under a passphrase, ACK/NAK retransmission, too-late packet
+//! drop, and statistics.
 //!
 //! Nothing here touches a socket or a clock. Feed [`listener::MultiplexListener`],
 //! [`protocol::pending_connection::connect::Connect`], and [`connection::DuplexConnection`]
@@ -14,9 +15,14 @@
 //! [`d4c08ac4`](https://github.com/russelltg/srt-rs/commit/d4c08ac471), still its latest
 //! commit on 2026-12-01), Apache-2.0, by Russell Greene and the srt-rs contributors; see
 //! LICENSE. It was forked for moq-dev/moq's `moq-srt` and changed as follows:
-//! - deleted encryption, rendezvous, file-mode congestion, and the URI and socket options
-//!   that only those used. A peer asking for one is refused with libsrt's reject reason
-//!   before access control, and an encrypted data packet is dropped and counted.
+//! - deleted rendezvous, file-mode congestion, and the URI and socket options that only
+//!   those used. A peer asking for one is refused with libsrt's reject reason before access
+//!   control.
+//! - refuses key material it can't use with libsrt's reason, where upstream panicked: keys
+//!   for a listener without a passphrase, none for one with, or a response in place of a
+//!   request. A listener keys at the caller's size, as libsrt's responder does, and a key
+//!   refresh must keep the connection's salt and size, so it never derives the passphrase
+//!   key again. Keys are wrapped with RustCrypto's `aes-kw` instead of a port of OpenSSL's.
 //! - parses every field as hostile: no panics on short, unknown, or contradictory input,
 //!   and work bounded by the buffers rather than by what a peer names. Unknown control
 //!   types, extensions, and post-handshake SRT control packets are errors or ignored;

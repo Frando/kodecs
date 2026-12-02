@@ -19,6 +19,10 @@ pub struct SocketStatistics {
 	pub tx_all_bytes: u64,
 	pub rx_all_bytes: u64,
 
+	/// Data packets encrypted, and decrypted, on an encrypted connection.
+	pub tx_encrypted_data: u64,
+	pub rx_decrypted_data: u64,
+
 	pub rx_clock_adjustments: u64,
 	pub rx_clock_drift_mean: i64,
 	pub rx_clock_drift_stddev: i64,

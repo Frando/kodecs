@@ -13,14 +13,19 @@ it in tests.
 
 ### Removed
 
-- Encryption, rendezvous, file-mode congestion control, packet filters, socket groups,
-  and the URI, bind, caller, and listener option builders. A peer asking for any of them
-  is refused with libsrt's reject reason.
+- Rendezvous, file-mode congestion control, packet filters, socket groups, and the URI,
+  bind, caller, and listener option builders. A peer asking for any of them is refused
+  with libsrt's reject reason.
 
 ### Fixed
 
 - Malformed packets, unknown extensions, and post-handshake SRT control packets no
   longer panic.
+- Key material a listener can't use is refused with libsrt's reason instead of
+  panicking: keys sent to a listener without a passphrase, a response in place of a
+  request, or a key size other than the listener's own, which it now takes as libsrt
+  does.
+- Key refreshes reuse the connection's passphrase key rather than deriving it again.
 - A NAK naming a huge range costs no more than the send buffer, and one spanning half
   the sequence space no longer puts unsent packets in the loss list.
 - A backwards drop request no longer panics, and drop requests and too-late drops work

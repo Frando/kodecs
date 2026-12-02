@@ -290,7 +290,7 @@ mod test {
 
 	use rand::random;
 
-	use crate::options::{PacketCount, PacketSize, SrtVersion};
+	use crate::options::{KeySize, PacketCount, PacketSize, SrtVersion};
 
 	use super::*;
 
@@ -329,6 +329,8 @@ mod test {
 			syn_cookie,
 			peer_addr: IpAddr::from([127, 0, 0, 1]),
 			info: HandshakeVsInfo::V5(HsV5Info {
+				key_size: KeySize::Unspecified,
+				ext_km: None,
 				ext_hs: Some(SrtControlPacket::HandshakeRequest(SrtHandshake {
 					version: SrtVersion::CURRENT,
 					flags: SrtShakeFlags::SUPPORTED,
@@ -385,7 +387,7 @@ mod test {
 
 		let action = listener.handle_input(
 			start(),
-			Input::AccessResponse(Some((session_id(), AccessControlResponse::Accepted))),
+			Input::AccessResponse(Some((session_id(), AccessControlResponse::Accepted(None)))),
 		);
 		assert_matches!(action, Action::OpenConnection(_, _));
 

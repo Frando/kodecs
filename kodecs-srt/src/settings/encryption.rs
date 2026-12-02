@@ -1,0 +1,104 @@
+use std::fmt::{self, Debug, Display, Formatter};
+
+pub use crate::{
+	options::{KeySize, Passphrase},
+	packet::{DataEncryption, KeyingMaterialMessage},
+	protocol::encryption::{
+		key::{EncryptionKey, Salt},
+		stream::{KeyMaterialError, StreamEncryptionKeys},
+	},
+};
+
+/// A connection's passphrase, and the key size it generates keys at when it sends them first.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KeySettings {
+	pub key_size: KeySize,
+	pub passphrase: Passphrase,
+}
+
+// https://datatracker.ietf.org/doc/html/draft-sharabayko-srt-00#section-6
+// https://github.com/Haivision/srt/blob/master/docs/features/encryption.md
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KeyMaterialRefreshSettings {
+	period: usize,
+	pre_announcement_period: usize,
+}
+
+impl Default for KeyMaterialRefreshSettings {
+	fn default() -> Self {
+		Self {
+			pre_announcement_period: 4_000,
+			period: 1 << 25,
+		}
+	}
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct KeyMaterialRefreshSettingsError(usize, usize);
+
+impl Display for KeyMaterialRefreshSettingsError {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		write!(
+			f,
+			"KM Refresh Period ({}) must be at least twice the nonzero KM Pre Announce Period ({}).",
+			self.0, self.1
+		)
+	}
+}
+
+impl KeyMaterialRefreshSettings {
+	pub fn new(period: usize, pre_announcement_period: usize) -> Result<Self, KeyMaterialRefreshSettingsError> {
+		match period.checked_div(pre_announcement_period) {
+			Some(ratio) if ratio >= 2 => Ok(Self {
+				period,
+				pre_announcement_period,
+			}),
+			_ => Err(KeyMaterialRefreshSettingsError(period, pre_announcement_period)),
+		}
+	}
+
+	/// KM Refresh Period specifies the number of packets to be sent before switching to the
+	/// new SEK.
+	pub fn period(&self) -> usize {
+		self.period
+	}
+
+	/// KM Pre-Announcement Period specifies when a new key is announced, in packets before the
+	/// switch. The same value is used to decommission the old key after it.
+	pub fn pre_announcement_period(&self) -> usize {
+		self.pre_announcement_period
+	}
+}
+
+/// An encrypted connection's keys and key refresh schedule.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CipherSettings {
+	pub key_refresh: KeyMaterialRefreshSettings,
+	pub stream_keys: StreamEncryptionKeys,
+}
+
+impl CipherSettings {
+	/// New random keys, for the side that sends them first.
+	pub fn new_random(key_settings: &KeySettings, km_refresh: &KeyMaterialRefreshSettings) -> Self {
+		Self {
+			key_refresh: km_refresh.clone(),
+			stream_keys: StreamEncryptionKeys::new_random(&key_settings.passphrase, key_settings.key_size),
+		}
+	}
+
+	/// The keys a peer sent, at whatever size it chose, as libsrt's responder takes them.
+	pub fn new(
+		passphrase: &Passphrase,
+		km_refresh: &KeyMaterialRefreshSettings,
+		key_material: &KeyingMaterialMessage,
+	) -> Result<Self, KeyMaterialError> {
+		Ok(Self {
+			stream_keys: StreamEncryptionKeys::unwrap_from(passphrase, key_material)?,
+			key_refresh: km_refresh.clone(),
+		})
+	}
+
+	pub fn wrap_keying_material(&self) -> Option<KeyingMaterialMessage> {
+		self.stream_keys.wrap()
+	}
+}

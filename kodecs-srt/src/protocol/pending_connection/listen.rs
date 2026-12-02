@@ -107,7 +107,7 @@ impl Listen {
 			AccessControlRequested(state, timestamp, shake, info) => {
 				use AccessControlResponse::*;
 				match response {
-					Accepted => self.accept_connection(now, &state, timestamp, shake, info),
+					Accepted(key_settings) => self.accept_connection(now, &state, timestamp, shake, info, key_settings),
 					Rejected(rr) => self.make_rejection(&shake, state.from, timestamp, ConnectionReject::Rejecting(rr)),
 					Dropped => self.make_rejection(
 						&shake,
@@ -176,7 +176,7 @@ impl Listen {
 				if self.enable_access_control {
 					self.request_access(from, local_socket_id, timestamp, state, shake, incoming)
 				} else {
-					self.accept_connection(now, &state, timestamp, shake, incoming)
+					self.accept_connection(now, &state, timestamp, shake, incoming, None)
 				}
 			}
 			(ShakeType::Conclusion, VERSION_5, syn_cookie) => {
@@ -217,6 +217,7 @@ impl Listen {
 		timestamp: TimeStamp,
 		shake: HandshakeControlInfo,
 		info: HsV5Info,
+		key_settings: Option<KeySettings>,
 	) -> ConnectionResult {
 		let response = gen_access_control_response(
 			now,
@@ -225,6 +226,7 @@ impl Listen {
 			state.induction_time,
 			shake.clone(),
 			info,
+			key_settings,
 		);
 		let (hsv5, settings) = match response {
 			GenHsv5Result::Accept(h, c) => (h, c),
@@ -344,8 +346,7 @@ mod test {
 					send_latency: Duration::from_secs(1),
 					recv_latency: Duration::from_secs(2),
 				})),
-				sid: None,
-				unsupported: None,
+				..Default::default()
 			}),
 		}
 	}
@@ -482,16 +483,13 @@ mod test {
 	}
 
 	#[test]
-	fn refuses_encryption_before_access_control() {
+	fn refuses_unsupported_features_before_access_control() {
 		let mut l = listen(true);
 
 		let shake = HandshakeControlInfo {
 			info: HandshakeVsInfo::V5(HsV5Info {
-				unsupported: Some(Unsupported::Encryption),
-				..match test_conclusion().info {
-					HandshakeVsInfo::V5(info) => info,
-					HandshakeVsInfo::V4(_) => unreachable!(),
-				}
+				unsupported: Some(Unsupported::Filter),
+				..v5(test_conclusion())
 			}),
 			..test_conclusion()
 		};
@@ -501,9 +499,110 @@ mod test {
 			resp,
 			Reject(
 				Some(_),
-				ConnectionReject::Rejecting(RejectReason::Core(CoreRejectReason::Unsecure))
+				ConnectionReject::Rejecting(RejectReason::Core(CoreRejectReason::Filter))
 			)
 		);
+	}
+
+	fn v5(shake: HandshakeControlInfo) -> HsV5Info {
+		match shake.info {
+			HandshakeVsInfo::V5(info) => info,
+			HandshakeVsInfo::V4(_) => unreachable!(),
+		}
+	}
+
+	fn key_settings(passphrase: &str, key_size: KeySize) -> KeySettings {
+		KeySettings {
+			key_size,
+			passphrase: Passphrase::try_from(passphrase.to_string()).unwrap(),
+		}
+	}
+
+	/// A conclusion carrying `ext_km`, answered by access control with `accepted`.
+	fn conclude_with_keys(ext_km: Option<SrtControlPacket>, accepted: Option<KeySettings>) -> ConnectionResult {
+		let mut l = listen(true);
+		let shake = HandshakeControlInfo {
+			info: HandshakeVsInfo::V5(HsV5Info {
+				ext_km,
+				..v5(test_conclusion())
+			}),
+			..test_conclusion()
+		};
+		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(shake), conn_addr())));
+		assert_matches!(resp, RequestAccess(_));
+		l.handle_access_control_response(Instant::now(), AccessControlResponse::Accepted(accepted))
+	}
+
+	fn key_material(passphrase: &str, key_size: KeySize) -> KeyingMaterialMessage {
+		CipherSettings::new_random(&key_settings(passphrase, key_size), &Default::default())
+			.wrap_keying_material()
+			.unwrap()
+	}
+
+	/// Every key material mismatch a caller can send is refused with libsrt's reason, where
+	/// srt-protocol panicked.
+	#[test]
+	fn refuses_mismatched_key_material() {
+		let unsecure = |resp| {
+			assert_matches!(
+				resp,
+				Reject(
+					Some(_),
+					ConnectionReject::Rejecting(RejectReason::Core(CoreRejectReason::Unsecure))
+				)
+			)
+		};
+		let request = || {
+			Some(SrtControlPacket::KeyRefreshRequest(Box::new(key_material(
+				"passphrase1",
+				KeySize::AES128,
+			))))
+		};
+		let pass = || Some(key_settings("passphrase1", KeySize::AES128));
+
+		// Keys for a listener without a passphrase.
+		unsecure(conclude_with_keys(request(), None));
+		// A response in place of a request.
+		unsecure(conclude_with_keys(
+			Some(SrtControlPacket::KeyRefreshResponse(Box::new(key_material(
+				"passphrase1",
+				KeySize::AES128,
+			)))),
+			pass(),
+		));
+		// No keys for a listener with a passphrase.
+		unsecure(conclude_with_keys(None, pass()));
+
+		// The wrong passphrase.
+		assert_matches!(
+			conclude_with_keys(request(), Some(key_settings("passphrase2", KeySize::AES128))),
+			Reject(
+				Some(_),
+				ConnectionReject::Rejecting(RejectReason::Core(CoreRejectReason::BadSecret))
+			)
+		);
+	}
+
+	/// The listener keys at the caller's size whatever its own, as libsrt's responder does, and
+	/// echoes the key material back.
+	#[test]
+	fn accepts_the_callers_key_size() {
+		let km = key_material("passphrase1", KeySize::AES128);
+		let resp = conclude_with_keys(
+			Some(SrtControlPacket::KeyRefreshRequest(Box::new(km.clone()))),
+			Some(key_settings("passphrase1", KeySize::AES256)),
+		);
+		let Connected(Some((Packet::Control(response), _)), connection) = resp else {
+			panic!("expected a connection, got {resp:?}");
+		};
+		let cipher = connection.settings.cipher.expect("an encrypted connection");
+		assert_eq!(cipher.stream_keys.key_size(), KeySize::AES128);
+		let ControlTypes::Handshake(response) = response.control_type else {
+			panic!("expected a handshake");
+		};
+		let info = v5(response);
+		assert_eq!(info.key_size, KeySize::AES128);
+		assert_eq!(info.ext_km, Some(SrtControlPacket::KeyRefreshResponse(Box::new(km))));
 	}
 
 	#[test]

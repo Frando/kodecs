@@ -8,6 +8,7 @@ use crate::{
 	connection::Connection,
 	options::{PacketSize, StreamId},
 	packet::*,
+	settings::KeySettings,
 };
 
 #[non_exhaustive]
@@ -39,6 +40,9 @@ pub enum ConclusionError {
 	Unsupported(Unsupported),
 	/// It negotiated a packet size too small to carry data.
 	PacketSizeTooSmall(PacketSize),
+	/// It did not key the connection as asked: no key material for a passphrase, or some
+	/// without one.
+	Unsecure,
 }
 
 impl fmt::Display for ConclusionError {
@@ -46,6 +50,7 @@ impl fmt::Display for ConclusionError {
 		match self {
 			ConclusionError::Unsupported(feature) => write!(f, "listener asked for unsupported {feature:?}"),
 			ConclusionError::PacketSizeTooSmall(size) => write!(f, "listener negotiated a packet size of {size:?}"),
+			ConclusionError::Unsecure => write!(f, "listener did not match the encryption asked for"),
 		}
 	}
 }
@@ -62,7 +67,9 @@ pub struct AccessControlRequest {
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum AccessControlResponse {
-	Accepted,
+	/// Accept, encrypting with this connection's own passphrase if given, or else the
+	/// listener's.
+	Accepted(Option<KeySettings>),
 	Rejected(RejectReason),
 	Dropped,
 }
