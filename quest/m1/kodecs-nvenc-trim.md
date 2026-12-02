@@ -48,3 +48,9 @@ Private:
   `Result<EntryPoints, LoadError>` to `load_with`.
 - `EncoderInitParams::encode_config` writes `param.encodeConfig`, which
   `start_session` overwrites.
+
+## Waiting
+
+- Maintainer: How should the NVENC wrapper share ownership of an encoder?
+  - Use `Rc<Encoder>` (Recommended) - the draft preserves the documented single-thread session contract.
+  - Support moving the encoder between threads - establish the driver and CUDA context requirements before adding a `Send` implementation.
