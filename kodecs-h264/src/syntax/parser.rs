@@ -26,6 +26,8 @@ pub enum Unit {
 /// The parameter sets a stream has sent, by id.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct Parser {
+	max_bytes: usize,
+	initial_max_bytes: usize,
 	/// 32 entries, by `seq_parameter_set_id`.
 	sps: Vec<Option<Sps>>,
 	/// 256 entries, by `pic_parameter_set_id`, each with its RBSP to parse again when its SPS
@@ -38,6 +40,7 @@ verus! {
 impl Parser {
 	/// Every stored parameter set is well formed.
 	pub closed spec fn wf(&self) -> bool {
+		&&& self.max_bytes <= self.initial_max_bytes
 		&&& self.sps.len() == 32
 		&&& self.pps.len() == 256
 		&&& forall|i: int| 0 <= i < 32 ==> (#[trigger] self.sps@[i] matches Some(s) ==> s.wf())
@@ -54,7 +57,7 @@ impl Parser {
 		ensures
 			p.wf(),
 	))]
-	pub fn new() -> Parser {
+	pub fn new(max_bytes: usize) -> Parser {
 		let mut sps: Vec<Option<Sps>> = Vec::new();
 		let mut pps: Vec<Option<(Vec<u8>, Pps)>> = Vec::new();
 		let mut i: usize = 0;
@@ -74,7 +77,26 @@ impl Parser {
 			pps.push(None);
 			i += 1;
 		}
-		Parser { sps, pps }
+		Parser {
+			sps,
+			pps,
+			max_bytes,
+			initial_max_bytes: max_bytes,
+		}
+	}
+
+	/// Current raw NAL budget, including transport padding.
+	pub fn max_nal_bytes(&self) -> usize {
+		self.max_bytes
+	}
+
+	/// Frames and parses the next Annex B unit using the current stream budget.
+	#[cfg_attr(verus_keep_ghost, verus_spec(requires old(self).wf(), ensures final(self).wf(),))]
+	pub fn next(&mut self, stream: &mut &[u8]) -> Result<Option<Unit>, Error> {
+		match Nalu::next(stream, self.max_bytes)? {
+			Some(nal) => Ok(Some(self.parse_unit(nal)?)),
+			None => Ok(None),
+		}
 	}
 
 	/// Parses one NAL unit, without its start code, storing any parameter set it holds.
@@ -85,13 +107,19 @@ impl Parser {
 			final(self).wf(),
 	))]
 	pub fn parse(&mut self, nal: &[u8]) -> Result<Unit, Error> {
-		let nal = Nalu::new(nal)?;
+		let nal = Nalu::new(nal, self.max_bytes)?;
+		self.parse_unit(nal)
+	}
+
+	#[cfg_attr(verus_keep_ghost, verus_spec(requires old(self).wf(), nal.payload.len() < old(self).max_bytes, ensures final(self).wf(),))]
+	fn parse_unit(&mut self, nal: Nalu) -> Result<Unit, Error> {
 		let header = nal.header;
-		let rbsp = unescape(nal.payload)?;
+		let rbsp = unescape(nal.payload, self.max_bytes)?;
 		match header.unit_type {
 			7 => {
 				let sps = Sps::from_rbsp(rbsp.as_slice())?;
 				let id = sps.id;
+				self.max_bytes = self.initial_max_bytes.min(sps.limits.max_nal_bytes);
 				self.reparse_pps(&sps);
 				self.sps[id as usize] = Some(sps);
 				Ok(Unit::Sps(id))
@@ -169,12 +197,5 @@ impl Parser {
 	/// The PPS stored under `id`.
 	pub fn pps(&self, id: u8) -> Option<&Pps> {
 		Some(&self.pps.get(usize::from(id))?.as_ref()?.1)
-	}
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Default for Parser {
-	fn default() -> Self {
-		Self::new()
 	}
 }

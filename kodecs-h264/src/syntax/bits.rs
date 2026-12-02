@@ -18,6 +18,8 @@ pub enum Error {
 	Golomb,
 	/// A syntax element was outside the range the specification allows.
 	Range,
+	/// The raw input exceeds the byte budget.
+	Budget,
 	/// The stream needs more than its level allows (Table A-1).
 	Level,
 	/// The stream uses a feature outside the decoder's scope.
@@ -312,9 +314,21 @@ impl<'a> BitReader<'a> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
 	ensures
-		r matches Ok(v) ==> v.len() <= ebsp.len(),
+		r matches Ok(v) ==> v.len() <= ebsp.len() <= max_bytes,
 ))]
-pub fn unescape(ebsp: &[u8]) -> Result<Vec<u8>, Error> {
+pub fn unescape(ebsp: &[u8], max_bytes: usize) -> Result<Vec<u8>, Error> {
+	if ebsp.len() > max_bytes {
+		return Err(Error::Budget);
+	}
+	let (out, status) = unescape_prefix(ebsp);
+	status?;
+	Ok(out)
+}
+
+/// Keeps the valid byte prefix so metadata readers can report damage confined to the VUI.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r.0.len() <= ebsp.len(),))]
+pub(super) fn unescape_prefix(ebsp: &[u8]) -> (Vec<u8>, Result<(), Error>) {
 	let mut out: Vec<u8> = Vec::with_capacity(ebsp.len());
 	// Zero bytes just written, saturating at two.
 	let mut zeros: u8 = 0;
@@ -329,11 +343,11 @@ pub fn unescape(ebsp: &[u8]) -> Result<Vec<u8>, Error> {
 	while i < ebsp.len() {
 		let byte = ebsp[i];
 		if zeros == 2 && byte < 3 {
-			return Err(Error::Range);
+			return (out, Err(Error::Range));
 		}
 		if zeros == 2 && byte == 3 {
 			if i + 1 < ebsp.len() && ebsp[i + 1] > 3 {
-				return Err(Error::Range);
+				return (out, Err(Error::Range));
 			}
 			zeros = 0;
 		} else {
@@ -346,7 +360,7 @@ pub fn unescape(ebsp: &[u8]) -> Result<Vec<u8>, Error> {
 		}
 		i += 1;
 	}
-	Ok(out)
+	(out, Ok(()))
 }
 
 /// Appends an RBSP to `out` with emulation prevention (7.4.1).

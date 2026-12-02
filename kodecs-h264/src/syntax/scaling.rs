@@ -80,7 +80,7 @@ fn copy(dst: &mut Vec<u8>, src: &[u8], start: usize, len: usize) {
 		final(r).wf(),
 		res is Ok ==> final(dst).len() == old(dst).len() + size,
 ))]
-fn list(r: &mut BitReader, size: usize, dst: &mut Vec<u8>) -> Result<bool, Error> {
+pub(super) fn list(r: &mut BitReader, size: usize, dst: &mut Vec<u8>) -> Result<bool, Error> {
 	let mut last: i32 = 8;
 	let mut next: i32 = 8;
 	let mut use_default = false;

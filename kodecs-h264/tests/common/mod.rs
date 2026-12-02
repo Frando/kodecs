@@ -20,11 +20,11 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 	syntax::escape(data, &mut escaped);
 	let mut reference = Vec::new();
 	old::escape(data, &mut reference);
-	if escaped != reference || syntax::unescape(&escaped).as_deref() != Ok(data) {
+	if escaped != reference || syntax::unescape(&escaped, escaped.len()).as_deref() != Ok(data) {
 		return Err("emulation prevention disagrees".into());
 	}
 
-	let mut new = Parser::new();
+	let mut new = Parser::new(data.len());
 	let mut old = old::Parser::default();
 	// Ids whose parameter set only the old parser accepted, for an explained reason: what
 	// depends on them parses against different state in each, so goes uncompared.
@@ -39,7 +39,20 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 	loop {
 		// An empty NAL unit between two start codes is an error that leaves the cursor past its
 		// start code, so the units after it still get compared.
-		let framed = syntax::Nalu::next(&mut remaining);
+		let input = remaining;
+		let framed = syntax::Nalu::next(&mut remaining, data.len());
+		let budget = new.max_nal_bytes();
+		// The length difference includes leading and trailing padding. Only the fixed
+		// three-byte start code is free. No-start-code input is all charged.
+		let consumed = input.len() - remaining.len();
+		let raw_len = if framed == Ok(None) { consumed } else { consumed - 3 };
+		if raw_len > budget {
+			let mut limited = input;
+			if new.next(&mut limited) != Err(Error::Budget) || !limited.is_empty() {
+				return Err("Annex B budget disagrees with the consumed transport bytes".into());
+			}
+			break;
+		}
 		let nalu = match old::Nalu::next(&mut cursor) {
 			Ok(nalu) => nalu,
 			Err(old::Error::NoStartCode) if framed == Ok(None) => break,
@@ -65,6 +78,24 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 			_ => return Err(format!("Annex B framing disagrees at unit {index}")),
 		}
 		let unit = new.parse(bytes);
+		if nalu.header.type_ == old::NaluType::Sps {
+			let metadata = syntax::SpsMetadata::parse(bytes, budget);
+			if let Ok(Unit::Sps(id)) = unit {
+				let sps = new.sps(id).unwrap();
+				let meta = metadata.map_err(|e| format!("metadata refused a decoded SPS: {e:?}"))?;
+				let (mut width, mut height) = (16 * sps.width_mbs, 16 * sps.height_mbs);
+				if let Some(crop) = sps.crop {
+					width -= crop.left + crop.right;
+					height -= crop.top + crop.bottom;
+				}
+				if (meta.width, meta.height, meta.frame_mbs_only) != (width, height, true)
+					|| meta.pic_order_cnt != sps.pic_order_cnt
+					|| meta.vui.as_ref() != Ok(&sps.vui)
+				{
+					return Err("metadata disagrees with a decoded SPS".into());
+				}
+			}
+		}
 		let kind = nalu.header.type_;
 		// The old parser ignores forbidden_zero_bit, and reads only as far as the syntax it
 		// parses, so accepts forbidden sequences where they fall after it, as in slice data.
@@ -87,7 +118,7 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 			}
 			continue;
 		}
-		let rbsp = syntax::unescape(&bytes[1..]).map_err(|_| "unescape refused what forbidden passed")?;
+		let rbsp = syntax::unescape(&bytes[1..], data.len()).map_err(|_| "unescape refused what forbidden passed")?;
 		match kind {
 			old::NaluType::Sps => {
 				let theirs = old.parse_sps(&nalu).cloned();

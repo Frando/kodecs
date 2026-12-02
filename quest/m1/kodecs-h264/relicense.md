@@ -42,7 +42,3 @@ tests against it before the bump PR there lands.
   (kodecs's cross-repository rule). Then bump the version there in its own PR,
   with `cargo clippy` and `cargo nextest` on moq-mux, moq-video (with
   `nvidia`), and moq-vaapi on Linux.
-
-## Required
-
-- [Parsers](/quest/m1/kodecs-h264/parsers.md) - the clean parsers the writer round-trips through and the public API switches to

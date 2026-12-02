@@ -19,4 +19,6 @@ pub use parser::{Parser, Unit};
 pub use pps::Pps;
 pub use scaling::Matrix;
 pub use slice::{Marking, Mmco, Modification, SliceHeader, SliceType, Weight, WeightTable};
-pub use sps::{AspectRatio, Colour, Cpb, Crop, Hrd, Limits, PicOrderCnt, Restriction, Sps, Timing, VideoSignal, Vui};
+pub use sps::{
+	AspectRatio, Colour, Cpb, Crop, Hrd, Limits, PicOrderCnt, Restriction, Sps, SpsMetadata, Timing, VideoSignal, Vui,
+};

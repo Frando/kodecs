@@ -15,7 +15,7 @@ fn main() {
 		}
 		let data = std::fs::read(&arg).expect("readable input");
 		if verbose {
-			let mut parser = kodecs_h264::syntax::Parser::new();
+			let mut parser = kodecs_h264::syntax::Parser::new(data.len());
 			let mut cursor = Cursor::new(&data[..]);
 			loop {
 				// As in `fuzz::compare`: skip an empty NAL unit, stop at the stream's end.

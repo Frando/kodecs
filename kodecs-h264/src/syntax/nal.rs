@@ -28,7 +28,11 @@ pub struct NaluHeader {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Nalu<'a> {
 	/// Reads a complete NAL unit, trimming trailing transport padding as in Annex B.
-	pub fn new(nal: &'a [u8]) -> Result<Self, Error> {
+	#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r matches Ok(n) ==> n.payload.len() < max_bytes,))]
+	pub fn new(nal: &'a [u8], max_bytes: usize) -> Result<Self, Error> {
+		if nal.len() > max_bytes {
+			return Err(Error::Budget);
+		}
 		let mut end = nal.len();
 		#[cfg_attr(verus_keep_ghost, verus_spec(invariant end <= nal.len(), decreases end,))]
 		while end > 0 && nal[end - 1] == 0 {
@@ -51,37 +55,49 @@ impl<'a> Nalu<'a> {
 		})
 	}
 
-	/// Takes one Annex B unit and advances past it, including when its header is invalid.
-	#[cfg_attr(verus_keep_ghost, verus_spec(
-        ensures final(stream).len() == 0 || final(stream).len() < old(stream).len(),
-    ))]
-	pub fn next(stream: &mut &'a [u8]) -> Result<Option<Self>, Error> {
+	/// Takes one Annex B unit. All bytes except its three-byte start code count toward the budget.
+	/// An invalid header consumes its unit. A budget error discards the remaining stream.
+	#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+		ensures final(stream).len() == 0 || final(stream).len() < old(stream).len(),
+			r matches Ok(Some(n)) ==> n.payload.len() < max_bytes,
+	))]
+	pub fn next(stream: &mut &'a [u8], max_bytes: usize) -> Result<Option<Self>, Error> {
 		let bytes = *stream;
-		let Some(start) = start_code(bytes) else {
-			*stream = &[];
+		*stream = &[];
+		let Some(start) = start_code(bytes, max_bytes)? else {
 			return Ok(None);
 		};
 		let body = &bytes[start + 3..];
-		let end = start_code(body).unwrap_or(body.len());
+		let remaining = max_bytes - start;
+		let end = start_code(body, remaining)?.unwrap_or(body.len());
 		*stream = &body[end..];
-		Ok(Some(Self::new(&body[..end])?))
+		Ok(Some(Self::new(&body[..end], remaining)?))
 	}
 }
 
-/// Index of the first three-byte start code. A preceding zero belongs to the padding.
+/// Searches at most the budget plus three bytes of delimiter lookahead.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r matches Some(i) ==> i + 3 <= bytes.len(),))]
-fn start_code(bytes: &[u8]) -> Option<usize> {
+#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures
+	r matches Ok(Some(i)) ==> i <= max_bytes && i + 3 <= bytes.len(),
+	r matches Ok(None) ==> bytes.len() <= max_bytes,
+))]
+fn start_code(bytes: &[u8], max_bytes: usize) -> Result<Option<usize>, Error> {
 	let mut i = 0;
 	#[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant i <= bytes.len(),
-        decreases bytes.len() - i,
-    ))]
+		invariant i <= bytes.len(), i <= max_bytes,
+		decreases bytes.len() - i,
+	))]
 	while bytes.len() - i >= 3 {
 		if bytes[i] == 0 && bytes[i + 1] == 0 && bytes[i + 2] == 1 {
-			return Some(i);
+			return Ok(Some(i));
+		}
+		if i == max_bytes {
+			return Err(Error::Budget);
 		}
 		i += 1;
 	}
-	None
+	if bytes.len() > max_bytes {
+		return Err(Error::Budget);
+	}
+	Ok(None)
 }
