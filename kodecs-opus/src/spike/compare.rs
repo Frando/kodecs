@@ -35,15 +35,14 @@ mod pvq {
 			}
 			let spread = (rand() % 4) as i32;
 			let gain = (rand() % 1000) as f32 / 999.0;
-			let mut bytes: Vec<u8> = (0..32).map(|_| rand() as u8).collect();
-			let mut theirs_bytes = bytes.clone();
+			let bytes: Vec<u8> = (0..32).map(|_| rand() as u8).collect();
 
 			let mut ours = vec![0.0f32; n];
-			let mut dec = ec_dec_init(&mut bytes);
+			let mut dec = ec_dec_init(&bytes);
 			let mask = alg_unquant(&mut ours, k as i32, spread, b, &mut dec, gain);
 
 			let mut theirs = vec![0.0f32; n];
-			let mut theirs_dec = ec_dec_init(&mut theirs_bytes);
+			let mut theirs_dec = ec_dec_init(&bytes);
 			// SAFETY: `theirs` holds `n` samples, and the decoder is live.
 			let theirs_mask = unsafe {
 				crate::celt::vq::alg_unquant(
@@ -91,10 +90,9 @@ mod range {
 		const ICDF: [u8; 5] = [200, 120, 60, 10, 0];
 		for _ in 0..2_000 {
 			let len = 1 + rand() as usize % 40;
-			let mut bytes: Vec<u8> = (0..len).map(|_| rand() as u8).collect();
-			let ours_bytes = bytes.clone();
-			let mut ours = RangeDecoder::new(&ours_bytes);
-			let mut theirs = ec_dec_init(&mut bytes);
+			let bytes: Vec<u8> = (0..len).map(|_| rand() as u8).collect();
+			let mut ours = RangeDecoder::new(&bytes);
+			let mut theirs = ec_dec_init(&bytes);
 			for step in 0..64 {
 				let (a, b) = match rand() % 5 {
 					0 => {
@@ -225,8 +223,7 @@ mod celt_frame {
 
 			let mut ours = RangeDecoder::new(data);
 			let ours_header = header(&mut ours, lm);
-			let mut theirs_bytes = data.to_vec();
-			let mut theirs = ec_dec_init(&mut theirs_bytes);
+			let mut theirs = ec_dec_init(data);
 			let theirs_header = theirs_header(&mut theirs, data.len() as i32 * 8, lm as i32);
 			assert_eq!(ours_header, theirs_header);
 			seen.post_filter = seen.post_filter.or(ours_header.post_filter);
