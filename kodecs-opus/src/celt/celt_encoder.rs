@@ -2782,7 +2782,6 @@ pub unsafe fn celt_encode_with_ec(
 		C,
 		LM,
 		enc,
-		1,
 		(*st).lastCodedBands,
 		signalBandwidth,
 	);
@@ -2815,7 +2814,6 @@ pub unsafe fn celt_encode_with_ec(
 	let vla_15 = (C * nbEBands) as usize;
 	let mut collapse_masks: Vec<u8> = ::std::vec::from_elem(0, vla_15);
 	quant_all_bands(
-		1,
 		mode,
 		start,
 		end,

@@ -123,6 +123,31 @@ mod tests {
 	use crate::{Application, Encoder};
 
 	#[test]
+	fn silk_mono_decode_conceal_and_reset() {
+		// A 20 ms wideband SILK frame from the C libopus encoder.
+		static PACKET: &[u8] = &[
+			72, 130, 137, 99, 64, 152, 114, 161, 60, 60, 9, 112, 206, 59, 63, 82, 50, 234, 40, 218, 38, 84, 5, 50, 230,
+			12, 61, 191, 3, 68, 17, 115, 5, 202, 132, 49, 43, 44, 25, 229, 192,
+		];
+
+		for sample_rate in [48_000, 24_000] {
+			let mut decoder = Decoder::new(sample_rate, &Mapping::family0(1).unwrap()).unwrap();
+			let samples = sample_rate as usize / 50;
+			let mut decoded = vec![0.0; samples];
+			assert_eq!(decoder.decode_float(PACKET, &mut decoded).unwrap(), samples);
+			assert!(decoded.iter().any(|&sample| sample != 0.0));
+
+			let mut pcm = vec![0.0; samples];
+			assert_eq!(decoder.decode_float(&[], &mut pcm).unwrap(), samples);
+			assert!(pcm.iter().any(|&sample| sample != 0.0));
+
+			decoder.reset().unwrap();
+			assert_eq!(decoder.decode_float(PACKET, &mut pcm).unwrap(), samples);
+			assert_eq!(pcm, decoded);
+		}
+	}
+
+	#[test]
 	fn stereo_round_trips() {
 		let mut encoder = Encoder::new(48_000, 2, Application::Audio).unwrap();
 		let mut decoder = Decoder::new(48_000, &Mapping::family0(2).unwrap()).unwrap();

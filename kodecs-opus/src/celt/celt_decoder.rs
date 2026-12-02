@@ -73,6 +73,8 @@ pub struct OpusCustomDecoder {
 	pub postfilter_tapset: i32,
 	pub postfilter_tapset_old: i32,
 	pub preemph_memD: [celt_sig; 2],
+	// The decoder allocation extends this array. Project it with a raw pointer
+	// so a borrow of this one element does not limit access to the trailing memory.
 	pub _decode_mem: [celt_sig; 1],
 }
 pub const PLC_PITCH_LAG_MAX: i32 = 720;
@@ -516,8 +518,8 @@ unsafe fn celt_decode_lost(st: *mut OpusCustomDecoder, N: i32, LM: i32) {
 	eBands = (*mode).eBands;
 	c = 0;
 	loop {
-		decode_mem[c as usize] = ((*st)._decode_mem)
-			.as_mut_ptr()
+		decode_mem[c as usize] = (&raw mut (*st)._decode_mem)
+			.cast::<celt_sig>()
 			.offset((c * (DECODE_BUFFER_SIZE + overlap)) as isize);
 		out_syn[c as usize] = (decode_mem[c as usize])
 			.offset(DECODE_BUFFER_SIZE as isize)
@@ -527,8 +529,8 @@ unsafe fn celt_decode_lost(st: *mut OpusCustomDecoder, N: i32, LM: i32) {
 			break;
 		}
 	}
-	lpc = ((*st)._decode_mem)
-		.as_mut_ptr()
+	lpc = (&raw mut (*st)._decode_mem)
+		.cast::<celt_sig>()
 		.offset(((DECODE_BUFFER_SIZE + overlap) * C) as isize) as *mut opus_val16;
 	oldBandE = lpc.offset((C * LPC_ORDER) as isize);
 	oldLogE = oldBandE.offset((2 * nbEBands) as isize);
@@ -865,8 +867,8 @@ pub unsafe fn celt_decode_with_ec(
 	start = (*st).start;
 	end = (*st).end;
 	frame_size *= (*st).downsample;
-	lpc = ((*st)._decode_mem)
-		.as_mut_ptr()
+	lpc = (&raw mut (*st)._decode_mem)
+		.cast::<celt_sig>()
 		.offset(((DECODE_BUFFER_SIZE + overlap) * CC) as isize) as *mut opus_val16;
 	oldBandE = lpc.offset((CC * LPC_ORDER) as isize);
 	oldLogE = oldBandE.offset((2 * nbEBands) as isize);
@@ -889,8 +891,8 @@ pub unsafe fn celt_decode_with_ec(
 	N = M * (*mode).shortMdctSize;
 	c = 0;
 	loop {
-		decode_mem[c as usize] = ((*st)._decode_mem)
-			.as_mut_ptr()
+		decode_mem[c as usize] = (&raw mut (*st)._decode_mem)
+			.cast::<celt_sig>()
 			.offset((c * (DECODE_BUFFER_SIZE + overlap)) as isize);
 		out_syn[c as usize] = (decode_mem[c as usize])
 			.offset(DECODE_BUFFER_SIZE as isize)
@@ -922,7 +924,7 @@ pub unsafe fn celt_decode_with_ec(
 	let dec = if let Some(dec) = dec {
 		dec
 	} else {
-		_dec = ec_dec_init(std::slice::from_raw_parts_mut(data as *mut u8, len as usize));
+		_dec = ec_dec_init(std::slice::from_raw_parts(data, len as usize));
 		&mut _dec
 	};
 	if C == 1 {
@@ -1073,7 +1075,6 @@ pub unsafe fn celt_decode_with_ec(
 		dec,
 		0,
 		0,
-		0,
 	);
 	unquant_fine_energy(mode, start, end, oldBandE, fine_quant.as_mut_ptr(), dec, C);
 	c = 0;
@@ -1093,7 +1094,6 @@ pub unsafe fn celt_decode_with_ec(
 	let vla_6 = (C * N) as usize;
 	let mut X: Vec<celt_norm> = ::std::vec::from_elem(0., vla_6);
 	quant_all_bands(
-		0,
 		mode,
 		start,
 		end,
@@ -1369,17 +1369,17 @@ pub unsafe fn opus_custom_decoder_ctl_impl(st: *mut OpusCustomDecoder, request: 
 			let mut oldBandE: *mut opus_val16 = 0 as *mut opus_val16;
 			let mut oldLogE: *mut opus_val16 = 0 as *mut opus_val16;
 			let mut oldLogE2: *mut opus_val16 = 0 as *mut opus_val16;
-			lpc = ((*st)._decode_mem)
-				.as_mut_ptr()
+			lpc = (&raw mut (*st)._decode_mem)
+				.cast::<celt_sig>()
 				.offset(((DECODE_BUFFER_SIZE + (*st).overlap) * (*st).channels) as isize) as *mut opus_val16;
 			oldBandE = lpc.offset(((*st).channels * LPC_ORDER) as isize);
 			oldLogE = oldBandE.offset((2 * (*(*st).mode).nbEBands) as isize);
 			oldLogE2 = oldLogE.offset((2 * (*(*st).mode).nbEBands) as isize);
 			memset(
-				&mut (*st).rng as *mut u32 as *mut i8 as *mut core::ffi::c_void,
+				(&raw mut (*st).rng).cast(),
 				0,
 				((opus_custom_decoder_get_size((*st).mode, (*st).channels) as i64
-					- (&mut (*st).rng as *mut u32 as *mut i8).offset_from(st as *mut i8) as i64) as u64)
+					- ::core::mem::offset_of!(OpusCustomDecoder, rng) as i64) as u64)
 					.wrapping_mul(::core::mem::size_of::<i8>() as u64),
 			);
 			i = 0;
