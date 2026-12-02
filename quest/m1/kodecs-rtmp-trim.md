@@ -43,8 +43,7 @@ Private, landing without a decision:
   so the session tests exercise a decoder production never runs. Move the
   owned decode into a test helper built on `MessagePayload::amf0`.
 - `chunk_io/serializer.rs`: the 2- and 3-byte CSID branches are unreachable
-  (`get_csid_for_message_type` returns 2 to 6), and the slicing loop is
-  `chunks(max_chunk_size)`.
+  (`get_csid_for_message_type` returns 2 to 6).
 - `test_utils/assert_vec_match_macro.rs` (113 lines) has one call site
   (`sessions/server/tests.rs`); replace it with a `matches!` assertion.
 - `handle_command_publish` answers bad arguments with `_error` code
