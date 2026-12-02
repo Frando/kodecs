@@ -7,7 +7,7 @@ use crate::options::*;
 // https://github.com/Haivision/srt/blob/master/docs/API/API-socket-options.md#list-of-options
 #[derive(Error, Clone, Debug, Eq, PartialEq)]
 pub enum OptionsError {
-	#[error("KM Refresh Period ({0}) must be non-zero and greater than 1/2 the KM Pre Announce Period ({1}).")]
+	#[error("KM Refresh Period ({0}) must be below 2^31 and at least twice the nonzero KM Pre Announce Period ({1}).")]
 	KeyMaterialRefresh(PacketCount, PacketCount),
 	#[error("Invalid password length: {0}. The password must be minimum 10 and maximum 79 characters long.")]
 	PassphraseLength(usize),

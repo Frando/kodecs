@@ -96,7 +96,13 @@ impl StreamEncryptionKeys {
 		if salt != self.salt || key_size != self.key_size() {
 			return Err(KeyMaterialError::Rekeyed);
 		}
-		(self.even_key, self.odd_key) = Self::unwrap_keys(&self.kek, key_material)?;
+		let (even, odd) = Self::unwrap_keys(&self.kek, key_material)?;
+		if even.is_some() {
+			self.even_key = even;
+		}
+		if odd.is_some() {
+			self.odd_key = odd;
+		}
 		Ok(())
 	}
 

@@ -40,7 +40,7 @@ impl Display for KeyMaterialRefreshSettingsError {
 	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
 		write!(
 			f,
-			"KM Refresh Period ({}) must be at least twice the nonzero KM Pre Announce Period ({}).",
+			"KM Refresh Period ({}) must be below 2^31 and at least twice the nonzero KM Pre Announce Period ({}).",
 			self.0, self.1
 		)
 	}
@@ -49,7 +49,7 @@ impl Display for KeyMaterialRefreshSettingsError {
 impl KeyMaterialRefreshSettings {
 	pub fn new(period: usize, pre_announcement_period: usize) -> Result<Self, KeyMaterialRefreshSettingsError> {
 		match period.checked_div(pre_announcement_period) {
-			Some(ratio) if ratio >= 2 => Ok(Self {
+			Some(ratio) if ratio >= 2 && period < crate::packet::SeqNumber::MAX as usize => Ok(Self {
 				period,
 				pre_announcement_period,
 			}),

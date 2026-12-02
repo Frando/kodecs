@@ -27,10 +27,11 @@ pub(crate) fn segment_size(settings: &ConnInitSettings, mss: PacketSize) -> Pack
 /// allows, within the segment both sides can send.
 fn payload_size(settings: &ConnInitSettings, mss: PacketSize) -> PacketSize {
 	let segment = segment_size(settings, mss);
-	min(
-		settings.max_payload_size,
-		PacketSize(segment.0.saturating_sub(PACKET_OVERHEAD)),
-	)
+	let available = PacketSize(segment.0.saturating_sub(PACKET_OVERHEAD));
+	match settings.max_payload_size {
+		PacketSize(0) => available,
+		limit => min(limit, available),
+	}
 }
 
 #[allow(
@@ -61,7 +62,7 @@ pub fn gen_access_control_response(
 		return GenHsv5Result::Reject(ConnectionReject::Rejecting(unsupported.reject_reason()));
 	}
 
-	if with_hsv5.max_packet_size < MIN_PACKET_SIZE {
+	if segment_size(settings, with_hsv5.max_packet_size) < MIN_PACKET_SIZE {
 		return GenHsv5Result::Reject(ConnectionReject::Rejecting(CoreRejectReason::Rogue.into()));
 	}
 
@@ -136,6 +137,7 @@ pub fn gen_access_control_response(
 
 #[derive(Debug, Clone)] // TOOD: make not clone
 pub struct StartedInitiator {
+	sent_keys: Option<KeyingMaterialMessage>,
 	cipher: Option<CipherSettings>,
 	settings: ConnInitSettings,
 	streamid: Option<String>,
@@ -152,10 +154,7 @@ pub fn start_hsv5_initiation(
 		.key_settings
 		.as_ref()
 		.map(|ks| CipherSettings::new_random(ks, &settings.key_refresh));
-	let ext_km = cipher
-		.as_ref()
-		.and_then(CipherSettings::wrap_keying_material)
-		.map(|km| SrtControlPacket::KeyRefreshRequest(Box::new(km)));
+	let sent_keys = cipher.as_ref().and_then(CipherSettings::wrap_keying_material);
 
 	(
 		HandshakeVsInfo::V5(HsV5Info {
@@ -169,11 +168,14 @@ pub fn start_hsv5_initiation(
 				send_latency: settings.send_latency,
 				recv_latency: settings.recv_latency,
 			})),
-			ext_km,
+			ext_km: sent_keys
+				.clone()
+				.map(|km| SrtControlPacket::KeyRefreshRequest(Box::new(km))),
 			sid: streamid.clone(),
 			unsupported: None,
 		}),
 		StartedInitiator {
+			sent_keys,
 			cipher,
 			settings,
 			streamid,
@@ -190,10 +192,11 @@ impl StartedInitiator {
 			HandshakeVsInfo::V5(hs) => hs.ext_km.as_ref(),
 			HandshakeVsInfo::V4(_) => None,
 		};
-		matches!(
-			(&self.cipher, ext_km),
-			(None, None) | (Some(_), Some(SrtControlPacket::KeyRefreshResponse(_)))
-		)
+		match (&self.sent_keys, ext_km) {
+			(None, None) => true,
+			(Some(sent), Some(SrtControlPacket::KeyRefreshResponse(reply))) => sent == reply.as_ref(),
+			_ => false,
+		}
 	}
 
 	#[allow(clippy::result_large_err, reason = "once per handshake")]
@@ -255,5 +258,10 @@ mod tests {
 		// What libsrt sends a caller that advertised its payload size as the MSS.
 		assert_eq!(payload_size(&settings, PacketSize(1316)), PacketSize(1272));
 		assert_eq!(payload_size(&settings, MIN_PACKET_SIZE), PacketSize(32));
+		let uncapped = ConnInitSettings {
+			max_payload_size: PacketSize(0),
+			..settings
+		};
+		assert_eq!(payload_size(&uncapped, PacketSize(1500)), PacketSize(1456));
 	}
 }

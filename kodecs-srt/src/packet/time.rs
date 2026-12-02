@@ -134,13 +134,7 @@ impl Sub<TimeStamp> for TimeStamp {
 
 	fn sub(self, rhs: TimeStamp) -> TimeSpan {
 		// This is also a "best effort" implementation, and cannot be precise
-		let pos_sub = self.0 - rhs.0;
-		let neg_sub = rhs.0 - self.0;
-		if pos_sub < neg_sub {
-			TimeSpan(pos_sub.0 as i32)
-		} else {
-			-TimeSpan(neg_sub.0 as i32)
-		}
+		TimeSpan((self.0 - rhs.0).0 as i32)
 	}
 }
 

@@ -66,14 +66,7 @@ impl SendBuffer {
 	pub fn push_data(&mut self, packet: DataPacket) -> PushDataResult {
 		let result = if self.buffer.len() < self.max_buffer_size {
 			Ok(())
-		} else if let Some(entry) = self.buffer.pop_front() {
-			self.buffer_len_bytes -= entry.packet.wire_size();
-
-			// remove packet from lost list if we are dropping it
-			if self.lost_list.first() == Some(&entry.packet.seq_number) {
-				self.pop_lost_list();
-			}
-
+		} else if let Some(entry) = self.pop_front() {
 			Err((PacketCount(1), ByteCount(entry.packet.wire_size() as u64)))
 		} else {
 			Ok(())
@@ -152,8 +145,7 @@ impl SendBuffer {
 		}
 
 		while self.front_packet().filter(|f| *f < ack_number).is_some() {
-			let p = self.pop_front().unwrap();
-			self.buffer_len_bytes = self.buffer_len_bytes.saturating_sub(p.packet.wire_size());
+			self.pop_front();
 
 			received += 1;
 		}
@@ -267,20 +259,26 @@ impl SendBuffer {
 		let entry = self.buffer.get_mut(index as usize)?;
 
 		// RTT + 4 * RTTVar + 2 * SYN
-		let rto_constant = self.rtt.mean() + 4 * self.rtt.variance() + 2 * Timers::SYN;
-		let rto = if entry.transmit_count == 0 {
-			rto_constant
+		let syn = Timers::SYN.as_micros() as i32;
+		let base = self
+			.rtt
+			.mean()
+			.as_micros()
+			.max(0)
+			.saturating_add(self.rtt.variance().as_micros().max(0).saturating_mul(4))
+			.saturating_add(2 * syn);
+		let rto = TimeSpan::from_micros(if entry.transmit_count == 0 {
+			base
 		} else {
-			// RTO = RexmitCount * (RTT + 4 * RTTVar + 2 * SYN) + SYN
-			entry.transmit_count * rto_constant + Timers::SYN
-		};
+			base.saturating_mul(entry.transmit_count).saturating_add(syn)
+		});
 		let _ = self.rto_queue.push(seq_number, Reverse((ts_now + rto, seq_number)));
 
 		// clone packet first, then update retransmitted flag
 		// this way, only the first will have it as false
 		let packet = entry.packet.clone();
 		entry.packet.retransmitted = true;
-		entry.transmit_count += 1;
+		entry.transmit_count = entry.transmit_count.saturating_add(1);
 
 		Some(packet)
 	}
@@ -309,30 +307,15 @@ impl SendBuffer {
 
 		let drop_range = first..last + 1;
 
-		let count = last - first + 1;
-		let _ = self.buffer.drain(0..count as usize).count();
-
-		// remove any lost packets from loss list
-		while let Some(&seq) = self.lost_list.iter().next() {
-			if drop_range.contains(&seq) {
-				self.lost_list.remove(&seq);
-			} else {
-				break;
-			}
+		for _ in 0..=last - first {
+			self.pop_front();
 		}
-
-		self.next_send = max(self.next_send, last + 1);
 		Some(drop_range)
 	}
 
 	fn flush_on_close(&mut self, should_drain: bool) -> Option<DataPacket> {
 		if should_drain && self.buffer.len() == 1 {
-			// self.next_send = None; TODO: i'm not sure what functionality this was supposed to expose
-
-			let p = self.pop_front().map(|p| p.packet);
-			// This needs to be saturating because of the hack in Self::push_data, can be regular subtract otherwise
-			self.buffer_len_bytes = self.buffer_len_bytes.saturating_sub(p.as_ref().unwrap().wire_size());
-			p
+			self.pop_front().map(|entry| entry.packet)
 		} else {
 			None
 		}
@@ -359,7 +342,13 @@ impl SendBuffer {
 
 	fn pop_front(&mut self) -> Option<SendBufferEntry> {
 		let entry = self.buffer.pop_front()?;
-		let _ = self.rto_queue.remove(&entry.packet.seq_number);
+		let seq = entry.packet.seq_number;
+		self.rto_queue.remove(&seq);
+		self.lost_list.remove(&seq);
+		self.buffer_len_bytes -= entry.packet.wire_size();
+		if self.next_send == seq {
+			self.next_send += 1;
+		}
 		Some(entry)
 	}
 
@@ -594,6 +583,29 @@ mod test {
 
 	fn nak_retransmit_packet(n: u32) -> SenderAction {
 		SenderAction::RetransmitNak(test_data_packet(n, true))
+	}
+
+	#[test]
+	fn eviction_removes_retransmissions_and_bytes() {
+		let settings = ConnectionSettings {
+			send_buffer_size: PacketCount(1),
+			..new_settings()
+		};
+		let mut buffer = SendBuffer::new(&settings);
+		let first = test_data_packet(0, false);
+		let next = test_data_packet(1, false);
+		buffer.push_data(first).unwrap();
+		buffer.send_next_packet(TimeStamp::MIN).unwrap();
+		assert!(buffer.push_data(next.clone()).is_err());
+		assert_eq!(buffer.len_bytes(), next.wire_size());
+		buffer.send_next_packet(TimeStamp::MIN).unwrap();
+		assert_eq!(
+			buffer.send_next_rto_packet(TimeStamp::MIN + TSBPD).unwrap().seq_number,
+			next.seq_number
+		);
+		assert!(buffer.drop_too_late_packets(TimeStamp::MIN + 2 * TSBPD).is_some());
+		assert!(buffer.rto_queue.is_empty());
+		assert_eq!(buffer.len_bytes(), 0);
 	}
 
 	#[test]

@@ -26,6 +26,7 @@ pub enum Action<'a> {
 	SendPacket((Packet, SocketAddr)),
 	RequestAccess(SessionId, AccessControlRequest),
 	RejectConnection(SessionId, Option<(Packet, SocketAddr)>),
+	/// Install the connection and best-effort send its reply. Report success once installed.
 	OpenConnection(SessionId, Box<(Option<(Packet, SocketAddr)>, Connection)>),
 	DelegatePacket(SessionId, (Packet, SocketAddr)),
 	DropConnection(SessionId),
