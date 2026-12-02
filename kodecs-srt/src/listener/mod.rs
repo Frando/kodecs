@@ -515,6 +515,29 @@ mod test {
 		assert_eq!(listener.stats.rx_unsolicited, 1);
 	}
 
+	/// A verdict that arrives once its address's session is open is ignored.
+	#[test]
+	fn a_late_verdict_for_an_open_session_is_ignored() {
+		let mut listener = listener();
+		let cookie = induce(&mut listener, start());
+		packet(&mut listener, start(), build_hs_pack(test_conclusion(cookie)));
+		let accepted = Input::AccessResponse(Some((session_id(), AccessControlResponse::Accepted(None))));
+		let action = listener.handle_input(start(), accepted);
+		assert_matches!(action, Action::OpenConnection(_, _));
+		listener.handle_input(start(), Input::Success(ResultOf::OpenConnection(session_id())));
+
+		for late in [
+			AccessControlResponse::Accepted(None),
+			AccessControlResponse::Rejected(RejectReason::User(100)),
+			AccessControlResponse::Dropped,
+		] {
+			let action = listener.handle_input(start(), Input::AccessResponse(Some((session_id(), late))));
+			assert_eq!(action, Action::WaitForInput);
+		}
+		let action = packet(&mut listener, start(), build_hs_pack(test_conclusion(cookie)));
+		assert_matches!(action, Action::DelegatePacket(_, _));
+	}
+
 	/// A session whose peer goes silent for the idle timeout is dropped, in any state.
 	#[test]
 	fn silent_sessions_expire() {

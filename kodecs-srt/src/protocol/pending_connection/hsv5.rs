@@ -40,7 +40,6 @@ fn payload_size(settings: &ConnInitSettings, mss: PacketSize) -> PacketSize {
 )]
 pub enum GenHsv5Result {
 	Accept(HandshakeVsInfo, ConnectionSettings),
-	NotHandled(ConnectError),
 	Reject(ConnectionReject),
 }
 
@@ -66,10 +65,10 @@ pub fn gen_access_control_response(
 		return GenHsv5Result::Reject(ConnectionReject::Rejecting(CoreRejectReason::Rogue.into()));
 	}
 
-	let hs = match incoming.ext_hs {
-		Some(SrtControlPacket::HandshakeRequest(hs)) => hs,
-		Some(_) => return GenHsv5Result::NotHandled(ConnectError::ExpectedHsReq),
-		None => return GenHsv5Result::NotHandled(ConnectError::ExpectedExtFlags),
+	// An answer, however late, ends the handshake one way or the other, so a caller that left
+	// out its request is refused as libsrt refuses it.
+	let Some(SrtControlPacket::HandshakeRequest(hs)) = incoming.ext_hs else {
+		return GenHsv5Result::Reject(ConnectionReject::Rejecting(CoreRejectReason::Rogue.into()));
 	};
 
 	// Keys come only with a passphrase, and are taken at the size the caller sent them, as

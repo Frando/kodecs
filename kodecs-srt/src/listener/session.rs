@@ -58,6 +58,7 @@ impl SessionState {
 				let reject = reject.clone();
 				self.reject(session_id, reject)
 			}
+			// A verdict that outlived its handshake, now open again from the same address.
 			Opening | Open => Action::WaitForInput,
 			Dropping => Action::DropConnection(session_id),
 		}
