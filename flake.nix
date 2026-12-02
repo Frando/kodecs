@@ -135,9 +135,6 @@
         # The quest CLI alone, to validate the tree without the full shell.
         packages.quest = quest-cli;
 
-        devShells.default = dev-shell [ ];
-        devShells.bench = dev-shell [ swole.packages.${system}.default ];
-
         # `just verify`'s Verus, on its own pinned toolchain (nix/verus.nix), so the
         # default shell never fetches it. Verus releases only for Linux; elsewhere the
         # shell refuses to start.
@@ -159,6 +156,9 @@
                 exit 1
               '';
             };
+
+        devShells.default = dev-shell [ ];
+        devShells.bench = dev-shell [ swole.packages.${system}.default ];
       }
     );
 }

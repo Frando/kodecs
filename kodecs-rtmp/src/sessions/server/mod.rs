@@ -18,16 +18,17 @@ use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
 use crate::messages::{Amf0Message, MessagePayload};
 use crate::messages::{PeerBandwidthLimitType, RtmpMessage, UserControlEventType};
 use crate::sessions::StreamMetadata;
+use crate::sessions::capabilities::{
+	FOURCC_CAN_DECODE, merge_fourcc_support, parse_caps_ex, parse_fourcc_info_map, parse_fourcc_list,
+};
 use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 use kio::clock::Instant;
-use std::collections::{HashMap, HashSet};
-
-const FOURCC_CAN_DECODE: u32 = 0x01;
+use std::collections::HashMap;
 
 pub use self::config::ServerSessionConfig;
 pub use self::errors::ServerSessionError;
-pub use self::events::{FourCcSupport, PlayStartValue, ServerSessionEvent};
+pub use self::events::{PlayStartValue, ServerSessionEvent};
 pub use self::publish_mode::PublishMode;
 pub use self::result::ServerSessionResult;
 
@@ -517,23 +518,15 @@ impl ServerSession {
 			_ => 0.0,
 		};
 
-		// Enhanced-RTMP capsEx: a numeric capability bitmask. Absent (or a
-		// non-number) means a legacy client with no advertised capabilities.
-		let caps_ex = match properties.get("capsEx") {
-			Some(Value::Number(number)) if number >= 0.0 => number as u32,
-			_ => 0,
-		};
-		let combined_fourccs = properties
-			.get("fourCcList")
-			.map(Self::parse_fourcc_list)
-			.unwrap_or_default();
+		let caps_ex = parse_caps_ex(properties);
+		let combined_fourccs = properties.get("fourCcList").map(parse_fourcc_list).unwrap_or_default();
 		let mut video_fourccs = combined_fourccs.clone();
 		let mut audio_fourccs = combined_fourccs;
 		if let Some(value) = properties.get("videoFourCcInfoMap") {
-			Self::merge_fourcc_support(&mut video_fourccs, Self::parse_fourcc_info_map(value));
+			merge_fourcc_support(&mut video_fourccs, parse_fourcc_info_map(value, FOURCC_CAN_DECODE));
 		}
 		if let Some(value) = properties.get("audioFourCcInfoMap") {
-			Self::merge_fourcc_support(&mut audio_fourccs, Self::parse_fourcc_info_map(value));
+			merge_fourcc_support(&mut audio_fourccs, parse_fourcc_info_map(value, FOURCC_CAN_DECODE));
 		}
 
 		let request = OutstandingRequest::ConnectionRequest {
@@ -554,86 +547,6 @@ impl ServerSession {
 		};
 
 		Ok(vec![ServerSessionResult::RaisedEvent(event)])
-	}
-
-	fn parse_fourcc_list(value: Value<'_>) -> FourCcSupport {
-		let mut support = FourCcSupport::default();
-		match value {
-			Value::StrictArray(values) => {
-				for value in values {
-					if let Value::Utf8String(name) = value {
-						Self::add_fourcc(&mut support, name);
-					}
-				}
-			}
-			Value::Object(properties) => {
-				let mut names = HashMap::new();
-				for (key, value) in properties {
-					Self::add_fourcc(&mut support, key);
-					// Only the final value for a key advertises a codec.
-					if let Value::Utf8String(name) = value
-						&& (name.len() == 4 || name == "*")
-					{
-						names.insert(key, name);
-					} else {
-						names.remove(key);
-					}
-				}
-				for name in names.into_values() {
-					Self::add_fourcc(&mut support, name);
-				}
-			}
-			Value::Utf8String(s) => {
-				for part in s.split(|c: char| c == ',' || c == ';' || c.is_whitespace()) {
-					Self::add_fourcc(&mut support, part);
-				}
-			}
-			_ => {}
-		}
-		support.fourccs.sort_unstable();
-		support.fourccs.dedup();
-		support
-	}
-
-	fn parse_fourcc_info_map(value: Value<'_>) -> FourCcSupport {
-		let mut support = FourCcSupport::default();
-		let Value::Object(properties) = value else {
-			return support;
-		};
-		let mut codecs = HashSet::new();
-		for (name, value) in properties {
-			let decode = matches!(value, Value::Number(mask) if (mask as u32) & FOURCC_CAN_DECODE != 0);
-			if name == "*" {
-				support.any = decode;
-			} else if let Ok(fourcc) = <[u8; 4]>::try_from(name.as_bytes()) {
-				if decode {
-					codecs.insert(fourcc);
-				} else {
-					codecs.remove(&fourcc);
-				}
-			}
-		}
-		support.fourccs = codecs.into_iter().collect();
-		support.fourccs.sort_unstable();
-		support
-	}
-
-	fn add_fourcc(support: &mut FourCcSupport, name: &str) {
-		if name == "*" {
-			support.any = true;
-			return;
-		}
-		if name.len() == 4 {
-			let fourcc = name.as_bytes().try_into().expect("checked length");
-			support.fourccs.push(fourcc);
-		}
-	}
-
-	fn merge_fourcc_support(target: &mut FourCcSupport, source: FourCcSupport) {
-		target.any |= source.any;
-		target.fourccs.extend(source.fourccs);
-		target.fourccs.sort_unstable();
-		target.fourccs.dedup();
 	}
 
 	fn handle_command_close_stream(

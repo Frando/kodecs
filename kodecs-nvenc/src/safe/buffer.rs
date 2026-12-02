@@ -6,7 +6,7 @@ use cudarc::driver::{DevicePtr, MappedBuffer};
 
 use super::{
 	encoder::Encoder,
-	result::{EncodeError, ErrorKind},
+	result::{EncodeError, ErrorKind, StatusExt},
 	session::Session,
 };
 use crate::sys::nvEncodeAPI::{
