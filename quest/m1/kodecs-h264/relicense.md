@@ -38,8 +38,9 @@ tests against it before the bump PR there lands.
   scaling-list parsing and writing, Table 7-2's default-list choice, emulation
   prevention (`NalWriter::push` and `escape`), and the L0/L1 copies in
   `ref_pic_list_modification` and `pred_weight_table`.
-- Check moq-dev/moq with a local `[patch.crates-io]` that never lands
-  (kodecs's cross-repository rule). Then bump the version there in its own PR,
+- Check moq-dev/moq locally with an untracked `cargo --config
+  'patch.crates-io.kodecs-h264.path="..."'` (moq's `just check` rejects a
+  tracked `[patch]`). Then bump the version there in its own PR,
   with `cargo clippy` and `cargo nextest` on moq-mux, moq-video (with
   `nvidia`), and moq-vaapi on Linux.
 

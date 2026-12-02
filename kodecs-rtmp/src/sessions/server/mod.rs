@@ -38,6 +38,10 @@ pub use self::result::ServerSessionResult;
 /// parent applications can perform custom logic against (like verifying if a connection request
 /// should be accepted or not).
 ///
+/// The session reads no clock: each method that may originate a message takes `now`, the
+/// caller's monotonic time in milliseconds from an epoch of its choosing (such as the session's
+/// start), wrapped modulo 2^32. It stamps those messages and pings.
+///
 /// The `ServerSession` does not care how RTMP chunks (encoded as bytes) come in or get sent out,
 /// but leaves that up to the application utilizing the `ServerSession`.
 ///
@@ -1334,7 +1338,7 @@ fn create_status_object(level: &str, code: &str, description: &str) -> HashMap<S
 }
 
 #[cfg(test)]
-mod clock_tests {
+mod now_tests {
 	use super::*;
 
 	/// A ping carries the caller's time verbatim, including across a 2^32 ms wrap.
@@ -1345,6 +1349,31 @@ mod clock_tests {
 			let (_, stamp) = session.send_ping_request(RtmpTimestamp::new(now)).unwrap();
 			assert_eq!(stamp, RtmpTimestamp::new(now));
 		}
+	}
+
+	/// The messages a new session originates after its chunk size carry the caller's time.
+	#[test]
+	fn startup_messages_stamp_the_callers_time() {
+		let (_, results) = ServerSession::new(RtmpTimestamp::new(12_345), ServerSessionConfig::new()).unwrap();
+		let mut deserializer = ChunkDeserializer::new();
+		let mut stamps = Vec::new();
+		for result in results {
+			let ServerSessionResult::OutboundResponse(packet) = result else {
+				panic!("unexpected startup result");
+			};
+			let payload = deserializer.get_next_message(&packet.bytes).unwrap().unwrap();
+			if payload.type_id == 1 {
+				// SetChunkSize: the deserializer must follow it to read what comes after.
+				deserializer.set_max_chunk_size(4096).unwrap();
+				continue;
+			}
+			stamps.push(payload.timestamp);
+		}
+		assert!(!stamps.is_empty());
+		assert!(
+			stamps.iter().all(|&stamp| stamp == RtmpTimestamp::new(12_345)),
+			"{stamps:?}"
+		);
 	}
 }
 

@@ -37,6 +37,10 @@ type ClientResult = Result<Vec<ClientSessionResult>, ClientSessionError>;
 /// While RTMP connections can support multiple media operations simultaneously the `ClientSession`
 /// has been designed for the main use case of one operation per connection.
 ///
+/// The session reads no clock: each method that may originate a message takes `now`, the
+/// caller's monotonic time in milliseconds from an epoch of its choosing (such as the session's
+/// start), wrapped modulo 2^32. It stamps those messages and pings.
+///
 /// Due to the way the header compression properties of the RTMP chunking protocol works,
 /// is is required that:
 ///
@@ -885,7 +889,7 @@ fn status_code_and_description(mut arguments: Values<'_>) -> (String, String) {
 }
 
 #[cfg(test)]
-mod clock_tests {
+mod now_tests {
 	use super::*;
 
 	/// A ping carries the caller's time verbatim, including across a 2^32 ms wrap.

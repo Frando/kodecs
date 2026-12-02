@@ -20,10 +20,10 @@ the breakage below costs it nothing.
 
 Private, landing without a decision:
 
-- Client and server repeat the acknowledgement block, `get_epoch`, ping
-  responses, and the `into_message_payload` then `serialize` pair (15 times in
-  the client, 21 in the server). A private connection struct holding the
-  serializer, deserializer, clock, and ack counters removes about 150 lines.
+- Client and server repeat the acknowledgement block, ping responses, and the
+  `into_message_payload` then `serialize` pair (15 times in the client, 21 in
+  the server). A private connection struct holding the serializer,
+  deserializer, the caller's `now`, and ack counters removes about 150 lines.
 - `StreamMetadata` to AMF0 properties is written twice (server `send_metadata`,
   client `publish_metadata`); add one `to_properties` beside
   `apply_metadata_values`.
@@ -73,5 +73,6 @@ Public, breaking:
 - Optional: merge `ServerSessionError` and `ClientSessionError`'s four shared
   `#[from]` wrappers.
 
-Check moq-dev/moq with a local `[patch.crates-io]` that never lands, then bump
-the version there.
+Check moq-dev/moq locally with an untracked `cargo --config
+'patch.crates-io.kodecs-rtmp.path="..."'` (moq's `just check` rejects a
+tracked `[patch]`), then bump the version there.

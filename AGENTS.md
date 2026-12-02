@@ -9,7 +9,7 @@ On Windows, which has no Nix, run `just` from Git Bash with the tools the Nightl
 # Rules
 
 - No crate here depends on a MoQ crate or MoQ concept; code that needs one stays in moq-dev/moq. A crate moq-dev/moq publishes that is itself useful without MoQ, such as `kio`, doesn't count.
-- A change spanning both repositories lands here first, then moq-dev/moq bumps to the published version; moq-dev/moq's `just check` rejects any tracked `[patch]`.
+- A change spanning both repositories lands here first, then moq-dev/moq bumps to the published version. Check moq-dev/moq against it first with an untracked `cargo --config 'patch.crates-io.<crate>.path="..."'`; moq-dev/moq's `just check` rejects a tracked `[patch]`.
 - GPU tests are `#[ignore = "requires ..."]` until a GPU host joins the merge queue to run them with `--ignored`; run without the hardware, they fail instead of returning early. V4L2 tests need only the kernel's `vivid` module, which no merge queue runner loads, so they stay ignored and the hosted Nightly runs them (`just v4l2`).
 
 Quests: before any work, run `quest context` and follow it, or read https://github.com/kixel-ai/quest/blob/main/docs/context.md where `quest` is not installed, unless this session already holds its rules.
