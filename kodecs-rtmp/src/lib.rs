@@ -1,9 +1,8 @@
 //! Networking-agnostic RTMP: the handshake, the chunk/message codec, AMF0, and the
 //! high-level [`sessions::ServerSession`]/[`sessions::ClientSession`] state machines.
 //! Feed them the bytes read from a socket and write back the bytes they return. The
-//! sessions hand back audio and video payloads unparsed, apply `onMetaData` as
-//! [`sessions::StreamMetadata`], and report other AMF0 script data without its bytes;
-//! read those with [`chunk_io::ChunkDeserializer`] and [`messages::MessagePayload::amf0`].
+//! sessions hand back audio, video, and AMF0 script data payloads on the publishing
+//! stream unparsed; read script data with [`amf0::Values::decode`].
 //!
 //! Forked from the unmaintained `rml_rtmp` 0.8.0
 //! (github.com/KallDrexx/rust-media-libs, MIT, Copyright (c) Matthew Shapiro;

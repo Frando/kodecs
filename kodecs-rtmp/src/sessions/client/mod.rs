@@ -455,26 +455,7 @@ impl ClientSession {
 		timestamp: RtmpTimestamp,
 		can_be_dropped: bool,
 	) -> Result<ClientSessionResult, ClientSessionError> {
-		match self.current_state {
-			ClientState::Publishing => (),
-			_ => {
-				return Err(ClientSessionError::SessionInInvalidState {
-					current_state: self.current_state.clone(),
-				});
-			}
-		}
-
-		let active_stream_id = match self.active_stream_id {
-			Some(x) => x,
-			None => {
-				return Err(ClientSessionError::NoKnownActiveStreamIdWhenRequired);
-			}
-		};
-
-		let message = RtmpMessage::VideoData { data };
-		let payload = message.into_message_payload(timestamp, active_stream_id)?;
-		let packet = self.serializer.serialize(&payload, false, can_be_dropped)?;
-		Ok(ClientSessionResult::OutboundResponse(packet))
+		self.publish_message(RtmpMessage::VideoData { data }, timestamp, can_be_dropped)
 	}
 
 	/// If publishing, this allows us to send audio data to the server on the publishing stream.
@@ -484,23 +465,34 @@ impl ClientSession {
 		timestamp: RtmpTimestamp,
 		can_be_dropped: bool,
 	) -> Result<ClientSessionResult, ClientSessionError> {
-		match self.current_state {
-			ClientState::Publishing => (),
-			_ => {
-				return Err(ClientSessionError::SessionInInvalidState {
-					current_state: self.current_state.clone(),
-				});
-			}
-		}
+		self.publish_message(RtmpMessage::AudioData { data }, timestamp, can_be_dropped)
+	}
 
-		let active_stream_id = match self.active_stream_id {
-			Some(x) => x,
-			None => {
-				return Err(ClientSessionError::NoKnownActiveStreamIdWhenRequired);
-			}
+	/// If publishing, sends an AMF0 data message (type 18) whose payload is `data` as given,
+	/// such as script data relayed from another session, on the publishing stream.
+	pub fn publish_data(
+		&mut self,
+		data: Bytes,
+		timestamp: RtmpTimestamp,
+	) -> Result<ClientSessionResult, ClientSessionError> {
+		self.publish_message(RtmpMessage::Unknown { type_id: 18, data }, timestamp, false)
+	}
+
+	/// Send `message` on the publishing stream, if publishing.
+	fn publish_message(
+		&mut self,
+		message: RtmpMessage,
+		timestamp: RtmpTimestamp,
+		can_be_dropped: bool,
+	) -> Result<ClientSessionResult, ClientSessionError> {
+		let ClientState::Publishing = self.current_state else {
+			return Err(ClientSessionError::SessionInInvalidState {
+				current_state: self.current_state.clone(),
+			});
 		};
-
-		let message = RtmpMessage::AudioData { data };
+		let Some(active_stream_id) = self.active_stream_id else {
+			return Err(ClientSessionError::NoKnownActiveStreamIdWhenRequired);
+		};
 		let payload = message.into_message_payload(timestamp, active_stream_id)?;
 		let packet = self.serializer.serialize(&payload, false, can_be_dropped)?;
 		Ok(ClientSessionResult::OutboundResponse(packet))
@@ -752,12 +744,18 @@ impl ClientSession {
 			}
 		};
 
+		let error = matches!(properties.get("level"), Some(Value::Utf8String("error")));
+
+		// An error level wins over any code, a start code included.
 		match code {
-			"NetStream.Play.Start" => self.handle_play_start(),
-			"NetStream.Publish.Start" => self.handle_publish_start(),
+			"NetStream.Play.Start" if !error => self.handle_play_start(),
+			"NetStream.Publish.Start" if !error => self.handle_publish_start(),
 
 			x => {
-				let event = ClientSessionEvent::UnhandleableOnStatusCode { code: x.to_string() };
+				let event = ClientSessionEvent::UnhandleableOnStatusCode {
+					code: x.to_string(),
+					error,
+				};
 				Ok(vec![ClientSessionResult::RaisedEvent(event)])
 			}
 		}
@@ -782,6 +780,8 @@ impl ClientSession {
 	fn handle_publish_start(&mut self) -> ClientResult {
 		match self.current_state {
 			ClientState::PublishRequested => (),
+			// A repeat changes nothing, so it must not end the publish.
+			ClientState::Publishing => return Ok(Vec::new()),
 			_ => {
 				return Err(ClientSessionError::SessionInInvalidState {
 					current_state: self.current_state.clone(),
