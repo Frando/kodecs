@@ -32,7 +32,7 @@ test:
 	cargo test --workspace --all-targets --all-features --locked
 	cargo test --workspace --doc --all-features --locked
 
-# Stream kodecs-v4l's V4L2 capture and output through the kernel's vivid
+# Stream kodecs-v4l's V4L2 capture through the kernel's vivid
 # virtual camera (`sudo modprobe vivid` first); without one the tests fail.
 # One thread: the tests share a vivid node, and a second stream
 # configuring its queue gets EBUSY.
