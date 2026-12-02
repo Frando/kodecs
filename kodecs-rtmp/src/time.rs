@@ -57,6 +57,7 @@
 use std::cmp::{Ordering, max, min};
 use std::num::Wrapping;
 use std::ops::{Add, Sub};
+use std::time::Duration;
 
 /// The representation of a RTMP timestamp
 #[derive(Eq, PartialEq, Debug, Copy, Clone)]
@@ -69,6 +70,11 @@ impl RtmpTimestamp {
 	/// Creates a new timestamp with the specified time value
 	pub fn new(initial_value: u32) -> Self {
 		RtmpTimestamp { value: initial_value }
+	}
+
+	/// Converts elapsed time to whole milliseconds modulo 2^32.
+	pub(crate) fn from_elapsed(elapsed: Duration) -> Self {
+		Self::new(elapsed.as_millis() as u32)
 	}
 
 	/// Sets the timestamp to a new time value

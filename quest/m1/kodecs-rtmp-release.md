@@ -1,4 +1,4 @@
-# [XS] Release kodecs-rtmp 0.2.0 once all three breaking quests land
+# [XS] Release kodecs-rtmp 0.2.0
 
 ## Goal
 
@@ -11,9 +11,9 @@ capability advertisement in one breaking release, unblocking `moq-dev/moq`'s
 
 Open release-plz PR [moq-dev/kodecs#31](https://github.com/moq-dev/kodecs/pull/31)
 already stages a `kodecs-rtmp` `0.1.0 -> 0.2.0` bump for earlier breaking
-changes on `main`. Hold merging that `kodecs-rtmp` `0.2.0` bump until all three
-required quests land on `main` (release-plz refreshes the release PR on each
-landing). Once all three have landed:
+changes on `main`. Hold merging that `kodecs-rtmp` `0.2.0` bump until the
+remaining required quests land on `main` (release-plz refreshes the release PR
+on each landing). Once they have landed:
 
 - Verify `kodecs-rtmp/MIGRATE.md` and `kodecs-rtmp/CHANGELOG.md` cover every
   breaking change since `0.1.0`.
@@ -21,10 +21,8 @@ landing). Once all three have landed:
   `0.2.0`.
 - Confirm `cargo info kodecs-rtmp` shows `0.2.0` with no `kio` dependency.
 
-Public API: publishes the breaking `kodecs-rtmp` 0.2.0 release assembled by its
-three prerequisite quests. Wire: none.
+Public API: publishes the breaking `kodecs-rtmp` 0.2.0 release. Wire: none.
 
 ## Required
 
 - [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - dead API removal and shared connection plumbing
-- [kodecs-rtmp caller-supplied time](/quest/m1/kodecs-rtmp-time.md) - drops `kio` and takes caller `elapsed: Duration`
