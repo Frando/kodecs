@@ -21,6 +21,7 @@ Scope of the `spa` module (matching what `moq-video/src/capture/pipewire.rs`, `m
   - Size and offset assertions for key ABI structs (`spa_pod`, `spa_chunk`, `spa_data`, `spa_buffer`, `spa_meta`, `spa_video_info_raw`, `spa_audio_info_raw`, `spa_interface`) so layout drift fails immediately.
   - Empty stub off Linux (`#[cfg(target_os = "linux")]`) so macOS and Windows `just ci` stay green.
 - Register `kodecs-pipewire` in workspace `Cargo.toml` `members` (so `cargo test --workspace` builds and runs these tests) and in root `README.md`.
+- Set `publish = false` in `kodecs-pipewire/Cargo.toml`. Each landing on `main` publishes every crate version crates.io lacks, so without it this quest would ship an SPA-only 0.1.0 that crates.io never lets us replace; [the client quest](/quest/m1/kodecs-pipewire/client.md) removes it.
 
 ## Hosts
 

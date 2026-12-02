@@ -43,7 +43,8 @@ pub enum ClientSessionEvent {
 	UnknownTransactionResultReceived { transaction_id: f64 },
 
 	/// The server sent an `onStatus` message with a `code` property that we don't know
-	/// how to handle. `error` is whether its `level` was `error`.
+	/// how to handle, or any `onStatus` whose `level` was `error`, a start code included.
+	/// `error` is whether its `level` was `error`.
 	UnhandleableOnStatusCode { code: String, error: bool },
 
 	/// The server has sent an acknowledgement that they have received the specified number of bytes
