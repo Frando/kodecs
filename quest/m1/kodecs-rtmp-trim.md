@@ -75,10 +75,13 @@ Public, breaking:
 - Optional: merge `ServerSessionError` and `ClientSessionError`'s four shared
   `#[from]` wrappers.
 
-Check moq-dev/moq with a local `[patch.crates-io]` that never lands, then bump
-the version there.
+Check moq-dev/moq with a local `[patch.crates-io]` that never lands, update
+`kodecs-rtmp/MIGRATE.md` and `kodecs-rtmp/CHANGELOG.md` (`[Unreleased]`), and
+bump the version in `moq-dev/moq` once
+[kodecs-rtmp 0.2.0 release](/quest/m1/kodecs-rtmp-release.md) publishes.
 
 ## Related
 
+- [kodecs-rtmp 0.2.0 release](/quest/m1/kodecs-rtmp-release.md) - holds the 0.2.0 publish until all three breaking quests land
 - [kodecs-rtmp caller-supplied time](/quest/m1/kodecs-rtmp-time.md) - shares the 0.2.0 breaking release and drops the session clock
 - [kodecs-rtmp client capabilities](/quest/m1/kodecs-rtmp-client-caps.md) - shares the 0.2.0 breaking release

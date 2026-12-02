@@ -8,8 +8,9 @@ caller-supplied `elapsed: std::time::Duration` wherever `ClientSession` and
 `std::time::Instant::now` and preserving wire behaviour, so `kodecs-rtmp` is
 sans-io and `moq-dev/moq` can drop `[patch.crates-io] kio`.
 
-Non-goals: changing wire behaviour, changing `kodecs-srt` (tracked
-separately), or updating `moq-rtmp` (tracked in `moq-dev/moq`'s
+Non-goals: changing wire behaviour, changing `kodecs-srt` (open PR
+[moq-dev/kodecs#49](https://github.com/moq-dev/kodecs/pull/49)), or updating
+`moq-rtmp` (tracked in `moq-dev/moq`'s
 [no-cargo-patch](https://github.com/moq-dev/moq/blob/main/quest/m3/no-cargo-patch.md)).
 
 ## Plan
@@ -27,6 +28,11 @@ Guidance:
   `[dev-dependencies]`), and delete `start_time: Instant` and `get_epoch` from
   `ClientSession` (`sessions/client/mod.rs`) and `ServerSession`
   (`sessions/server/mod.rs`).
+- Define and document the `elapsed` contract in every method's rustdoc and in
+  `kodecs-rtmp/MIGRATE.md`: `elapsed` is monotonic time since the session was
+  created (starting at `Duration::ZERO`, matching `ServerSession::new`'s initial
+  stamps) and must not decrease between calls, because `chunk_io/serializer.rs`
+  computes wrapping timestamp deltas from the previous header timestamp.
 - Convert `elapsed: Duration` via `RtmpTimestamp::new(elapsed.as_millis() as u32)`
   in one shared helper so the modulo-2^32 ms wrap stays in one place.
 - Methods taking `elapsed: Duration`:
@@ -40,17 +46,19 @@ Guidance:
     (`ServerSession::new` stamps its initial setup packets at
     `RtmpTimestamp::new(0)`, matching `Duration::ZERO` at creation;
     `send_video_data` and `send_audio_data` already take `RtmpTimestamp`.)
-- Keep `kodecs-rtmp/clippy.toml`'s bans on `std::time::Instant::now`,
+- Keep every existing ban in `kodecs-rtmp/clippy.toml` (`std::time::Instant::now`,
   `std::time::Instant::elapsed`, `std::time::SystemTime::now`,
-  `std::thread::sleep`, `std::time::SystemTime`, and `std::time::Instant`,
-  updating the reason messages from `kio::clock` to caller-supplied `Duration`.
+  `std::time::SystemTime::elapsed`, `std::thread::sleep`,
+  `std::time::SystemTime`, and `std::time::Instant`), updating only the reason
+  messages from `kio::clock` to caller-supplied `Duration`.
 - Update `kodecs-rtmp/src/lib.rs` crate docs and convert the `#[kio::test]`
   monotonic/wrap tests in `sessions/client/mod.rs` and `sessions/server/mod.rs`
   to plain `#[test]` tests passing `Duration::from_millis(...)` (including the
   `1 << 32` ms wrap).
-- Document the breaking signatures in `kodecs-rtmp/MIGRATE.md` (sharing the
-  `0.2.0` breaking release window with [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md)
-  and [kodecs-rtmp client capabilities](/quest/m1/kodecs-rtmp-client-caps.md)).
+- Document the breaking signatures and `kio` removal in `kodecs-rtmp/MIGRATE.md`
+  and under `kodecs-rtmp/CHANGELOG.md`'s `[Unreleased]` section;
+  [kodecs-rtmp 0.2.0 release](/quest/m1/kodecs-rtmp-release.md) holds the `0.2.0`
+  publish until all three breaking quests land.
 
 Public API: breaking change on `ClientSession` and `ServerSession` methods that
 originate messages (adds `elapsed: std::time::Duration`), and drops `kio` from
@@ -62,5 +70,6 @@ dependencies. Wire: none.
 
 ## Related
 
+- [kodecs-rtmp 0.2.0 release](/quest/m1/kodecs-rtmp-release.md) - holds the 0.2.0 publish until all three breaking quests land
 - [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - shares the 0.2.0 breaking release and session connection plumbing
 - [kodecs-rtmp client capabilities](/quest/m1/kodecs-rtmp-client-caps.md) - shares the 0.2.0 breaking release

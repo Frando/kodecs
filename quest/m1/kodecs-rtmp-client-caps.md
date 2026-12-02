@@ -31,6 +31,10 @@ Guidance:
   `Amf0Message::Command` in `handle_input` and pass the command object to
   `handle_amf0_command_success_result` for
   `OutstandingTransaction::ConnectionRequested`.
+- If the `_result` command object is not an AMF0 object (for example `Null`,
+  which classic servers may send), still accept the connection and report
+  `caps_ex = 0`, `video_fourccs = None`, and `audio_fourccs = None` (never
+  return `ClientSessionError`).
 - Extract and share the Enhanced RTMP parsing helpers (`capsEx`, `fourCcList`,
   `videoFourCcInfoMap`, `audioFourCcInfoMap`) between `ServerSession` and
   `ClientSession` in `sessions/`, parameterized by the accepted
@@ -39,28 +43,45 @@ Guidance:
   - `ClientSession` accepts `FOURCC_CAN_DECODE | FOURCC_CAN_FORWARD` (`0x01 | 0x04`)
     for an ingest server's `connect` `_result`, since forwarding gateways (such
     as `moq-rtmp`'s listener) advertise `CanForward` (`0x04`) without `CanDecode`.
-- Distinguish classic RTMP from an explicit capability map per media kind:
-  - `video_fourccs` is `None` when neither `fourCcList` nor `videoFourCcInfoMap`
-    appears on the `_result` command object, and `Some(support)` when either
-    appears (including an explicit empty map or entries carrying only
-    `CanEncode` / `0`, which produce `Some(FourCcSupport::default())`).
-  - `audio_fourccs` follows the same rule with `fourCcList` and
-    `audioFourCcInfoMap`.
+- Distinguish classic RTMP (`None`) from an explicit capability allow-list
+  (`Some`) per media kind, treating AMF0 `Null` and `Undefined` property values
+  as absent:
+  - `video_fourccs`: if `videoFourCcInfoMap` is present (and not `Null` or
+    `Undefined`), use it directly (do not union `fourCcList` over it, so an
+    encode-only entry in the map is not overridden by `fourCcList`) and return
+    `Some(support)`. Otherwise, if `fourCcList` is present (and not `Null` or
+    `Undefined`), parse it as `Some(support)`. Otherwise return `None`.
+  - `audio_fourccs`: `Some(support)` only when `audioFourCcInfoMap` is present
+    (and not `Null` or `Undefined`), otherwise `None`. Do not populate
+    `audio_fourccs` from `fourCcList`, because Enhanced RTMP v1 `fourCcList`
+    commonly advertises video codecs only and would otherwise appear to refuse
+    legacy audio.
+  - `Some(support)` represents the server's explicit codec allow-list for that
+    media kind (including an explicit empty map or entries carrying only
+    `CanEncode` / `0`, which yield `Some(FourCcSupport::default())`); `None`
+    means no Enhanced RTMP capability field was advertised for that media kind
+    (classic RTMP fallback).
   - `caps_ex` defaults to `0` when absent or non-numeric, matching `ServerSession`.
   - `FourCcSupport` is already exported at `kodecs_rtmp::sessions::FourCcSupport`.
 - Unit tests covering:
-  - Classic RTMP `_result` with no Enhanced RTMP fields (`caps_ex == 0`,
-    `video_fourccs == None`, `audio_fourccs == None`).
+  - Classic RTMP `_result` with no Enhanced RTMP fields or a non-object (`Null`)
+    command object (`caps_ex == 0`, `video_fourccs == None`, `audio_fourccs == None`).
   - Forwarding ingest (`CanForward = 0x04`), transcoding ingest
-    (`CanDecode = 0x01`), combined mask, wildcard `"*"`, and `fourCcList`.
-  - Explicit empty map (`{}`) and `CanEncode`-only (`0x02`) or `0` entries
-    yielding `Some(FourCcSupport::default())` rather than `None`.
-  - Malformed or hostile `_result` command objects (non-object, negative or NaN
-    `capsEx`, invalid FourCC lengths, duplicate keys where the last value wins).
+    (`CanDecode = 0x01`), combined mask, wildcard `"*"`, and `fourCcList`
+    (verifying `fourCcList` alone sets `video_fourccs = Some(...)` and leaves
+    `audio_fourccs == None`).
+  - Precedence: `videoFourCcInfoMap: { "hvc1": 2 }` alongside
+    `fourCcList: ["hvc1"]` yields `video_fourccs == Some(FourCcSupport::default())`.
+  - `videoFourCcInfoMap: null` or `undefined` treated as `None`, whereas an
+    explicit empty object `{}` or `CanEncode`-only (`0x02`) / `0` entries yield
+    `Some(FourCcSupport::default())`.
+  - Malformed or hostile `_result` command objects (negative or NaN `capsEx`,
+    invalid FourCC lengths, duplicate keys where the last value wins).
 - Document the breaking enum change (`ClientSessionEvent::ConnectionRequestAccepted`
-  unit variant to struct variant) in `kodecs-rtmp/MIGRATE.md` (sharing the
-  `0.2.0` release window with [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md)
-  and [kodecs-rtmp caller-supplied time](/quest/m1/kodecs-rtmp-time.md)).
+  unit variant to struct variant) in `kodecs-rtmp/MIGRATE.md` and under
+  `kodecs-rtmp/CHANGELOG.md`'s `[Unreleased]` section;
+  [kodecs-rtmp 0.2.0 release](/quest/m1/kodecs-rtmp-release.md) holds the `0.2.0`
+  publish until all three breaking quests land.
 
 Public API: breaking change on `ClientSessionEvent::ConnectionRequestAccepted`
 (adds `caps_ex`, `video_fourccs`, and `audio_fourccs`). Wire: none.
@@ -71,5 +92,6 @@ Public API: breaking change on `ClientSessionEvent::ConnectionRequestAccepted`
 
 ## Related
 
+- [kodecs-rtmp 0.2.0 release](/quest/m1/kodecs-rtmp-release.md) - holds the 0.2.0 publish until all three breaking quests land
 - [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - shares the 0.2.0 breaking release
 - [kodecs-rtmp caller-supplied time](/quest/m1/kodecs-rtmp-time.md) - shares the 0.2.0 breaking release
