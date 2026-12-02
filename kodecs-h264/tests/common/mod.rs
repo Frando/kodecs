@@ -3,28 +3,27 @@
 //!
 //! A disagreement is tolerated only where an `explain_*` function confirms, from the old parser's own
 //! values, that the new parser refused for a reason the specification gives: the difference is
-//! then a violation the old parser accepts, listed in the crate's README.
+//! then a violation the old parser accepts, listed in the fuzz README.
 
 use std::io::Cursor;
 
 use kodecs_h264 as old;
 
-use crate::bits::Error;
-use crate::parser::{Parser, Unit};
-use crate::pps::Pps;
-use crate::slice::{Marking, Mmco, SliceHeader, SliceType};
-use crate::sps::{Limits, PicOrderCnt, Sps};
-
-/// Parses every NAL unit of an Annex B stream with both parsers, panicking where they disagree.
-pub fn differential(data: &[u8]) {
-	if let Err(mismatch) = compare(data) {
-		panic!("{mismatch}");
-	}
-}
+use kodecs_h264::syntax::{
+	self, Error, Limits, Marking, Mmco, Parser, PicOrderCnt, Pps, SliceHeader, SliceType, Sps, Unit,
+};
 
 /// Parses every NAL unit of an Annex B stream with both parsers, returning the first
 /// unexplained disagreement.
 pub fn compare(data: &[u8]) -> Result<(), String> {
+	let mut escaped = Vec::new();
+	syntax::escape(data, &mut escaped);
+	let mut reference = Vec::new();
+	old::escape(data, &mut reference);
+	if escaped != reference || syntax::unescape(&escaped).as_deref() != Ok(data) {
+		return Err("emulation prevention disagrees".into());
+	}
+
 	let mut new = Parser::new();
 	let mut old = old::Parser::default();
 	// Ids whose parameter set only the old parser accepted, for an explained reason: what
@@ -35,18 +34,36 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 	// agrees again, so does the PPS each parses from it.
 	let mut shared_pps = [false; 256];
 	let mut cursor = Cursor::new(data);
+	let mut remaining = data;
 	let mut index = 0;
 	loop {
 		// An empty NAL unit between two start codes is an error that leaves the cursor past its
 		// start code, so the units after it still get compared.
+		let framed = syntax::Nalu::next(&mut remaining);
 		let nalu = match old::Nalu::next(&mut cursor) {
 			Ok(nalu) => nalu,
-			Err(old::Error::NoStartCode) => break,
-			Err(_) => continue,
+			Err(old::Error::NoStartCode) if framed == Ok(None) => break,
+			Err(old::Error::Eof) if framed == Err(Error::Range) => continue,
+			Err(err) => return Err(format!("Annex B framing disagrees at unit {index}: {err}, {framed:?}")),
 		};
 		index += 1;
 		let at = |mismatch: String| format!("NAL {index}: {mismatch}");
 		let bytes = nalu.as_ref();
+		match framed {
+			Ok(Some(nal))
+				if nal.header.unit_type == bytes[0] & 31
+					&& nal.header.ref_idc == bytes[0] >> 5
+					&& nal.payload == &bytes[1..] => {}
+			// The derived framer ignores forbidden_zero_bit and discards any bytes after
+			// an end-of-sequence or end-of-stream header (7.3.2.5-6).
+			Err(Error::Range) if bytes[0] & 128 != 0 => {}
+			Err(Error::Range)
+				if nalu.header.is_end()
+					&& data[cursor.position() as usize + 1..data.len() - remaining.len()]
+						.iter()
+						.any(|&b| b != 0) => {}
+			_ => return Err(format!("Annex B framing disagrees at unit {index}")),
+		}
 		let unit = new.parse(bytes);
 		let kind = nalu.header.type_;
 		// The old parser ignores forbidden_zero_bit, and reads only as far as the syntax it
@@ -70,7 +87,7 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 			}
 			continue;
 		}
-		let rbsp = crate::bits::unescape(&bytes[1..]).map_err(|_| "unescape refused what forbidden passed")?;
+		let rbsp = syntax::unescape(&bytes[1..]).map_err(|_| "unescape refused what forbidden passed")?;
 		match kind {
 			old::NaluType::Sps => {
 				let theirs = old.parse_sps(&nalu).cloned();
@@ -560,6 +577,7 @@ fn pps(ours: &Pps, theirs: &old::Pps) -> Result<(), String> {
 }
 
 fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Result<(), String> {
+	same!("header_bit_size", ours.header_bit_size, theirs.header_bit_size);
 	same!("first_mb_in_slice", ours.first_mb_in_slice, theirs.first_mb_in_slice);
 	let kind = match theirs.slice_type {
 		old::SliceType::P => SliceType::P,
@@ -600,7 +618,7 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 			ours.num_ref_idx_l0_active - 1,
 			theirs.num_ref_idx_l0_active_minus1
 		);
-		let modifications = |ours: &Option<Vec<crate::slice::Modification>>,
+		let modifications = |ours: &Option<Vec<syntax::Modification>>,
 		                     flag: bool,
 		                     theirs: &[old::RefPicListModification]|
 		 -> Result<(), String> {
@@ -904,24 +922,5 @@ fn explain_slice(err: Error, nal: &[u8], theirs: &old::SliceHeader, pps: &old::P
 			kind == old::NaluType::SliceDpa || matches!(theirs.slice_type, old::SliceType::Sp | old::SliceType::Si)
 		}
 		_ => false,
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	/// The streams under kodecs-h264's `tests/data`, from libx264 and openh264.
-	#[test]
-	fn fixtures() {
-		let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../kodecs-h264/tests/data");
-		let mut count = 0;
-		for entry in std::fs::read_dir(dir).unwrap() {
-			let path = entry.unwrap().path();
-			let data = std::fs::read(&path).unwrap();
-			if let Err(mismatch) = super::compare(&data) {
-				panic!("{}: {mismatch}", path.display());
-			}
-			count += 1;
-		}
-		assert!(count > 0);
 	}
 }

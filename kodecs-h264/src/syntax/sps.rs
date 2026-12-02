@@ -1,19 +1,23 @@
 //! The sequence parameter set (7.3.2.1.1), its VUI (E.1.1) and HRD (E.1.2), and the level
 //! limits (Table A-1) that bound what it implies.
 
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::bits::{Error, Reader};
-use crate::scaling::{self, Matrix};
-
-verus! {
+use super::bits::{BitReader, Error};
+use super::scaling::{self, Matrix};
 
 /// The largest `MaxFS`, in macroblocks, of any level (6 to 6.2).
+#[cfg(verus_keep_ghost)]
+#[verus_verify]
 pub const MAX_FS: u32 = 139264;
 /// The largest `MaxDpbMbs` of any level (6 to 6.2).
+#[cfg(verus_keep_ghost)]
+#[verus_verify]
 pub const MAX_DPB_MBS: u32 = 696320;
 
 /// What a level allows (Table A-1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
 	/// `MaxFS`: the most macroblocks in a frame.
@@ -22,17 +26,24 @@ pub struct Limits {
 	pub max_dpb_mbs: u32,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
 impl Limits {
 	/// Every level's limits are within the largest level's.
 	pub open spec fn wf(&self) -> bool {
 		0 < self.max_fs <= MAX_FS && self.max_fs <= self.max_dpb_mbs <= MAX_DPB_MBS
 	}
+}
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Limits {
 	/// The limits of `level_idc`, which for 11 depends on the profile (level 1b, A.3.1).
-	pub fn new(profile_idc: u8, constraint_set3: bool, level_idc: u8) -> (r: Result<Limits, Error>)
+	#[cfg_attr(verus_keep_ghost, verus_spec(r =>
 		ensures
 			r matches Ok(l) ==> l.wf(),
-	{
+	))]
+	pub fn new(profile_idc: u8, constraint_set3: bool, level_idc: u8) -> Result<Limits, Error> {
 		let (max_fs, max_dpb_mbs) = match level_idc {
 			9 | 10 => (99, 396),
 			11 => {
@@ -41,7 +52,7 @@ impl Limits {
 				} else {
 					(396, 900)
 				}
-			},
+			}
 			12 | 13 | 20 => (396, 2376),
 			21 => (792, 4752),
 			22 | 30 => (1620, 8100),
@@ -59,6 +70,7 @@ impl Limits {
 }
 
 /// How picture order counts are coded (8.2.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PicOrderCnt {
 	/// Type 0: an LSB in every slice header.
@@ -82,6 +94,7 @@ pub enum PicOrderCnt {
 }
 
 /// One coded picture buffer's HRD parameters (E.1.2).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cpb {
 	/// `bit_rate_value_minus1`.
@@ -93,6 +106,7 @@ pub struct Cpb {
 }
 
 /// Hypothetical reference decoder parameters (E.1.2).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hrd {
 	/// `bit_rate_scale`.
@@ -111,12 +125,18 @@ pub struct Hrd {
 	pub time_offset_length: u8,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
 impl Hrd {
 	/// The CPB count is within 1..=32.
 	pub open spec fn wf(&self) -> bool {
 		1 <= self.cpbs.len() <= 32
 	}
+}
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Hrd {
 	/// Whether both give the buffering period and picture timing SEI fields the same widths.
 	fn same_lengths(&self, other: &Hrd) -> bool {
 		self.initial_cpb_removal_delay_length_minus1 == other.initial_cpb_removal_delay_length_minus1
@@ -133,45 +153,52 @@ impl Hrd {
 		}
 	}
 
-	fn parse(r: &mut Reader) -> (res: Result<Hrd, Error>)
+	#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 		requires
 			old(r).wf(),
 		ensures
 			final(r).wf(),
 			res matches Ok(h) ==> h.wf(),
-	{
-		let count = r.ue_max(31)? + 1;
-		let bit_rate_scale = r.bits(4)? as u8;
-		let cpb_size_scale = r.bits(4)? as u8;
+	))]
+	fn parse(r: &mut BitReader) -> Result<Hrd, Error> {
+		let count = r.read_ue_max(31)? + 1;
+		let bit_rate_scale = r.read_bits(4)? as u8;
+		let cpb_size_scale = r.read_bits(4)? as u8;
 		let mut cpbs: Vec<Cpb> = Vec::new();
 		let mut i: u32 = 0;
-		while i < count
+		#[cfg_attr(verus_keep_ghost, verus_spec(
 			invariant
 				r.wf(),
 				count <= 32,
 				i <= count,
 				cpbs.len() == i,
 			decreases count - i,
-		{
-			let bit_rate_value_minus1 = r.ue()?;
-			let cpb_size_value_minus1 = r.ue()?;
+		))]
+		while i < count {
+			let bit_rate_value_minus1 = r.read_ue()?;
+			let cpb_size_value_minus1 = r.read_ue()?;
 			let cbr = r.flag()?;
-			cpbs.push(Cpb { bit_rate_value_minus1, cpb_size_value_minus1, cbr });
+			cpbs.push(Cpb {
+				bit_rate_value_minus1,
+				cpb_size_value_minus1,
+				cbr,
+			});
 			i += 1;
 		}
 		Ok(Hrd {
 			bit_rate_scale,
 			cpb_size_scale,
 			cpbs,
-			initial_cpb_removal_delay_length_minus1: r.bits(5)? as u8,
-			cpb_removal_delay_length_minus1: r.bits(5)? as u8,
-			dpb_output_delay_length_minus1: r.bits(5)? as u8,
-			time_offset_length: r.bits(5)? as u8,
+			initial_cpb_removal_delay_length_minus1: r.read_bits(5)? as u8,
+			cpb_removal_delay_length_minus1: r.read_bits(5)? as u8,
+			dpb_output_delay_length_minus1: r.read_bits(5)? as u8,
+			time_offset_length: r.read_bits(5)? as u8,
 		})
 	}
 }
 
 /// `video_signal_type` (E.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VideoSignal {
 	/// `video_format`.
@@ -183,6 +210,7 @@ pub struct VideoSignal {
 }
 
 /// `colour_description` (E.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Colour {
 	/// `colour_primaries`.
@@ -194,6 +222,7 @@ pub struct Colour {
 }
 
 /// `aspect_ratio_info` (E.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AspectRatio {
 	/// `aspect_ratio_idc`.
@@ -205,6 +234,7 @@ pub struct AspectRatio {
 }
 
 /// `timing_info` (E.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timing {
 	/// `num_units_in_tick`, never zero.
@@ -216,6 +246,7 @@ pub struct Timing {
 }
 
 /// `bitstream_restriction` (E.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Restriction {
 	/// `motion_vectors_over_pic_boundaries_flag`.
@@ -235,6 +266,7 @@ pub struct Restriction {
 }
 
 /// Video usability information (E.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Vui {
 	/// `aspect_ratio_info`, when present.
@@ -259,6 +291,8 @@ pub struct Vui {
 	pub restriction: Option<Restriction>,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
 impl Vui {
 	/// Each HRD is well formed.
 	pub open spec fn wf(&self) -> bool {
@@ -266,69 +300,83 @@ impl Vui {
 		&&& self.vcl_hrd matches Some(h) ==> h.wf()
 	}
 
-	fn parse(r: &mut Reader) -> (res: Result<Vui, Error>)
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Vui {
+	#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 		requires
 			old(r).wf(),
 		ensures
 			final(r).wf(),
 			res matches Ok(v) ==> v.wf(),
-	{
+	))]
+	fn parse(r: &mut BitReader) -> Result<Vui, Error> {
 		let aspect_ratio = if r.flag()? {
-			let idc = r.bits(8)? as u8;
+			let idc = r.read_bits(8)? as u8;
 			if idc == 255 {
-				let sar_width = r.bits(16)? as u16;
-				Some(AspectRatio { idc, sar_width, sar_height: r.bits(16)? as u16 })
+				let sar_width = r.read_bits(16)? as u16;
+				Some(AspectRatio {
+					idc,
+					sar_width,
+					sar_height: r.read_bits(16)? as u16,
+				})
 			} else {
-				Some(AspectRatio { idc, sar_width: 0, sar_height: 0 })
+				Some(AspectRatio {
+					idc,
+					sar_width: 0,
+					sar_height: 0,
+				})
 			}
 		} else {
 			None
 		};
-		let overscan_appropriate = if r.flag()? {
-			Some(r.flag()?)
-		} else {
-			None
-		};
+		let overscan_appropriate = if r.flag()? { Some(r.flag()?) } else { None };
 		let video_signal = if r.flag()? {
-			let video_format = r.bits(3)? as u8;
+			let video_format = r.read_bits(3)? as u8;
 			let full_range = r.flag()?;
 			let colour = if r.flag()? {
-				let primaries = r.bits(8)? as u8;
-				let transfer = r.bits(8)? as u8;
-				Some(Colour { primaries, transfer, matrix: r.bits(8)? as u8 })
+				let primaries = r.read_bits(8)? as u8;
+				let transfer = r.read_bits(8)? as u8;
+				Some(Colour {
+					primaries,
+					transfer,
+					matrix: r.read_bits(8)? as u8,
+				})
 			} else {
 				None
 			};
-			Some(VideoSignal { video_format, full_range, colour })
+			Some(VideoSignal {
+				video_format,
+				full_range,
+				colour,
+			})
 		} else {
 			None
 		};
 		let chroma_loc = if r.flag()? {
-			let top = r.ue_max(5)? as u8;
-			Some([top, r.ue_max(5)? as u8])
+			let top = r.read_ue_max(5)? as u8;
+			Some([top, r.read_ue_max(5)? as u8])
 		} else {
 			None
 		};
 		let timing = if r.flag()? {
-			let num_units_in_tick = r.bits(32)?;
-			let time_scale = r.bits(32)?;
+			let num_units_in_tick = r.read_bits(32)?;
+			let time_scale = r.read_bits(32)?;
 			if num_units_in_tick == 0 || time_scale == 0 {
 				return Err(Error::Range);
 			}
-			Some(Timing { num_units_in_tick, time_scale, fixed_frame_rate: r.flag()? })
+			Some(Timing {
+				num_units_in_tick,
+				time_scale,
+				fixed_frame_rate: r.flag()?,
+			})
 		} else {
 			None
 		};
-		let nal_hrd = if r.flag()? {
-			Some(Hrd::parse(r)?)
-		} else {
-			None
-		};
-		let vcl_hrd = if r.flag()? {
-			Some(Hrd::parse(r)?)
-		} else {
-			None
-		};
+		let nal_hrd = if r.flag()? { Some(Hrd::parse(r)?) } else { None };
+		let vcl_hrd = if r.flag()? { Some(Hrd::parse(r)?) } else { None };
 		let low_delay_hrd = if nal_hrd.is_some() || vcl_hrd.is_some() {
 			r.flag()?
 		} else {
@@ -345,13 +393,13 @@ impl Vui {
 		let pic_struct_present = r.flag()?;
 		let restriction = if r.flag()? {
 			let motion_vectors_over_pic_boundaries = r.flag()?;
-			let max_bytes_per_pic_denom = r.ue_max(16)? as u8;
-			let max_bits_per_mb_denom = r.ue_max(16)? as u8;
-			let log2_max_mv_length_horizontal = r.ue_max(16)? as u8;
-			let log2_max_mv_length_vertical = r.ue_max(16)? as u8;
+			let max_bytes_per_pic_denom = r.read_ue_max(16)? as u8;
+			let max_bits_per_mb_denom = r.read_ue_max(16)? as u8;
+			let log2_max_mv_length_horizontal = r.read_ue_max(16)? as u8;
+			let log2_max_mv_length_vertical = r.read_ue_max(16)? as u8;
 			// Checked against the DPB size by the caller, which knows it.
-			let max_num_reorder_frames = r.ue_max(16)? as u8;
-			let max_dec_frame_buffering = r.ue_max(16)? as u8;
+			let max_num_reorder_frames = r.read_ue_max(16)? as u8;
+			let max_dec_frame_buffering = r.read_ue_max(16)? as u8;
 			Some(Restriction {
 				motion_vectors_over_pic_boundaries,
 				max_bytes_per_pic_denom,
@@ -380,6 +428,7 @@ impl Vui {
 }
 
 /// `frame_cropping`, in luma samples (7.4.2.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Crop {
 	/// Columns cropped from the left.
@@ -393,6 +442,7 @@ pub struct Crop {
 }
 
 /// A sequence parameter set, restricted to progressive 8-bit 4:2:0 (7.3.2.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sps {
 	/// `profile_idc`.
@@ -429,6 +479,8 @@ pub struct Sps {
 	pub max_dpb_frames: u8,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
 impl Sps {
 	/// What the parser guarantees: every size the SPS implies is within its level.
 	pub open spec fn wf(&self) -> bool {
@@ -478,32 +530,57 @@ impl Sps {
 				self.height_mbs * self.height_mbs <= 8 * MAX_FS,
 		;
 	}
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Sps {
+	/// Parses one SPS NAL unit, starting at its header byte.
+	#[cfg_attr(verus_keep_ghost, verus_spec(res => ensures res matches Ok(sps) ==> sps.wf(),))]
+	pub fn parse(nal: &[u8]) -> Result<Self, Error> {
+		let unit = super::nal::Nalu::new(nal)?;
+		if unit.header.unit_type != 7 {
+			return Err(Error::Range);
+		}
+		let rbsp = super::bits::unescape(unit.payload)?;
+		Self::from_rbsp(&rbsp)
+	}
 
 	/// Parses an SPS RBSP, refusing one outside the decoder's scope or over its level's limits.
-	pub fn parse(rbsp: &[u8]) -> (res: Result<Sps, Error>)
+	#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 		ensures
 			res matches Ok(sps) ==> sps.wf(),
-	{
-		let mut reader = Reader::new(rbsp, false)?;
+	))]
+	pub(super) fn from_rbsp(rbsp: &[u8]) -> Result<Sps, Error> {
+		let mut reader = BitReader::rbsp(rbsp, false)?;
 		let r = &mut reader;
-		let profile_idc = r.bits(8)? as u8;
-		let constraint_flags = r.bits(8)? as u8;
-		let level_idc = r.bits(8)? as u8;
+		let profile_idc = r.read_bits(8)? as u8;
+		let constraint_flags = r.read_bits(8)? as u8;
+		let level_idc = r.read_bits(8)? as u8;
 		let limits = Limits::new(profile_idc, constraint_flags & 0x10 != 0, level_idc)?;
-		let id = r.ue_max(31)? as u8;
+		let id = r.read_ue_max(31)? as u8;
 
 		let mut scaling = None;
-		if profile_idc == 100 || profile_idc == 110 || profile_idc == 122 || profile_idc == 244
-			|| profile_idc == 44 || profile_idc == 83 || profile_idc == 86 || profile_idc == 118
-			|| profile_idc == 128 || profile_idc == 138 || profile_idc == 139 || profile_idc == 134
+		if profile_idc == 100
+			|| profile_idc == 110
+			|| profile_idc == 122
+			|| profile_idc == 244
+			|| profile_idc == 44
+			|| profile_idc == 83
+			|| profile_idc == 86
+			|| profile_idc == 118
+			|| profile_idc == 128
+			|| profile_idc == 138
+			|| profile_idc == 139
+			|| profile_idc == 134
 			|| profile_idc == 135
 		{
-			let chroma_format_idc = r.ue_max(3)?;
+			let chroma_format_idc = r.read_ue_max(3)?;
 			if chroma_format_idc != 1 {
 				return Err(Error::Unsupported);
 			}
-			let bit_depth_luma_minus8 = r.ue_max(6)?;
-			let bit_depth_chroma_minus8 = r.ue_max(6)?;
+			let bit_depth_luma_minus8 = r.read_ue_max(6)?;
+			let bit_depth_chroma_minus8 = r.read_ue_max(6)?;
 			if bit_depth_luma_minus8 != 0 || bit_depth_chroma_minus8 != 0 {
 				return Err(Error::Unsupported);
 			}
@@ -516,25 +593,28 @@ impl Sps {
 			}
 		}
 
-		let log2_max_frame_num = (r.ue_max(12)? + 4) as u8;
-		let pic_order_cnt = match r.ue_max(2)? {
-			0 => PicOrderCnt::Lsb { log2_max_lsb: (r.ue_max(12)? + 4) as u8 },
+		let log2_max_frame_num = (r.read_ue_max(12)? + 4) as u8;
+		let pic_order_cnt = match r.read_ue_max(2)? {
+			0 => PicOrderCnt::Lsb {
+				log2_max_lsb: (r.read_ue_max(12)? + 4) as u8,
+			},
 			1 => {
 				let delta_always_zero = r.flag()?;
-				let offset_for_non_ref_pic = r.se()?;
-				let offset_for_top_to_bottom_field = r.se()?;
-				let count = r.ue_max(255)?;
+				let offset_for_non_ref_pic = r.read_se()?;
+				let offset_for_top_to_bottom_field = r.read_se()?;
+				let count = r.read_ue_max(255)?;
 				let mut offset_for_ref_frame: Vec<i32> = Vec::new();
 				let mut i: u32 = 0;
-				while i < count
+				#[cfg_attr(verus_keep_ghost, verus_spec(
 					invariant
 						r.wf(),
 						count <= 255,
 						i <= count,
 						offset_for_ref_frame.len() == i,
 					decreases count - i,
-				{
-					offset_for_ref_frame.push(r.se()?);
+				))]
+				while i < count {
+					offset_for_ref_frame.push(r.read_se()?);
 					i += 1;
 				}
 				PicOrderCnt::Cycle {
@@ -543,15 +623,15 @@ impl Sps {
 					offset_for_top_to_bottom_field,
 					offset_for_ref_frame,
 				}
-			},
+			}
 			_ => PicOrderCnt::Decode,
 		};
 
-		let max_num_ref_frames = r.ue()?;
+		let max_num_ref_frames = r.read_ue()?;
 		let gaps_in_frame_num_allowed = r.flag()?;
 		// Wider than any level allows: PicWidthInMbs * PicWidthInMbs <= 8 * MaxFS (A.3.1).
-		let width_minus1 = r.ue()?;
-		let height_minus1 = r.ue()?;
+		let width_minus1 = r.read_ue()?;
+		let height_minus1 = r.read_ue()?;
 		if width_minus1 > 1054 || height_minus1 > 1054 {
 			return Err(Error::Level);
 		}
@@ -563,7 +643,7 @@ impl Sps {
 		}
 		let direct_8x8_inference = r.flag()?;
 
-		proof {
+		proof! {
 			assert(width_mbs * height_mbs <= 1055 * 1055 && width_mbs * width_mbs <= 1055 * 1055
 				&& height_mbs * height_mbs <= 1055 * 1055 && width_mbs * height_mbs >= 1)
 				by (nonlinear_arith)
@@ -573,14 +653,16 @@ impl Sps {
 			;
 		}
 		let fs = width_mbs * height_mbs;
-		if fs > limits.max_fs || width_mbs * width_mbs > 8 * limits.max_fs || height_mbs * height_mbs > 8
-			* limits.max_fs {
+		if fs > limits.max_fs
+			|| width_mbs * width_mbs > 8 * limits.max_fs
+			|| height_mbs * height_mbs > 8 * limits.max_fs
+		{
 			return Err(Error::Level);
 		}
 		// MaxDpbFrames = Min(MaxDpbMbs / (PicWidthInMbs * FrameHeightInMbs), 16) (A.3.1).
 		let by_level = limits.max_dpb_mbs / fs;
 		let max_dpb_frames = if by_level < 16 { by_level } else { 16 };
-		proof {
+		proof! {
 			assert(max_dpb_frames * fs <= limits.max_dpb_mbs) by (nonlinear_arith)
 				requires
 					fs > 0,
@@ -600,17 +682,23 @@ impl Sps {
 		}
 
 		let crop = if r.flag()? {
-			let left = r.ue()?;
-			let right = r.ue()?;
-			let top = r.ue()?;
-			let bottom = r.ue()?;
+			let left = r.read_ue()?;
+			let right = r.read_ue()?;
+			let top = r.read_ue()?;
+			let bottom = r.read_ue()?;
 			// CropUnitX and CropUnitY are both 2 for progressive 4:2:0: the crop leaves a
 			// picture at least one chroma sample in each direction.
-			if 2 * (left as u64 + right as u64) >= 16 * width_mbs as u64 || 2 * (top as u64
-				+ bottom as u64) >= 16 * height_mbs as u64 {
+			if 2 * (left as u64 + right as u64) >= 16 * width_mbs as u64
+				|| 2 * (top as u64 + bottom as u64) >= 16 * height_mbs as u64
+			{
 				return Err(Error::Range);
 			}
-			Some(Crop { left: 2 * left, right: 2 * right, top: 2 * top, bottom: 2 * bottom })
+			Some(Crop {
+				left: 2 * left,
+				right: 2 * right,
+				top: 2 * top,
+				bottom: 2 * bottom,
+			})
 		} else {
 			None
 		};
@@ -618,12 +706,14 @@ impl Sps {
 		let vui = if r.flag()? {
 			let vui = Vui::parse(r)?;
 			match vui.restriction {
-				Some(b) if (b.max_dec_frame_buffering as u32) < max_num_ref_frames
-					|| b.max_dec_frame_buffering as u32 > max_dpb_frames || b.max_num_reorder_frames
-					> b.max_dec_frame_buffering => {
+				Some(b)
+					if (b.max_dec_frame_buffering as u32) < max_num_ref_frames
+						|| b.max_dec_frame_buffering as u32 > max_dpb_frames
+						|| b.max_num_reorder_frames > b.max_dec_frame_buffering =>
+				{
 					return Err(Error::Level);
-				},
-				_ => {},
+				}
+				_ => {}
 			}
 			Some(vui)
 		} else {
@@ -654,5 +744,3 @@ impl Sps {
 		})
 	}
 }
-
-} // verus!

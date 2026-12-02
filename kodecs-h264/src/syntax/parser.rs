@@ -1,15 +1,16 @@
 //! A stream's parameter sets, and the NAL units that use them (7.3.1).
 
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::bits::{Error, unescape};
-use crate::pps::Pps;
-use crate::slice::{NalHeader, SliceHeader};
-use crate::sps::Sps;
-
-verus! {
+use super::bits::{Error, unescape};
+use super::nal::Nalu;
+use super::pps::Pps;
+use super::slice::SliceHeader;
+use super::sps::Sps;
 
 /// What a NAL unit held.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unit {
 	/// A sequence parameter set, stored under its id.
@@ -23,6 +24,7 @@ pub enum Unit {
 }
 
 /// The parameter sets a stream has sent, by id.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct Parser {
 	/// 32 entries, by `seq_parameter_set_id`.
 	sps: Vec<Option<Sps>>,
@@ -31,6 +33,8 @@ pub struct Parser {
 	pps: Vec<Option<(Vec<u8>, Pps)>>,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
 impl Parser {
 	/// Every stored parameter set is well formed.
 	pub closed spec fn wf(&self) -> bool {
@@ -40,16 +44,21 @@ impl Parser {
 		&&& forall|i: int|
 			0 <= i < 256 ==> (#[trigger] self.pps@[i] matches Some((_, p)) ==> p.wf())
 	}
+}
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Parser {
 	/// A parser that has seen no parameter sets.
-	pub fn new() -> (p: Parser)
+	#[cfg_attr(verus_keep_ghost, verus_spec(p =>
 		ensures
 			p.wf(),
-	{
+	))]
+	pub fn new() -> Parser {
 		let mut sps: Vec<Option<Sps>> = Vec::new();
 		let mut pps: Vec<Option<(Vec<u8>, Pps)>> = Vec::new();
 		let mut i: usize = 0;
-		while i < 256
+		#[cfg_attr(verus_keep_ghost, verus_spec(
 			invariant
 				i <= 256,
 				pps.len() == i,
@@ -57,7 +66,8 @@ impl Parser {
 				forall|j: int| 0 <= j < sps.len() ==> sps@[j] is None,
 				forall|j: int| 0 <= j < pps.len() ==> pps@[j] is None,
 			decreases 256 - i,
-		{
+		))]
+		while i < 256 {
 			if i < 32 {
 				sps.push(None);
 			}
@@ -68,35 +78,33 @@ impl Parser {
 	}
 
 	/// Parses one NAL unit, without its start code, storing any parameter set it holds.
-	pub fn parse(&mut self, nal: &[u8]) -> (res: Result<Unit, Error>)
+	#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 		requires
 			old(self).wf(),
 		ensures
 			final(self).wf(),
-	{
-		// forbidden_zero_bit, and a zero last byte (7.4.1).
-		if nal.is_empty() || nal[0] & 0x80 != 0 || nal[nal.len() - 1] == 0 {
-			return Err(Error::Range);
-		}
-		let header = NalHeader { ref_idc: (nal[0] >> 5) & 3, unit_type: nal[0] & 0x1f };
-		let rbsp = unescape(slice_tail(nal))?;
+	))]
+	pub fn parse(&mut self, nal: &[u8]) -> Result<Unit, Error> {
+		let nal = Nalu::new(nal)?;
+		let header = nal.header;
+		let rbsp = unescape(nal.payload)?;
 		match header.unit_type {
 			7 => {
-				let sps = Sps::parse(rbsp.as_slice())?;
+				let sps = Sps::from_rbsp(rbsp.as_slice())?;
 				let id = sps.id;
 				self.reparse_pps(&sps);
-				self.sps.set(id as usize, Some(sps));
+				self.sps[id as usize] = Some(sps);
 				Ok(Unit::Sps(id))
-			},
+			}
 			8 => {
 				let (id, sps_id) = Pps::ids(rbsp.as_slice())?;
 				let pps = match &self.sps[sps_id as usize] {
 					Some(sps) => Pps::parse(rbsp.as_slice(), sps)?,
 					None => return Err(Error::Missing),
 				};
-				self.pps.set(id as usize, Some((rbsp, pps)));
+				self.pps[id as usize] = Some((rbsp, pps));
 				Ok(Unit::Pps(id))
-			},
+			}
 			// Data partitioning (Extended profile) and the MVC and SVC extensions, whose
 			// headers start differently: refused before reading a PPS id they don't hold there.
 			2 | 3 | 4 | 20 | 21 => Err(Error::Unsupported),
@@ -110,29 +118,32 @@ impl Parser {
 					Some(sps) => Ok(Unit::Slice(SliceHeader::parse(rbsp.as_slice(), header, sps, pps)?)),
 					None => Err(Error::Missing),
 				}
-			},
+			}
 			other => Ok(Unit::Other(other)),
 		}
 	}
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Parser {
 	/// Parses each PPS naming `sps` again against it, dropping those that no longer parse.
-	fn reparse_pps(&mut self, sps: &Sps)
+	#[cfg_attr(verus_keep_ghost, verus_spec(
 		requires
 			old(self).wf(),
 			sps.wf(),
 		ensures
 			final(self).wf(),
-	{
+	))]
+	fn reparse_pps(&mut self, sps: &Sps) {
 		let mut i: usize = 0;
-		while i < 256
+		#[cfg_attr(verus_keep_ghost, verus_spec(
 			invariant
 				self.wf(),
 				sps.wf(),
 				i <= 256,
 			decreases 256 - i,
-		{
+		))]
+		while i < 256 {
 			let reparsed = match &self.pps[i] {
 				Some((rbsp, pps)) if pps.sps_id == sps.id => match Pps::parse(rbsp.as_slice(), sps) {
 					Ok(pps) => Some(Some((rbsp.clone(), pps))),
@@ -141,23 +152,14 @@ impl Parser {
 				_ => None,
 			};
 			if let Some(entry) = reparsed {
-				self.pps.set(i, entry);
+				self.pps[i] = entry;
 			}
 			i += 1;
 		}
 	}
 }
 
-/// `nal[1..]`.
-fn slice_tail(nal: &[u8]) -> (r: &[u8])
-	requires
-		nal.len() >= 1,
-{
-	vstd::slice::slice_subrange(nal, 1, nal.len())
-}
-
-} // verus!
-
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Parser {
 	/// The SPS stored under `id`.
 	pub fn sps(&self, id: u8) -> Option<&Sps> {
@@ -166,10 +168,11 @@ impl Parser {
 
 	/// The PPS stored under `id`.
 	pub fn pps(&self, id: u8) -> Option<&Pps> {
-		Some(&self.pps[usize::from(id)].as_ref()?.1)
+		Some(&self.pps.get(usize::from(id))?.as_ref()?.1)
 	}
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Default for Parser {
 	fn default() -> Self {
 		Self::new()

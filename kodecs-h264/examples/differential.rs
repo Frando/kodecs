@@ -1,6 +1,9 @@
 //! Prints the differential target's verdict on each file named, for triaging what it finds.
 //! `-v` first lists each NAL unit and what the new parser made of it.
 
+#[path = "../tests/common/mod.rs"]
+mod common;
+
 use std::io::Cursor;
 
 fn main() {
@@ -12,7 +15,7 @@ fn main() {
 		}
 		let data = std::fs::read(&arg).expect("readable input");
 		if verbose {
-			let mut parser = kodecs_h264_spike::parser::Parser::new();
+			let mut parser = kodecs_h264::syntax::Parser::new();
 			let mut cursor = Cursor::new(&data[..]);
 			loop {
 				// As in `fuzz::compare`: skip an empty NAL unit, stop at the stream's end.
@@ -32,9 +35,9 @@ fn main() {
 				);
 			}
 		}
-		match kodecs_h264_spike::fuzz::compare(&data) {
+		match common::compare(&data) {
 			Ok(()) => println!("{arg}: agree"),
-			Err(mismatch) => println!("{arg}: {mismatch}"),
+			Err(mismatch) => panic!("{arg}: {mismatch}"),
 		}
 	}
 }

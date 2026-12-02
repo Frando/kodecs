@@ -44,3 +44,12 @@ violation the old parser accepted.
 - Decided 2026-12-01 (maintainer, /quest-run): ✅ plain Rust with erased
   proof attributes, as kio does, so downstream builds compile no Verus crate
   (rejected: `verus! {}` blocks with `vstd` as a dependency).
+
+## Waiting
+
+- Maintainer: How should the clean SPS API preserve metadata for streams the decoder cannot accept? moq-mux's interlaced fixture needs catalog and timing fields, and its catalog reader can use the SPS prefix when VUI parsing fails.
+  - Expose a metadata reader and keep strict SPS admission in the stream parser (Recommended) - A transmuxer can read interlaced metadata or a valid prefix without putting a partially validated SPS in decoder state.
+  - Use one general SPS representation with explicit VUI status and a checked conversion into decoder state - Both callers share one type, and both must handle partial metadata.
+- Maintainer: What bounds work on the raw NAL before its SPS is known? Annex B framing and avcC padding removal can scan arbitrarily many transport bytes. The spike's unescape also reserves space from the input length. Frame and DPB level limits alone do not bound these operations.
+  - Give the parser and framer an input budget before scanning (Recommended) - Derive the initial byte limit from the application's supported level and tighten it for NALs associated with a stream level. Reject over-budget input, counting transport padding.
+  - Specify framing work as linear in bytes supplied, keep the raw-byte budget with the caller, and bound decoded syntax and retained parser state by level - This narrows the proof at the public entry point.

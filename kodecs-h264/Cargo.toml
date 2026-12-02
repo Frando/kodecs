@@ -6,7 +6,7 @@ authors = ["The ChromiumOS Authors", "Discord", "Luke Curley <kixelated@gmail.co
 # Derived from discord/cros-codecs, whose license this keeps.
 license = "BSD-3-Clause"
 readme = "README.md"
-exclude = ["fuzz"]
+exclude = ["fuzz", "verify"]
 keywords = ["h264", "avc", "bitstream", "parser", "sps"]
 categories = ["multimedia::video", "parser-implementations", "encoding"]
 edition.workspace = true
