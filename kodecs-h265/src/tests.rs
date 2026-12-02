@@ -791,6 +791,15 @@ fn max_dpb_size_follows_the_level() {
 	}
 	sps.profile_tier_level.general.profile_idc = 0;
 	assert_eq!(sps.max_dpb_size(), 6);
+	// A screen content coding profile allows the current picture as a reference, set or not.
+	for idc in [9, 11] {
+		sps.profile_tier_level.general.profile_idc = idc;
+		assert_eq!(sps.max_dpb_size(), 7, "{idc}");
+	}
+	sps.profile_tier_level.general.profile_idc = 0;
+	sps.profile_tier_level.general.profile_compatibility_flag[9] = true;
+	assert_eq!(sps.max_dpb_size(), 7);
+	sps.profile_tier_level.general.profile_compatibility_flag[9] = false;
 	sps.scc_extension.curr_pic_ref_enabled_flag = true;
 	assert_eq!(sps.max_dpb_size(), 7);
 }

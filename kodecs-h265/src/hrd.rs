@@ -152,10 +152,10 @@ impl Hrd {
 				layer.cpb_cnt_minus1 = r.read_ue_max(31)?;
 			}
 			if hrd.nal_hrd_parameters_present_flag {
-				layer.nal = Self::read_cpbs(r, layer.cpb_cnt_minus1, hrd.sub_pic_hrd_params_present_flag)?;
+				layer.nal = Self::read_cpbs(r, layer.cpb_cnt_minus1, hrd.sub_pic_hrd_params_present_flag, check)?;
 			}
 			if hrd.vcl_hrd_parameters_present_flag {
-				layer.vcl = Self::read_cpbs(r, layer.cpb_cnt_minus1, hrd.sub_pic_hrd_params_present_flag)?;
+				layer.vcl = Self::read_cpbs(r, layer.cpb_cnt_minus1, hrd.sub_pic_hrd_params_present_flag, check)?;
 			}
 			hrd.sub_layers.push(layer);
 		}
@@ -163,19 +163,19 @@ impl Hrd {
 	}
 
 	/// `sub_layer_hrd_parameters` (E.2.3).
-	fn read_cpbs(r: &mut BitReader, cpb_cnt_minus1: u8, sub_pic: bool) -> Result<Vec<CpbSpec>> {
+	fn read_cpbs(r: &mut BitReader, cpb_cnt_minus1: u8, sub_pic: bool, check: bool) -> Result<Vec<CpbSpec>> {
 		// E.3.3 bounds every value to 2^32 - 2.
 		const MAX: u32 = u32::MAX - 1;
 		(0..=cpb_cnt_minus1)
 			.map(|_| {
 				let mut cpb = CpbSpec {
-					bit_rate_value_minus1: r.read_ue_max(MAX)?,
-					cpb_size_value_minus1: r.read_ue_max(MAX)?,
+					bit_rate_value_minus1: ue_max(r, MAX, check)?,
+					cpb_size_value_minus1: ue_max(r, MAX, check)?,
 					..Default::default()
 				};
 				if sub_pic {
-					cpb.cpb_size_du_value_minus1 = r.read_ue_max(MAX)?;
-					cpb.bit_rate_du_value_minus1 = r.read_ue_max(MAX)?;
+					cpb.cpb_size_du_value_minus1 = ue_max(r, MAX, check)?;
+					cpb.bit_rate_du_value_minus1 = ue_max(r, MAX, check)?;
 				}
 				cpb.cbr_flag = r.read_bit()?;
 				Ok(cpb)

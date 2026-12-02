@@ -175,7 +175,7 @@ pub struct ProfileInfo {
 
 impl ProfileInfo {
 	/// Whether the profile is `idc`, by `profile_idc` or a compatibility flag.
-	fn is(&self, idc: &[usize]) -> bool {
+	pub(crate) fn is(&self, idc: &[usize]) -> bool {
 		idc.iter()
 			.any(|&idc| usize::from(self.profile_idc) == idc || self.profile_compatibility_flag[idc])
 	}

@@ -23,6 +23,9 @@ impl Parser {
 	/// Parses a VPS and makes it active. One that fails to parse replaces any VPS of its id
 	/// with none.
 	pub fn parse_vps(&mut self, nalu: &Nalu) -> Result<&Arc<Vps>> {
+		if nalu.header.type_ != NaluType::Vps {
+			return Err(Error::NalType(nalu.header.type_));
+		}
 		base_layer(nalu)?;
 		let vps = Vps::parse(nalu.as_ref()).inspect_err(|_| {
 			// `vps_video_parameter_set_id` is the payload's first four bits.
@@ -39,6 +42,9 @@ impl Parser {
 	/// of its id read again when a slice next names them. One that fails to parse replaces any
 	/// SPS of its id with none, so the PPSes and slices that name it fail too.
 	pub fn parse_sps(&mut self, nalu: &Nalu) -> Result<&Arc<Sps>> {
+		if nalu.header.type_ != NaluType::Sps {
+			return Err(Error::NalType(nalu.header.type_));
+		}
 		base_layer(nalu)?;
 		let sps = Sps::parse(nalu.as_ref()).inspect_err(|_| {
 			if let Ok(id) = Sps::peek_id(nalu.payload()) {
@@ -92,11 +98,9 @@ impl Parser {
 	fn current_pps(&mut self, pps_id: u8) -> Result<Arc<Pps>> {
 		let (payload, pps) = self.active_ppses.get(&pps_id).ok_or(Error::MissingPps(pps_id))?;
 		let sps_id = pps.seq_parameter_set_id;
-		if self
-			.active_spses
-			.get(&sps_id)
-			.is_some_and(|sps| Arc::ptr_eq(sps, &pps.sps))
-		{
+		// A PPS outlives a missing SPS, so an SPS that returns makes it usable again.
+		let sps = self.active_spses.get(&sps_id).ok_or(Error::MissingSps(sps_id))?;
+		if Arc::ptr_eq(sps, &pps.sps) {
 			return Ok(Arc::clone(pps));
 		}
 
@@ -164,6 +168,7 @@ mod tests {
 	use super::*;
 
 	// poc-hevc.ts's parameter sets and its first TRAIL_R slice.
+	const VPS: &str = "40010c01ffff01600000030090000003000003003c959009";
 	const SPS: &str = "42010101600000030090000003000003001ea04208596565b932bc05a0200000030020000003033880";
 	const PPS: &str = "4401c173d089";
 	const SLICE: &str = "0201d02149e10c63b0a98ba1";
@@ -230,11 +235,26 @@ mod tests {
 		assert!(parser.parse_sps(&Nalu::new(&sps[..sps.len() - 4]).unwrap()).is_err());
 		assert!(parser.get_sps(0).is_none());
 		assert!(parser.parse_slice_header(Nalu::new(&hex(SLICE)).unwrap()).is_err());
+		// The PPS waits for its SPS, and reads again once it returns.
+		assert!(parser.get_pps(0).is_some());
+		parser.parse_sps(&Nalu::new(&sps).unwrap()).unwrap();
+		parser.parse_slice_header(Nalu::new(&hex(SLICE)).unwrap()).unwrap();
 
 		let mut parser = active();
 		let mut pps = hex(PPS);
 		*pps.last_mut().unwrap() = 0x80;
 		assert!(parser.parse_pps(&Nalu::new(&pps).unwrap()).is_err());
 		assert!(parser.get_pps(0).is_none());
+	}
+
+	/// A unit of another type is refused before it can replace a parameter set of its id.
+	#[test]
+	fn a_unit_of_another_type_replaces_nothing() {
+		let mut parser = active();
+		parser.parse_vps(&Nalu::new(&hex(VPS)).unwrap()).unwrap();
+		assert!(parser.parse_vps(&Nalu::new(&hex(SPS)).unwrap()).is_err());
+		assert!(parser.get_vps(0).is_some());
+		assert!(parser.parse_sps(&Nalu::new(&hex(PPS)).unwrap()).is_err());
+		assert!(parser.get_sps(0).is_some());
 	}
 }

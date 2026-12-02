@@ -22,7 +22,8 @@ const DEFAULT_INTER: [u8; 64] = [
 
 /// `ScalingList` (7.4.5): the scaling lists of each size and matrix, in up-right diagonal scan.
 ///
-/// The 32x32 size codes only matrices 0 and 3; the others hold the defaults.
+/// The 32x32 size codes only matrices 0 and 3; the others, which only 4:4:4 uses, hold the
+/// 16x16 lists and DC coefficients of the same matrix (7.3.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScalingLists {
 	/// `scaling_list_dc_coef_minus8[0][matrixId]`: the 16x16 DC coefficient, less 8.

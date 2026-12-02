@@ -223,7 +223,7 @@ impl Vui {
 
 			vui.poc_proportional_to_timing_flag = r.read_bit()?;
 			if vui.poc_proportional_to_timing_flag {
-				vui.num_ticks_poc_diff_one_minus1 = r.read_ue_max(u32::MAX - 1)?;
+				vui.num_ticks_poc_diff_one_minus1 = ue_max(r, u32::MAX - 1, check)?;
 			}
 
 			vui.hrd_parameters_present_flag = r.read_bit()?;
@@ -805,11 +805,11 @@ impl Sps {
 	/// at the largest level's limits when `general_level_idc` is unknown.
 	pub fn max_dpb_size(&self) -> usize {
 		let max_luma_ps = self.level().unwrap_or(Level::L6_2).max_luma_ps();
-		// A.4.2: maxDpbPicBuf, one more when the current picture is a reference (SCC).
-		let max_dpb_pic_buf = match self.scc_extension.curr_pic_ref_enabled_flag {
-			false => 6,
-			true => 7,
-		};
+		// A.4.2: maxDpbPicBuf is 7 for the profiles that allow the current picture as a
+		// reference, the screen content coding ones (A.3.7, A.3.8), and 6 for the rest. A stream
+		// that sets the flag is in such a profile whatever it signals.
+		let scc = self.profile_tier_level.general.is(&[9, 11]) || self.scc_extension.curr_pic_ref_enabled_flag;
+		let max_dpb_pic_buf = if scc { 7 } else { 6 };
 		let size = self.pic_size_in_samples_y;
 		let max = if size <= max_luma_ps >> 2 {
 			4 * max_dpb_pic_buf
