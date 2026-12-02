@@ -315,7 +315,7 @@ unsafe fn celt_synthesis(
 		while b < B {
 			clt_mdct_backward_c(
 				&(*mode).mdct,
-				&mut *freq2.offset(b as isize),
+				freq2.offset(b as isize),
 				(*out_syn.offset(0 as isize)).offset((NB * b) as isize),
 				(*mode).window,
 				overlap,
@@ -329,7 +329,7 @@ unsafe fn celt_synthesis(
 		while b < B {
 			clt_mdct_backward_c(
 				&(*mode).mdct,
-				&mut *freq.as_mut_ptr().offset(b as isize),
+				freq.as_mut_ptr().offset(b as isize),
 				(*out_syn.offset(1 as isize)).offset((NB * b) as isize),
 				(*mode).window,
 				overlap,
@@ -374,7 +374,7 @@ unsafe fn celt_synthesis(
 		while b < B {
 			clt_mdct_backward_c(
 				&(*mode).mdct,
-				&mut *freq.as_mut_ptr().offset(b as isize),
+				freq.as_mut_ptr().offset(b as isize),
 				(*out_syn.offset(0 as isize)).offset((NB * b) as isize),
 				(*mode).window,
 				overlap,
@@ -402,7 +402,7 @@ unsafe fn celt_synthesis(
 			while b < B {
 				clt_mdct_backward_c(
 					&(*mode).mdct,
-					&mut *freq.as_mut_ptr().offset(b as isize),
+					freq.as_mut_ptr().offset(b as isize),
 					(*out_syn.offset(c as isize)).offset((NB * b) as isize),
 					(*mode).window,
 					overlap,
@@ -476,16 +476,17 @@ unsafe fn tf_decode(start: i32, end: i32, isTransient: i32, tf_res: *mut i32, LM
 unsafe fn celt_plc_pitch_search(decode_mem: *mut *mut celt_sig, C: i32, arch: i32) -> i32 {
 	let mut pitch_index: i32 = 0;
 	let mut lp_pitch_buf: [opus_val16; 1024] = [0.; 1024];
+	let lp_pitch_buf = lp_pitch_buf.as_mut_ptr();
 	pitch_downsample(
 		decode_mem as *mut *mut celt_sig,
-		lp_pitch_buf.as_mut_ptr(),
+		lp_pitch_buf,
 		DECODE_BUFFER_SIZE,
 		C,
 		arch,
 	);
 	pitch_search(
-		lp_pitch_buf.as_mut_ptr().offset((PLC_PITCH_LAG_MAX >> 1) as isize),
-		lp_pitch_buf.as_mut_ptr(),
+		lp_pitch_buf.offset((PLC_PITCH_LAG_MAX >> 1) as isize),
+		lp_pitch_buf,
 		DECODE_BUFFER_SIZE - PLC_PITCH_LAG_MAX,
 		PLC_PITCH_LAG_MAX - PLC_PITCH_LAG_MIN,
 		&mut pitch_index,
@@ -1235,7 +1236,7 @@ pub unsafe fn celt_decode_with_ec(
 	}
 	if C == 1 {
 		memcpy(
-			&mut *oldBandE.offset(nbEBands as isize) as *mut opus_val16 as *mut core::ffi::c_void,
+			oldBandE.offset(nbEBands as isize) as *mut core::ffi::c_void,
 			oldBandE as *const core::ffi::c_void,
 			(nbEBands as u64).wrapping_mul(::core::mem::size_of::<opus_val16>() as u64),
 		);

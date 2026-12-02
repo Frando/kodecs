@@ -243,7 +243,7 @@ pub unsafe fn denormalise_bands(
 	}
 	assert!(start <= end);
 	memset(
-		&mut *freq.offset(bound as isize) as *mut celt_sig as *mut core::ffi::c_void,
+		freq.offset(bound as isize) as *mut core::ffi::c_void,
 		0,
 		((N - bound) as u64).wrapping_mul(::core::mem::size_of::<celt_sig>() as u64),
 	);
@@ -1389,14 +1389,14 @@ unsafe fn special_hybrid_folding(
 	n1 = M * (*eBands.offset((start + 1) as isize) as i32 - *eBands.offset(start as isize) as i32);
 	n2 = M * (*eBands.offset((start + 2) as isize) as i32 - *eBands.offset((start + 1) as isize) as i32);
 	memcpy(
-		&mut *norm.offset(n1 as isize) as *mut celt_norm as *mut core::ffi::c_void,
-		&mut *norm.offset((2 * n1 - n2) as isize) as *mut celt_norm as *const core::ffi::c_void,
+		norm.offset(n1 as isize) as *mut core::ffi::c_void,
+		norm.offset((2 * n1 - n2) as isize) as *const core::ffi::c_void,
 		((n2 - n1) as u64).wrapping_mul(::core::mem::size_of::<celt_norm>() as u64),
 	);
 	if dual_stereo != 0 {
 		memcpy(
-			&mut *norm2.offset(n1 as isize) as *mut celt_norm as *mut core::ffi::c_void,
-			&mut *norm2.offset((2 * n1 - n2) as isize) as *mut celt_norm as *const core::ffi::c_void,
+			norm2.offset(n1 as isize) as *mut core::ffi::c_void,
+			norm2.offset((2 * n1 - n2) as isize) as *const core::ffi::c_void,
 			((n2 - n1) as u64).wrapping_mul(::core::mem::size_of::<celt_norm>() as u64),
 		);
 	}
@@ -1461,9 +1461,7 @@ pub unsafe fn quant_all_bands<'a, Buf: ec_buffer<'a>>(
 	let vla = (C * (M * *eBands.offset(((*m).nbEBands - 1) as isize) as i32 - norm_offset)) as usize;
 	let mut _norm: Vec<celt_norm> = ::std::vec::from_elem(0., vla);
 	norm = _norm.as_mut_ptr();
-	norm2 = norm
-		.offset((M * *eBands.offset(((*m).nbEBands - 1) as isize) as i32) as isize)
-		.offset(-(norm_offset as isize));
+	norm2 = norm.offset((M * *eBands.offset(((*m).nbEBands - 1) as isize) as i32 - norm_offset) as isize);
 	if Buf::ENCODE && resynth != 0 {
 		resynth_alloc =
 			M * (*eBands.offset((*m).nbEBands as isize) as i32 - *eBands.offset(((*m).nbEBands - 1) as isize) as i32);
@@ -1650,8 +1648,7 @@ pub unsafe fn quant_all_bands<'a, Buf: ec_buffer<'a>>(
 				if last != 0 {
 					NULL as *mut celt_norm
 				} else {
-					norm.offset((M * *eBands.offset(i as isize) as i32) as isize)
-						.offset(-(norm_offset as isize))
+					norm.offset((M * *eBands.offset(i as isize) as i32 - norm_offset) as isize)
 				},
 				Q15ONE,
 				lowband_scratch,
@@ -1673,9 +1670,7 @@ pub unsafe fn quant_all_bands<'a, Buf: ec_buffer<'a>>(
 				if last != 0 {
 					NULL as *mut celt_norm
 				} else {
-					norm2
-						.offset((M * *eBands.offset(i as isize) as i32) as isize)
-						.offset(-(norm_offset as isize))
+					norm2.offset((M * *eBands.offset(i as isize) as i32 - norm_offset) as isize)
 				},
 				Q15ONE,
 				lowband_scratch,
@@ -1726,8 +1721,7 @@ pub unsafe fn quant_all_bands<'a, Buf: ec_buffer<'a>>(
 						if last != 0 {
 							NULL as *mut celt_norm
 						} else {
-							norm.offset((M * *eBands.offset(i as isize) as i32) as isize)
-								.offset(-(norm_offset as isize))
+							norm.offset((M * *eBands.offset(i as isize) as i32 - norm_offset) as isize)
 						},
 						lowband_scratch,
 						cm as i32,
@@ -1750,8 +1744,8 @@ pub unsafe fn quant_all_bands<'a, Buf: ec_buffer<'a>>(
 					if last == 0 {
 						memcpy(
 							norm_save2.as_mut_ptr() as *mut core::ffi::c_void,
-							norm.offset((M * *eBands.offset(i as isize) as i32) as isize)
-								.offset(-(norm_offset as isize)) as *const core::ffi::c_void,
+							norm.offset((M * *eBands.offset(i as isize) as i32 - norm_offset) as isize)
+								as *const core::ffi::c_void,
 							(N as u64).wrapping_mul(::core::mem::size_of::<celt_norm>() as u64),
 						);
 					}
@@ -1790,8 +1784,7 @@ pub unsafe fn quant_all_bands<'a, Buf: ec_buffer<'a>>(
 						if last != 0 {
 							NULL as *mut celt_norm
 						} else {
-							norm.offset((M * *eBands.offset(i as isize) as i32) as isize)
-								.offset(-(norm_offset as isize))
+							norm.offset((M * *eBands.offset(i as isize) as i32 - norm_offset) as isize)
 						},
 						lowband_scratch,
 						cm as i32,
@@ -1814,8 +1807,8 @@ pub unsafe fn quant_all_bands<'a, Buf: ec_buffer<'a>>(
 						);
 						if last == 0 {
 							memcpy(
-								norm.offset((M * *eBands.offset(i as isize) as i32) as isize)
-									.offset(-(norm_offset as isize)) as *mut core::ffi::c_void,
+								norm.offset((M * *eBands.offset(i as isize) as i32 - norm_offset) as isize)
+									as *mut core::ffi::c_void,
 								norm_save2.as_mut_ptr() as *const core::ffi::c_void,
 								(N as u64).wrapping_mul(::core::mem::size_of::<celt_norm>() as u64),
 							);
@@ -1841,8 +1834,7 @@ pub unsafe fn quant_all_bands<'a, Buf: ec_buffer<'a>>(
 						if last != 0 {
 							NULL as *mut celt_norm
 						} else {
-							norm.offset((M * *eBands.offset(i as isize) as i32) as isize)
-								.offset(-(norm_offset as isize))
+							norm.offset((M * *eBands.offset(i as isize) as i32 - norm_offset) as isize)
 						},
 						lowband_scratch,
 						(x_cm | y_cm) as i32,
@@ -1865,8 +1857,7 @@ pub unsafe fn quant_all_bands<'a, Buf: ec_buffer<'a>>(
 					if last != 0 {
 						NULL as *mut celt_norm
 					} else {
-						norm.offset((M * *eBands.offset(i as isize) as i32) as isize)
-							.offset(-(norm_offset as isize))
+						norm.offset((M * *eBands.offset(i as isize) as i32 - norm_offset) as isize)
 					},
 					Q15ONE,
 					lowband_scratch,
