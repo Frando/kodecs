@@ -94,4 +94,3 @@ Public API: breaking change on `ClientSessionEvent::ConnectionRequestAccepted`
 
 - [kodecs-rtmp 0.2.0 release](/quest/m1/kodecs-rtmp-release.md) - holds the 0.2.0 publish until all three breaking quests land
 - [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - shares the 0.2.0 breaking release
-- [kodecs-rtmp caller-supplied time](/quest/m1/kodecs-rtmp-time.md) - shares the 0.2.0 breaking release

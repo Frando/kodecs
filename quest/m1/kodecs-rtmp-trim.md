@@ -20,12 +20,10 @@ the breakage below costs it nothing.
 
 Private, landing without a decision:
 
-- Client and server repeat the acknowledgement block, `get_epoch`, ping
-  responses, and the `into_message_payload` then `serialize` pair (15 times in
-  the client, 21 in the server). A private connection struct holding the
-  serializer, deserializer, and ack counters (plus the clock only if
-  [kodecs-rtmp caller-supplied time](/quest/m1/kodecs-rtmp-time.md) has not
-  removed it yet) removes about 150 lines.
+- Client and server repeat the acknowledgement block, ping responses, and the
+  `into_message_payload` then `serialize` pair (15 times in the client, 21 in
+  the server). A private connection struct holding the serializer, deserializer,
+  and ack counters removes about 150 lines.
 - `StreamMetadata` to AMF0 properties is written twice (server `send_metadata`,
   client `publish_metadata`); add one `to_properties` beside
   `apply_metadata_values`.
@@ -83,5 +81,4 @@ bump the version in `moq-dev/moq` once
 ## Related
 
 - [kodecs-rtmp 0.2.0 release](/quest/m1/kodecs-rtmp-release.md) - holds the 0.2.0 publish until all three breaking quests land
-- [kodecs-rtmp caller-supplied time](/quest/m1/kodecs-rtmp-time.md) - shares the 0.2.0 breaking release and drops the session clock
 - [kodecs-rtmp client capabilities](/quest/m1/kodecs-rtmp-client-caps.md) - shares the 0.2.0 breaking release

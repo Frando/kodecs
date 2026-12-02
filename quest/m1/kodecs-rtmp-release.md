@@ -27,5 +27,4 @@ three prerequisite quests. Wire: none.
 ## Required
 
 - [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - dead API removal and shared connection plumbing
-- [kodecs-rtmp caller-supplied time](/quest/m1/kodecs-rtmp-time.md) - drops `kio` and takes caller `elapsed: Duration`
 - [kodecs-rtmp client capabilities](/quest/m1/kodecs-rtmp-client-caps.md) - exposes server Enhanced RTMP capabilities on `ConnectionRequestAccepted`
