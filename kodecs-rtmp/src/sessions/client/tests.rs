@@ -1,7 +1,8 @@
 use super::*;
-use crate::amf0::Amf0Value;
+use crate::amf0::{self, Amf0Value};
 use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
 use crate::messages::{MessagePayload, RtmpMessage, UserControlEventType};
+use crate::sessions::FourCcSupport;
 use bytes::Bytes;
 use bytes::BytesMut;
 use rand;
@@ -166,13 +167,177 @@ fn can_process_connect_success_response() {
 
 	let response = get_connect_success_response(&mut serializer);
 	let results = session.handle_input(&response.bytes[..], Duration::ZERO).unwrap();
-	let (_, mut events) = split_results(&mut deserializer, results);
+	let (_, events) = split_results(&mut deserializer, results);
 
-	assert_eq!(events.len(), 1, "Expected one event returned");
-	match events.remove(0) {
-		ClientSessionEvent::ConnectionRequestAccepted => (),
-		x => panic!("Expected connection accepted event, instead received: {:?}", x),
+	assert_eq!(
+		events,
+		[ClientSessionEvent::ConnectionRequestAccepted {
+			caps_ex: 0,
+			video_fourccs: None,
+			audio_fourccs: None,
+		}]
+	);
+}
+
+#[test]
+fn connect_result_capabilities_come_from_the_command_object() {
+	let payload = RtmpMessage::Amf0Command {
+		command_name: "_result".into(),
+		transaction_id: 1.0,
+		command_object: Amf0Value::Null,
+		additional_arguments: vec![object([
+			("capsEx", Amf0Value::Number(1.0)),
+			("videoFourCcInfoMap", object([])),
+		])],
 	}
+	.into_message_payload(RtmpTimestamp::new(0), 0)
+	.unwrap();
+	assert_connect_result(&payload, None, None);
+}
+
+#[test]
+fn connect_result_distinguishes_absent_and_empty_fourcc_advertisements() {
+	let absent = [Amf0Value::Null, Amf0Value::Undefined];
+	let list = Amf0Value::StrictArray(vec![Amf0Value::Utf8String("hvc1".into())]);
+	let supported = Some(FourCcSupport {
+		any: false,
+		fourccs: vec![*b"hvc1"],
+	});
+	assert_connect_properties(object([("fourCcList", list.clone())]), supported.clone(), None);
+	for value in absent {
+		assert_connect_properties(
+			object([
+				("videoFourCcInfoMap", value.clone()),
+				("audioFourCcInfoMap", value.clone()),
+				("fourCcList", value.clone()),
+			]),
+			None,
+			None,
+		);
+		assert_connect_properties(
+			object([("videoFourCcInfoMap", value), ("fourCcList", list.clone())]),
+			supported.clone(),
+			None,
+		);
+	}
+	for map in [
+		object([]),
+		object([("hvc1", Amf0Value::Number(2.0)), ("av01", Amf0Value::Number(0.0))]),
+	] {
+		assert_connect_properties(
+			object([
+				("videoFourCcInfoMap", map.clone()),
+				("audioFourCcInfoMap", map),
+				("fourCcList", list.clone()),
+			]),
+			Some(FourCcSupport::default()),
+			Some(FourCcSupport::default()),
+		);
+	}
+}
+
+#[test]
+fn connect_result_uses_final_object_values() {
+	for caps_ex in [
+		Amf0Value::Number(-1.0),
+		Amf0Value::Number(f64::NAN),
+		Amf0Value::Boolean(true),
+	] {
+		use Amf0Value::Number;
+
+		let mut data = amf0::serialize(&vec![Amf0Value::Utf8String("_result".into()), Number(1.0)]).unwrap();
+		// Encode the objects directly so both levels can carry duplicate keys.
+		data.extend_from_slice(b"\x03\x00\x06capsEx");
+		data.extend(amf0::serialize(&vec![Number(3.0)]).unwrap());
+		data.extend_from_slice(b"\x00\x06capsEx");
+		data.extend(amf0::serialize(&vec![caps_ex]).unwrap());
+		data.extend_from_slice(b"\x00\x12videoFourCcInfoMap\x03");
+		for (name, value) in [
+			("hvc1", Number(4.0)),
+			("hvc1", Number(2.0)),
+			("av01", Number(2.0)),
+			("av01", Number(4.0)),
+			("*", Number(4.0)),
+			("*", Amf0Value::Null),
+			("xyz", Number(4.0)),
+			("abcde", Number(4.0)),
+		] {
+			data.extend_from_slice(&(name.len() as u16).to_be_bytes());
+			data.extend_from_slice(name.as_bytes());
+			data.extend(amf0::serialize(&vec![value]).unwrap());
+		}
+		data.extend_from_slice(b"\x00\x00\x09\x00\x00\x09");
+		let payload = MessagePayload {
+			timestamp: RtmpTimestamp::new(0),
+			type_id: 20,
+			message_stream_id: 0,
+			data: data.into(),
+		};
+		assert_connect_result(
+			&payload,
+			Some(FourCcSupport {
+				any: false,
+				fourccs: vec![*b"av01"],
+			}),
+			None,
+		);
+	}
+}
+
+fn object<const N: usize>(properties: [(&str, Amf0Value); N]) -> Amf0Value {
+	Amf0Value::Object(
+		properties
+			.into_iter()
+			.map(|(name, value)| (name.into(), value))
+			.collect(),
+	)
+}
+
+fn assert_connect_properties(
+	command_object: Amf0Value,
+	video_fourccs: Option<FourCcSupport>,
+	audio_fourccs: Option<FourCcSupport>,
+) {
+	let payload = RtmpMessage::Amf0Command {
+		command_name: "_result".into(),
+		transaction_id: 1.0,
+		command_object,
+		additional_arguments: vec![],
+	}
+	.into_message_payload(RtmpTimestamp::new(0), 0)
+	.unwrap();
+	assert_connect_result(&payload, video_fourccs, audio_fourccs);
+}
+
+fn assert_connect_result(
+	payload: &MessagePayload,
+	video_fourccs: Option<FourCcSupport>,
+	audio_fourccs: Option<FourCcSupport>,
+) {
+	let (mut client, _) = ClientSession::new(ClientSessionConfig::new()).unwrap();
+	let mut deserializer = ChunkDeserializer::new();
+	let request = client
+		.request_connection("live".into(), Duration::from_millis(23))
+		.unwrap();
+	consume_results(&mut deserializer, vec![request]);
+	let response = ChunkSerializer::new().serialize(payload, false, false).unwrap();
+	let results = client.handle_input(&response.bytes, Duration::from_millis(57)).unwrap();
+	let (responses, events) = split_results(&mut deserializer, results);
+	assert!(matches!(
+		responses.as_slice(),
+		[
+			(window, RtmpMessage::WindowAcknowledgement { .. }),
+			(chunk_size, RtmpMessage::SetChunkSize { .. }),
+		] if window.timestamp.value == 57 && chunk_size.timestamp.value == 0
+	));
+	assert_eq!(
+		events,
+		[ClientSessionEvent::ConnectionRequestAccepted {
+			caps_ex: 0,
+			video_fourccs,
+			audio_fourccs,
+		}]
+	);
 }
 
 #[test]
@@ -1539,7 +1704,7 @@ fn perform_successful_connect(
 
 	assert_eq!(events.len(), 1, "Expected one event returned");
 	match events.remove(0) {
-		ClientSessionEvent::ConnectionRequestAccepted => (),
+		ClientSessionEvent::ConnectionRequestAccepted { .. } => (),
 		x => panic!("Expected connection accepted event, instead received: {:?}", x),
 	}
 }

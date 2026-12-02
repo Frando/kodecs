@@ -55,7 +55,7 @@ impl ChunkSerializer {
 		time: RtmpTimestamp,
 	) -> Result<Packet, ChunkSerializationError> {
 		// Zero would never advance through a payload, splitting it into empty chunks forever.
-		if new_size == 0 || new_size > 2147483647 {
+		if !(1..=super::MAX_CHUNK_SIZE).contains(&new_size) {
 			return Err(ChunkSerializationError::InvalidMaxChunkSize {
 				attempted_chunk_size: new_size,
 			});
@@ -103,29 +103,12 @@ impl ChunkSerializer {
 
 		let mut bytes = Cursor::new(Vec::new());
 
-		// Since a message may have a payload greater than one chunk allows, we must
-		// split the payload into slices that don't exceed the max chunk length
-		let mut slices = Vec::<&[u8]>::new();
-		let mut iteration = 0;
-		loop {
-			let start_index = iteration * self.max_chunk_size as usize;
-			if start_index >= message.data.len() {
-				break;
-			}
-
-			let remaining_length = message.data.len() - start_index;
-			let end_index = min(
-				start_index + self.max_chunk_size as usize,
-				start_index + remaining_length,
-			);
-
-			slices.push(&message.data[start_index..end_index]);
-
-			iteration += 1;
-		}
-
-		for (idx, slice) in slices.into_iter().enumerate() {
-			self.add_chunk(&mut bytes, force_uncompressed, message, idx > 0, slice, can_be_dropped)?;
+		let mut chunks = message.data.chunks(self.max_chunk_size as usize);
+		// Even a message with an empty body needs its first header.
+		let first = chunks.next().unwrap_or_default();
+		self.add_chunk(&mut bytes, force_uncompressed, message, false, first, can_be_dropped)?;
+		for chunk in chunks {
+			self.add_chunk(&mut bytes, force_uncompressed, message, true, chunk, can_be_dropped)?;
 		}
 
 		Ok(Packet {
@@ -317,10 +300,34 @@ fn get_header_format(current_header: &mut ChunkHeader, previous_header: &ChunkHe
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::chunk_io::ChunkDeserializer;
 	use crate::time::RtmpTimestamp;
 	use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 	use bytes::Bytes;
 	use std::io::{Cursor, Read};
+
+	#[test]
+	fn round_trip_preserves_every_message_at_chunk_boundaries() {
+		for size in [1, 2, 128] {
+			let mut serializer = ChunkSerializer::new();
+			let mut receiver = ChunkDeserializer::new();
+			let control = serializer.set_max_chunk_size(size, RtmpTimestamp::new(0)).unwrap();
+			let control = receiver.get_next_message(&control.bytes).unwrap().unwrap();
+			assert_eq!(control.to_rtmp_message().unwrap(), RtmpMessage::SetChunkSize { size });
+			receiver.set_max_chunk_size(size as usize).unwrap();
+			for (index, len) in [0, 0, size - 1, size, size + 1, 0].into_iter().enumerate() {
+				let message = MessagePayload {
+					timestamp: RtmpTimestamp::new(index as u32),
+					type_id: 18,
+					message_stream_id: 1,
+					data: Bytes::from(vec![index as u8; len as usize]),
+				};
+				let packet = serializer.serialize(&message, false, false).unwrap();
+				assert_eq!(receiver.get_next_message(&packet.bytes).unwrap(), Some(message));
+				assert_eq!(receiver.get_next_message(&[]).unwrap(), None);
+			}
+		}
+	}
 
 	/// A zero chunk size would never advance through a payload, so it is refused and the
 	/// serializer keeps its size.

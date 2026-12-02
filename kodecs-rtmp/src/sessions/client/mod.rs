@@ -22,6 +22,9 @@ use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
 use crate::messages::Amf0Message;
 use crate::messages::{RtmpMessage, UserControlEventType};
 use crate::sessions::StreamMetadata;
+use crate::sessions::capabilities::{
+	FOURCC_CAN_DECODE, FOURCC_CAN_FORWARD, parse_caps_ex, parse_fourcc_info_map, parse_fourcc_list,
+};
 use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 use std::collections::HashMap;
@@ -105,15 +108,8 @@ impl ClientSession {
 				None => break, // no more messages
 				Some(payload) => {
 					if let Some(amf0) = payload.amf0()? {
-						let mut events = match amf0 {
-							Amf0Message::Command {
-								name,
-								transaction_id,
-								object: _,
-								arguments,
-							} => self.handle_amf0_command(name, transaction_id, arguments, outbound_timestamp)?,
-							Amf0Message::Data(values) => self.handle_amf0_data(values, payload.message_stream_id)?,
-						};
+						let mut events =
+							self.handle_amf0_message(amf0, payload.message_stream_id, outbound_timestamp)?;
 						results.append(&mut events);
 						bytes_to_process = &[];
 						continue;
@@ -618,26 +614,32 @@ impl ClientSession {
 		Some(metadata)
 	}
 
-	fn handle_amf0_command(
+	fn handle_amf0_message(
 		&mut self,
-		name: &str,
-		transaction_id: f64,
-		additional_args: Values<'_>,
+		message: Amf0Message<'_>,
+		message_stream_id: u32,
 		outbound_timestamp: RtmpTimestamp,
 	) -> ClientResult {
-		match name {
-			"_result" => self.handle_amf0_command_success_result(transaction_id, additional_args, outbound_timestamp),
-			"_error" => self.handle_amf0_command_failed_result(transaction_id, additional_args),
-			"onStatus" => self.handle_on_status_command(additional_args),
-
-			_ => {
-				let event = ClientSessionEvent::UnhandleableAmf0Command {
-					command_name: name.to_owned(),
-					transaction_id,
-				};
-
-				Ok(vec![ClientSessionResult::RaisedEvent(event)])
-			}
+		match message {
+			Amf0Message::Data(values) => self.handle_amf0_data(values, message_stream_id),
+			Amf0Message::Command {
+				name,
+				transaction_id,
+				object,
+				arguments,
+			} => match name {
+				"_result" => {
+					self.handle_amf0_command_success_result(transaction_id, object, arguments, outbound_timestamp)
+				}
+				"_error" => self.handle_amf0_command_failed_result(transaction_id, arguments),
+				"onStatus" => self.handle_on_status_command(arguments),
+				_ => Ok(vec![ClientSessionResult::RaisedEvent(
+					ClientSessionEvent::UnhandleableAmf0Command {
+						command_name: name.to_owned(),
+						transaction_id,
+					},
+				)]),
+			},
 		}
 	}
 
@@ -665,6 +667,7 @@ impl ClientSession {
 	fn handle_amf0_command_success_result(
 		&mut self,
 		transaction_id: f64,
+		object: Value<'_>,
 		mut additional_args: Values<'_>,
 		outbound_timestamp: RtmpTimestamp,
 	) -> ClientResult {
@@ -679,6 +682,21 @@ impl ClientSession {
 
 		match outstanding_transaction {
 			OutstandingTransaction::ConnectionRequested => {
+				let (caps_ex, video_fourccs, audio_fourccs) =
+					object.get_object_properties().map_or((0, None, None), |properties| {
+						let advertised = |name| {
+							properties
+								.get(name)
+								.filter(|value| !matches!(value, Value::Null | Value::Undefined))
+						};
+						let accepted = FOURCC_CAN_DECODE | FOURCC_CAN_FORWARD;
+						let video = advertised("videoFourCcInfoMap")
+							.map(|value| parse_fourcc_info_map(value, accepted))
+							.or_else(|| advertised("fourCcList").map(parse_fourcc_list));
+						let audio =
+							advertised("audioFourCcInfoMap").map(|value| parse_fourcc_info_map(value, accepted));
+						(parse_caps_ex(properties), video, audio)
+					});
 				self.current_state = ClientState::Connected;
 
 				let message = RtmpMessage::WindowAcknowledgement {
@@ -686,7 +704,11 @@ impl ClientSession {
 				};
 				let payload = message.into_message_payload(outbound_timestamp, 0)?;
 				let packet = self.serializer.serialize(&payload, false, false)?;
-				let event = ClientSessionEvent::ConnectionRequestAccepted;
+				let event = ClientSessionEvent::ConnectionRequestAccepted {
+					caps_ex,
+					video_fourccs,
+					audio_fourccs,
+				};
 
 				let chunk_size_packet = self
 					.serializer

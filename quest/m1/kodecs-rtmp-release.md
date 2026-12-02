@@ -26,4 +26,3 @@ Public API: publishes the breaking `kodecs-rtmp` 0.2.0 release. Wire: none.
 ## Required
 
 - [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - dead API removal and shared connection plumbing
-- [kodecs-rtmp client capabilities](/quest/m1/kodecs-rtmp-client-caps.md) - exposes server Enhanced RTMP capabilities on `ConnectionRequestAccepted`
