@@ -516,8 +516,9 @@ impl SpsMetadata {
 			Ok(()) => sps.read_vui(&mut r, present),
 			Err(err) => Err(err),
 		};
-		if !present && let Err(err) = vui {
-			return Err(err);
+		match vui {
+			Err(err) if !present => return Err(err),
+			_ => {}
 		}
 		let mut width = 16 * sps.width_mbs;
 		let mut height = 16 * sps.height_mbs;
