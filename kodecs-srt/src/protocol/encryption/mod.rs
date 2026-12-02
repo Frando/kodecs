@@ -20,17 +20,24 @@ pub enum DecryptionError {
 }
 
 #[derive(Debug)]
-pub struct Decryption(Option<CipherSettings>);
+pub struct Decryption {
+	cipher: Option<CipherSettings>,
+	/// When the newest key refresh installed was sent, by the peer's clock.
+	last_refresh: Option<TimeStamp>,
+}
 
 impl Decryption {
-	pub fn new(settings: Option<CipherSettings>) -> Self {
-		Self(settings)
+	pub fn new(cipher: Option<CipherSettings>) -> Self {
+		Self {
+			cipher,
+			last_refresh: None,
+		}
 	}
 
 	/// Decrypts `packet` in place, returning the bytes it decrypted.
 	pub fn decrypt(&self, packet: &mut DataPacket) -> Result<usize, DecryptionError> {
 		use DecryptionError::*;
-		match (packet.encryption, &self.0) {
+		match (packet.encryption, &self.cipher) {
 			(DataEncryption::None, None) => Ok(0),
 			(DataEncryption::None, Some(_)) => Err(UnexpectedUnencryptedPacket),
 			(DataEncryption::Even | DataEncryption::Odd, None) => Err(UnexpectedEncryptedPacket),
@@ -47,14 +54,20 @@ impl Decryption {
 		}
 	}
 
-	/// Takes the keys a peer's key refresh request carries, returning the response that
-	/// acknowledges them.
+	/// Takes the keys a peer's key refresh request, sent at `sent`, carries, returning the
+	/// response that acknowledges them. A request sent before the newest one installed is a
+	/// late copy: it is acknowledged, but can't put back the keys the newer one replaced.
 	pub fn refresh_key_material(
 		&mut self,
+		sent: TimeStamp,
 		keying_material: KeyingMaterialMessage,
 	) -> Result<KeyingMaterialMessage, KeyMaterialError> {
-		let cipher = self.0.as_mut().ok_or(KeyMaterialError::NoKeys)?;
+		let cipher = self.cipher.as_mut().ok_or(KeyMaterialError::NoKeys)?;
+		if self.last_refresh.is_some_and(|last| sent < last) {
+			return Ok(keying_material);
+		}
 		cipher.stream_keys.refresh(&keying_material)?;
+		self.last_refresh = Some(sent);
 		Ok(keying_material)
 	}
 }

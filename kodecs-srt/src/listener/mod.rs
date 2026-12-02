@@ -51,9 +51,10 @@ pub struct MultiplexListener {
 	/// The key SYN cookies are hashed with, random per listener.
 	cookie_key: RandomState,
 	sessions: HashMap<SocketAddr, Session>,
-	/// The caller of each address's last ended session, while its cookie is still valid, so a
-	/// late copy of its conclusion can't open the session again.
-	retired: HashMap<SocketAddr, Retired>,
+	/// The callers of each address's ended sessions, each while its cookie is still valid, so a
+	/// late copy of a conclusion can't open its session again or displace a newer one. A
+	/// caller gets an entry only by completing a handshake, and keeps it two cookie buckets.
+	retired: HashMap<SocketAddr, Vec<Retired>>,
 	next_generation: u64,
 	stats: ListenerStatistics,
 	stats_timer: Timer,
@@ -178,13 +179,13 @@ impl MultiplexListener {
 					self.stats.rx_unsolicited += 1;
 					return Action::WaitForInput;
 				};
-				// The caller of the current or last session at this address, concluding again
-				// with another cookie, is a copy of a handshake already answered.
+				// The caller of the current or an ended session at this address, concluding
+				// again, is a copy of a handshake already answered.
 				if self.sessions.get(&from).is_some_and(|session| session.caller == caller)
 					|| self
 						.retired
 						.get(&from)
-						.is_some_and(|retired| retired.caller == caller && now < retired.until)
+						.is_some_and(|retired| retired.iter().any(|r| r.caller == caller && now < r.until))
 				{
 					self.stats.rx_unsolicited += 1;
 					return Action::WaitForInput;
@@ -258,13 +259,12 @@ impl MultiplexListener {
 	/// Remember an ended session's caller while its cookie is still accepted.
 	fn retire(&mut self, from: SocketAddr, session: Session, now: Instant) {
 		if now < session.cookie_expiry {
-			self.retired.insert(
-				from,
-				Retired {
-					caller: session.caller,
-					until: session.cookie_expiry,
-				},
-			);
+			let retired = self.retired.entry(from).or_default();
+			retired.retain(|retired| now < retired.until);
+			retired.push(Retired {
+				caller: session.caller,
+				until: session.cookie_expiry,
+			});
 		}
 	}
 
@@ -336,7 +336,10 @@ impl MultiplexListener {
 		for from in expired {
 			self.remove_session(from, now);
 		}
-		self.retired.retain(|_, retired| now < retired.until);
+		self.retired.retain(|_, retired| {
+			retired.retain(|retired| now < retired.until);
+			!retired.is_empty()
+		});
 
 		if self.stats_timer.check_expired(now).is_some() {
 			Action::UpdateStatistics(&self.stats)
@@ -705,8 +708,21 @@ mod test {
 		assert_ne!(new, old);
 		assert_ne!(request.local_socket_id, listener.settings.local_sockid);
 		// A late copy of the first caller's conclusion can't displace its replacement.
-		assert_eq!(packet(&mut listener, now, first), Action::WaitForInput);
+		assert_eq!(packet(&mut listener, now, first.clone()), Action::WaitForInput);
 		open(&mut listener, now, new);
+
+		// Nor that of a replacement's replacement.
+		let cookie = induce_as(&mut listener, now, SocketId(17));
+		let third = HandshakeControlInfo {
+			socket_id: SocketId(17),
+			init_seq_num: SeqNumber(80),
+			..test_conclusion(cookie)
+		};
+		assert_matches!(
+			packet(&mut listener, now, build_hs_pack(third)),
+			Action::RequestAccess(..)
+		);
+		assert_eq!(packet(&mut listener, now, first), Action::WaitForInput);
 	}
 
 	/// A restart's cookie doesn't depend on the session it replaces, so it still opens a session

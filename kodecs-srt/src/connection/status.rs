@@ -42,6 +42,11 @@ impl ConnectionStatus {
 		matches!(self.connection, Status::Closed)
 	}
 
+	/// Whether the data stream ended and the sender is flushing what it holds.
+	pub fn is_sender_closing(&self) -> bool {
+		matches!(self.sender, Status::Shutdown(_) | Status::Drain(_))
+	}
+
 	pub fn on_data_stream_closed(&mut self, now: Instant) {
 		use Status::*;
 		if let Open(timeout) = self.sender {

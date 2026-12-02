@@ -488,7 +488,7 @@ impl DuplexConnection {
 			// error only when a file transfer fails, so live mode has nothing to do for either.
 			CongestionWarning | PeerError(_) => self.warn(now, "ignored control", &control),
 			// TODO: case UMSG_EXT: // 0x7FFF - reserved and user defined messages
-			Srt(s) => self.handle_srt_control_packet(now, s),
+			Srt(s) => self.handle_srt_control_packet(now, control.timestamp, s),
 		}
 	}
 
@@ -498,7 +498,7 @@ impl DuplexConnection {
 		}
 	}
 
-	fn handle_srt_control_packet(&mut self, now: Instant, pack: SrtControlPacket) {
+	fn handle_srt_control_packet(&mut self, now: Instant, sent: TimeStamp, pack: SrtControlPacket) {
 		use self::SrtControlPacket::*;
 		match pack {
 			HandshakeRequest(_) | HandshakeResponse(_) => self.warn(now, "handshake", &pack),
@@ -508,7 +508,9 @@ impl DuplexConnection {
 					.cipher
 					.as_ref()
 					.is_some_and(|c| c.direction == MediaDirection::Send) => {}
-			KeyRefreshRequest(keying_material) => self.receiver().handle_key_refresh_request(now, *keying_material),
+			KeyRefreshRequest(keying_material) => {
+				self.receiver().handle_key_refresh_request(now, sent, *keying_material)
+			}
 			KeyRefreshResponse(keying_material) => self.sender().handle_key_refresh_response(*keying_material),
 			Reject | StreamId(_) => self.warn(now, "unexpected SRT control", &pack),
 		}

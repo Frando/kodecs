@@ -148,10 +148,14 @@ impl<'a> ReceiverContext<'a> {
 				use DataPacketAction::*;
 				match action {
 					ReceivedWithLoss(loss_list) => {
-						self.stats.rx_loss_data += loss_list
+						let lost = loss_list
 							.iter_ranges()
 							.map(|(first, last)| u64::from(last - first) + 1)
 							.sum::<u64>();
+						self.stats.rx_loss_data += lost;
+						// The lost packets' size is unknown, so estimate it from the mean so far.
+						let mean = self.stats.rx_unique_bytes / self.stats.rx_unique_data.max(1);
+						self.stats.rx_loss_bytes += lost * mean;
 						self.output.send_control(now, Nak(loss_list));
 					}
 					ReceivedWithLightAck { light_ack, .. } => {
@@ -214,8 +218,13 @@ impl<'a> ReceiverContext<'a> {
 
 	/// Takes the peer's new keys and acknowledges them. Keys that fail to unwrap go
 	/// unacknowledged, so the peer keeps announcing them.
-	pub fn handle_key_refresh_request(&mut self, now: Instant, keying_material: KeyingMaterialMessage) {
-		if let Ok(response) = self.receiver.decryption.refresh_key_material(keying_material) {
+	pub fn handle_key_refresh_request(
+		&mut self,
+		now: Instant,
+		sent: TimeStamp,
+		keying_material: KeyingMaterialMessage,
+	) {
+		if let Ok(response) = self.receiver.decryption.refresh_key_material(sent, keying_material) {
 			self.output.send_control(
 				now,
 				ControlTypes::Srt(SrtControlPacket::KeyRefreshResponse(Box::new(response))),

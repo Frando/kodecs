@@ -3,6 +3,7 @@
 use std::{
 	cmp::{max, min},
 	net::SocketAddr,
+	time::Duration,
 };
 
 use kio::clock::Instant;
@@ -36,6 +37,12 @@ fn payload_size(settings: &ConnInitSettings, mss: PacketSize) -> PacketSize {
 		PacketSize(0) => available,
 		limit => min(limit, available),
 	}
+}
+
+/// A latency as the handshake carries it, in 16-bit milliseconds, so both sides run with the
+/// latency the wire says even when `ConnInitSettings` was built without validation.
+fn wire_latency(latency: Duration) -> Duration {
+	min(latency, MAX_LATENCY)
 }
 
 fn handshake_flags(settings: &ConnInitSettings) -> SrtShakeFlags {
@@ -127,8 +134,8 @@ pub fn gen_access_control_response(
 	};
 
 	let rtt = now - induction_time;
-	let send_latency = max(settings.send_latency, hs.recv_latency);
-	let recv_latency = max(settings.recv_latency, hs.send_latency);
+	let send_latency = max(wire_latency(settings.send_latency), hs.recv_latency);
+	let recv_latency = max(wire_latency(settings.recv_latency), hs.send_latency);
 
 	GenHsv5Result::Accept(
 		HandshakeVsInfo::V5(HsV5Info {
@@ -203,8 +210,8 @@ pub fn start_hsv5_initiation(
 			ext_hs: Some(SrtControlPacket::HandshakeRequest(SrtHandshake {
 				version: SrtVersion::CURRENT,
 				flags: handshake_flags(&settings),
-				send_latency: settings.send_latency,
-				recv_latency: settings.recv_latency,
+				send_latency: wire_latency(settings.send_latency),
+				recv_latency: wire_latency(settings.recv_latency),
 			})),
 			ext_km: sent_keys
 				.clone()
@@ -276,8 +283,8 @@ impl StartedInitiator {
 			max_flow_size: min(self.settings.max_flow_size, response.max_flow_size),
 			max_payload_size: payload_size(&self.settings, response.max_packet_size),
 			max_recv_payload_size: segment_payload_size(&self.settings, response.max_packet_size),
-			send_tsbpd_latency: max(self.settings.send_latency, hs.recv_latency),
-			recv_tsbpd_latency: max(self.settings.recv_latency, hs.send_latency),
+			send_tsbpd_latency: max(wire_latency(self.settings.send_latency), hs.recv_latency),
+			recv_tsbpd_latency: max(wire_latency(self.settings.recv_latency), hs.send_latency),
 			bandwidth: self.settings.bandwidth,
 			local_sockid: self.settings.local_sockid,
 			recv_buffer_size: self.settings.recv_buffer_size,

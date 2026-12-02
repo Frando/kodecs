@@ -135,7 +135,9 @@ impl<'a> SenderContext<'a> {
 				recovered: _,
 				send_ack2,
 			}) => {
-				// TODO: add received and recovered to connection statistics
+				if let Some(stats) = ack.statistics() {
+					self.sender.send_buffer.apply_credit(stats.buffer_available);
+				}
 				if let Some(full_ack) = send_ack2 {
 					self.output.send_control(now, ControlTypes::Ack2(full_ack))
 				}
@@ -183,7 +185,10 @@ impl<'a> SenderContext<'a> {
 	pub fn on_snd_event(&mut self, now: Instant, elapsed_periods: u32) {
 		use SenderAction::*;
 		let ts_now = self.sender.time_base.timestamp_from(now);
-		let actions = self.sender.send_buffer.next_snd_actions(ts_now, elapsed_periods);
+		let actions =
+			self.sender
+				.send_buffer
+				.next_snd_actions(ts_now, elapsed_periods, self.status.is_sender_closing());
 		for action in actions {
 			match action {
 				Close => {
@@ -212,7 +217,10 @@ impl<'a> SenderContext<'a> {
 					self.stats.tx_retransmit_data += 1;
 					self.output.send_data(now, d);
 				}
-				Drop(_) => {}
+				Drop(range, bytes) => {
+					self.stats.tx_dropped_data += u64::from(range.end - range.start);
+					self.stats.tx_dropped_bytes += bytes.0;
+				}
 				WaitForInput => {
 					break;
 				}
