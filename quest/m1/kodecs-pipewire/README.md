@@ -4,7 +4,7 @@
 
 `kodecs-pipewire` is a single Linux-only workspace crate in `moq-dev/kodecs` (empty stub off Linux) that folds a trimmed `pipewire-rs` 0.10 + `libspa` 0.10 API into one zero-build-dep crate, loading `libpipewire-0.3.so.0` at runtime via `dlopen` and implementing the required SPA inline helpers in pure Rust. Downstream callers (including `moq-dev/moq`'s `moq-video` screen/camera capture and Linux audio streaming) compile with no `libpipewire-0.3-dev`, `libclang`, `bindgen`, or C compiler, ship binaries with no `NEEDED libpipewire-0.3.so.0`, degrade cleanly when `libpipewire-0.3.so.0` is absent, and pass real private-daemon tests in Linux `just ci`.
 
-Non-goals: porting unused `pipewire-rs` server, filter, link, metadata, or MIDI modules; implementing the PipeWire native wire protocol from scratch; `moq-dev/moq`'s migration from upstream `pipewire` to `kodecs-pipewire` (planned in `moq-dev/moq`'s quest tree).
+Non-goals: porting unused `pipewire-rs` server, filter, link, or MIDI modules; implementing the PipeWire native wire protocol from scratch; `moq-dev/moq`'s migration from upstream `pipewire` to `kodecs-pipewire` (planned in `moq-dev/moq`'s quest tree).
 
 ## Plan
 
