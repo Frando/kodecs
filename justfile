@@ -102,7 +102,8 @@ fuzz *args:
 	fi
 	mkdir -p "$dir"/corpus/"$target"
 
-	fuzz_command=(nix develop .#fuzz --command cargo fuzz)
+	# Cargo can find an installed subcommand in CARGO_HOME/bin before searching PATH.
+	fuzz_command=(nix develop .#fuzz --command cargo-fuzz)
 	if command -v cygpath > /dev/null; then
 		# Windows: PATH needs the POSIX form, and MSVC links libFuzzer only against Visual
 		# Studio's AddressSanitizer runtime, even with `-s none`.
