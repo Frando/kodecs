@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was `error`; an error level wins over any code, a start code included.
 - A repeated `NetStream.Publish.Start` while publishing is a no-op instead of a session
   error.
+- `ClientSessionEvent::ConnectionRequestAccepted` is now a struct variant with
+  the server's Enhanced RTMP `caps_ex`, `video_fourccs`, and `audio_fourccs`.
+  See [MIGRATE.md](MIGRATE.md) for how to update match arms.
+
+### Fixed
+
+- The chunk writer sends a header for a message with an empty payload.
+- Encoding or decoding a `SetChunkSize` control message rejects zero, matching the chunk codec.
 
 ## [0.1.0]
 

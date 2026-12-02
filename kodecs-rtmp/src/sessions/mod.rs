@@ -12,9 +12,11 @@ being managed (in any direction) each connection should have its own, distinct, 
 It is also expected that a session has been created *after* handshaking has been completed.
 */
 
+mod capabilities;
 mod client;
 mod server;
 
+pub use self::capabilities::FourCcSupport;
 pub use self::client::ClientSession;
 pub use self::client::ClientSessionConfig;
 pub use self::client::ClientSessionError;
@@ -23,7 +25,6 @@ pub use self::client::ClientSessionResult;
 pub use self::client::ClientState;
 pub use self::client::PublishRequestType;
 
-pub use self::server::FourCcSupport;
 pub use self::server::PlayStartValue;
 pub use self::server::PublishMode;
 pub use self::server::ServerSession;

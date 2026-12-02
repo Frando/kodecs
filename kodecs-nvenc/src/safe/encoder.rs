@@ -10,7 +10,7 @@ use cudarc::driver::CudaContext;
 
 use super::{
 	api::{self, EncodeAPI, LoadError},
-	result::{EncodeError, ErrorKind},
+	result::{EncodeError, ErrorKind, StatusExt},
 	session::Session,
 };
 use crate::sys::nvEncodeAPI::{
