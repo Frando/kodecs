@@ -242,6 +242,7 @@
       "original": {
         "owner": "kixel-ai",
         "repo": "swole",
+        "rev": "325c12c84fdf0bfb67b505184e5d72a53a89dabd",
         "type": "github"
       }
     },

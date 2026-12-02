@@ -27,11 +27,10 @@
       url = "github:kixel-ai/quest";
       inputs.flake-utils.follows = "flake-utils";
     };
-    # swole, the runner `just bench` times and counts each bench under; its harness crate
-    # must be the same release. No `quest` follows: swole's nixpkgs pins the Valgrind its
-    # counts depend on, so a bump of kodecs's quest must not move it.
+    # Pin the CLI to the 0.1.0 release commit. Update it with the harness in Cargo.lock
+    # so they speak the same protocol. Swole keeps its own nixpkgs for Valgrind.
     swole = {
-      url = "github:kixel-ai/swole";
+      url = "github:kixel-ai/swole/325c12c84fdf0bfb67b505184e5d72a53a89dabd";
       inputs.flake-utils.follows = "flake-utils";
     };
   };
@@ -97,10 +96,47 @@
           url = "https://opus-codec.org/static/testvectors/opus_testvectors-rfc8251.tar.gz";
           hash = "sha256-nywaHvTvy1wbHJEStaTB+KmLGs/3qmEqNQ5O167FgeM=";
         };
+
+        dev-shell =
+          extraPackages:
+          pkgs.mkShell {
+            packages = [
+              rust-toolchain
+              quest-cli
+              pkgs.just
+              pkgs.cargo-shear
+              pkgs.cargo-sort
+              pkgs.cargo-semver-checks
+              pkgs.release-plz
+            ] ++ extraPackages;
+
+            # kodecs-opus-harness's tests, fuzz target, and benches read these, and fail without them.
+            KODECS_LIBOPUS_1_3_1 = "${libopus-1_3_1}/lib/libopus${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
+            KODECS_LIBOPUS_1_6_1 = "${libopus-1_6_1}/lib/libopus${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
+            KODECS_OPUS_COMPARE = "${libopus-1_3_1}/bin/opus_compare";
+            KODECS_OPUS_TESTVECTORS = "${opus-testvectors}";
+
+            # The pinned toolchain goes on PATH ahead of the Cargo shim `mbx setup`
+            # installs, so put the shim back in front: a bare `cargo` here then
+            # reaches the shared mbx cache, as it does in moq-dev/moq's shell.
+            shellHook = ''
+              status=$(mbx setup --status 2>/dev/null || true)
+              shim=$(printf '%s\n' "$status" | sed -n '1s/.*: //p')
+              if [ -x "$shim" ]; then
+                export PATH="$(dirname "$shim"):$PATH"
+              fi
+
+              # Skills invoke quest directly, so keep it ahead of host installs.
+              export PATH="${quest-cli}/bin:$PATH"
+            '';
+          };
       in
       {
         # The quest CLI alone, to validate the tree without the full shell.
         packages.quest = quest-cli;
+
+        devShells.default = dev-shell [ ];
+        devShells.bench = dev-shell [ swole.packages.${system}.default ];
 
         # `just verify`'s Verus, on its own pinned toolchain (nix/verus.nix), so the
         # default shell never fetches it. Verus releases only for Linux; elsewhere the
@@ -123,39 +159,6 @@
                 exit 1
               '';
             };
-
-        devShells.default = pkgs.mkShell {
-          packages = [
-            rust-toolchain
-            quest-cli
-            pkgs.just
-            pkgs.cargo-shear
-            pkgs.cargo-sort
-            pkgs.cargo-semver-checks
-            pkgs.release-plz
-            swole.packages.${system}.default
-          ];
-
-          # kodecs-opus-harness's tests, fuzz target, and benches read these, and fail without them.
-          KODECS_LIBOPUS_1_3_1 = "${libopus-1_3_1}/lib/libopus${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
-          KODECS_LIBOPUS_1_6_1 = "${libopus-1_6_1}/lib/libopus${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
-          KODECS_OPUS_COMPARE = "${libopus-1_3_1}/bin/opus_compare";
-          KODECS_OPUS_TESTVECTORS = "${opus-testvectors}";
-
-          # The pinned toolchain goes on PATH ahead of the Cargo shim `mbx setup`
-          # installs, so put the shim back in front: a bare `cargo` here then
-          # reaches the shared mbx cache, as it does in moq-dev/moq's shell.
-          shellHook = ''
-            status=$(mbx setup --status 2>/dev/null || true)
-            shim=$(printf '%s\n' "$status" | sed -n '1s/.*: //p')
-            if [ -x "$shim" ]; then
-              export PATH="$(dirname "$shim"):$PATH"
-            fi
-
-            # Skills invoke quest directly, so keep it ahead of host installs.
-            export PATH="${quest-cli}/bin:$PATH"
-          '';
-        };
       }
     );
 }

@@ -110,7 +110,6 @@ jobs:
           if [[ -n $BENCH_BASE ]]; then
             base+=("$BENCH_BASE")
           fi
-          # The Opus harness loads the libopus libraries exported by the dev shell.
           exec nix develop --command just bench "${base[@]}" --report "$RUNNER_TEMP/bench.json" \
             -- --workspace --benches --all-features --locked
 
