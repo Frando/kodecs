@@ -18,14 +18,10 @@ pub enum ConnectError {
 	ControlExpected(DataPacket),
 	HandshakeExpected(ControlTypes),
 	InductionExpected(HandshakeControlInfo),
-	WavehandExpected(HandshakeControlInfo),
-	AgreementExpected(HandshakeControlInfo),
 	UnexpectedHost(SocketAddr, SocketAddr),
 	ConclusionExpected(HandshakeControlInfo),
 	UnsupportedProtocolVersion(u32),
 	InvalidHandshakeCookie(i32, i32),
-	RendezvousExpected(HandshakeControlInfo),
-	CookiesMatched(i32),
 	ExpectedHsReq,
 	ExpectedHsResp,
 	ExpectedExtFlags,
@@ -107,8 +103,6 @@ impl fmt::Display for ConnectError {
 			ControlExpected(pack) => write!(f, "Expected Control packet, found {pack:?}"),
 			HandshakeExpected(got) => write!(f, "Expected Handshake packet, found: {got:?}"),
 			InductionExpected(got) => write!(f, "Expected Induction (1) packet, found: {got:?}"),
-			WavehandExpected(got) => write!(f, "Expected Waveahand (0) packet, found: {got:?}"),
-			AgreementExpected(got) => write!(f, "Expected Agreement (-2) packet, found: {got:?}"),
 			UnexpectedHost(host, got) => {
 				write!(f, "Expected packets from different host, expected: {host} found: {got}")
 			}
@@ -121,11 +115,6 @@ impl fmt::Display for ConnectError {
 			InvalidHandshakeCookie(expected, got) => {
 				write!(f, "Received invalid cookie, expected {expected}, got {got}")
 			}
-			RendezvousExpected(got) => write!(f, "Expected rendezvous packet, got {got:?}"),
-			CookiesMatched(cookie) => write!(
-				f,
-				"Cookies matched, waiting for a new cookie to resolve contest. Cookie: {cookie}"
-			),
 			ExpectedHsReq => write!(f, "Responder got handshake flags, but expected request, not response"),
 			ExpectedHsResp => write!(f, "Initiator got handshake flags, but expected response, not request"),
 			ExpectedExtFlags => write!(f, "Responder expected handshake flags, but got none"),

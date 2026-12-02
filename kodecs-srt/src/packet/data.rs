@@ -1,4 +1,3 @@
-use std::cmp::min;
 use std::{convert::TryFrom, fmt};
 
 use bitflags::bitflags;
@@ -161,7 +160,7 @@ impl fmt::Debug for DataPacket {
 	fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
 		write!(
 			f,
-			"{{DATA sn={} loc={:?} enc={:?} re={:?} msgno={} ts={:?} dst={:?} payload=[len={}, start={:?}]}}",
+			"{{DATA sn={} loc={:?} enc={:?} re={:?} msgno={} ts={:?} dst={:?} payload=[len={}]}}",
 			self.seq_number.0,
 			self.message_loc,
 			self.encryption,
@@ -170,7 +169,6 @@ impl fmt::Debug for DataPacket {
 			self.timestamp,
 			self.dest_sockid,
 			self.payload.len(),
-			self.payload.slice(..min(8, self.payload.len())),
 		)
 	}
 }

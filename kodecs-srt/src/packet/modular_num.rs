@@ -38,7 +38,7 @@ macro_rules! modular_num_impls {
                 $x(from % $x::MAX)
             }
             pub fn new(from: $type) -> Result<$x, $crate::packet::modular_num::OutOfRangeError> {
-                if from > $x::MAX {
+                if from >= $x::MAX {
                     Err($crate::packet::modular_num::OutOfRangeError(stringify!($x)))
                 } else {
                     Ok($x(from))
@@ -168,6 +168,8 @@ mod tests {
 		// shouldn't be truncated, first bit is zero
 		assert_eq!(SeqNumber::new(1_687_761_238).unwrap().as_raw(), 1_687_761_238);
 		assert!(SeqNumber::new(1_687_761_239 | 1 << 31).is_err());
+		assert!(SeqNumber::new(SeqNumber::MAX).is_err(), "the modulus doesn't fit");
+		assert!(SeqNumber::new(SeqNumber::MAX - 1).is_ok());
 	}
 
 	#[test]

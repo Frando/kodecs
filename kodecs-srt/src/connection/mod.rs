@@ -1,7 +1,13 @@
 pub mod status;
 pub use status::*;
 
-use std::{convert::TryFrom, fmt::Debug, io, net::SocketAddr, time::Duration};
+use std::{
+	convert::TryFrom,
+	fmt::{self, Debug},
+	io,
+	net::SocketAddr,
+	time::Duration,
+};
 
 use kio::clock::Instant;
 
@@ -51,6 +57,10 @@ pub struct ConnectionSettings {
 	/// The largest payload a data packet carries, which splits larger messages
 	pub max_payload_size: PacketSize,
 
+	/// The largest payload the peer may send: the negotiated MSS less the headers. A larger
+	/// data packet is refused before it is decrypted or buffered.
+	pub max_recv_payload_size: PacketSize,
+
 	/// The maximum flow size
 	pub max_flow_size: PacketCount,
 
@@ -92,7 +102,7 @@ pub struct DuplexConnection {
 	status: ConnectionStatus,
 }
 
-#[derive(Debug, Clone, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub enum Action<'a> {
 	ReleaseData((Instant, Bytes)),
 	SendPacket((Packet, SocketAddr)),
@@ -101,7 +111,6 @@ pub enum Action<'a> {
 	Close,
 }
 
-#[derive(Debug)]
 pub enum Input {
 	Data(Option<(Instant, Bytes)>),
 	Packet(ReceivePacketResult),
@@ -109,6 +118,40 @@ pub enum Input {
 	PacketSent,
 	StatisticsUpdated,
 	Timer,
+}
+
+/// Media as logs show it: its time and length, never its bytes.
+struct Media<'a>(&'a (Instant, Bytes));
+
+impl Debug for Media<'_> {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "{:?} {} bytes", self.0.0, self.0.1.len())
+	}
+}
+
+impl Debug for Input {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Input::Data(data) => f.debug_tuple("Data").field(&data.as_ref().map(Media)).finish(),
+			Input::Packet(packet) => f.debug_tuple("Packet").field(packet).finish(),
+			Input::DataReleased => f.write_str("DataReleased"),
+			Input::PacketSent => f.write_str("PacketSent"),
+			Input::StatisticsUpdated => f.write_str("StatisticsUpdated"),
+			Input::Timer => f.write_str("Timer"),
+		}
+	}
+}
+
+impl Debug for Action<'_> {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Action::ReleaseData(data) => f.debug_tuple("ReleaseData").field(&Media(data)).finish(),
+			Action::SendPacket(packet) => f.debug_tuple("SendPacket").field(packet).finish(),
+			Action::UpdateStatistics(stats) => f.debug_tuple("UpdateStatistics").field(stats).finish(),
+			Action::WaitForData(wait) => f.debug_tuple("WaitForData").field(wait).finish(),
+			Action::Close => f.write_str("Close"),
+		}
+	}
 }
 
 impl DuplexConnection {
@@ -214,7 +257,7 @@ impl DuplexConnection {
 			self.stats.record_receiver_drops(self.receiver.arq.permanent_drops());
 			match result {
 				Ok(Some(data)) => {
-					self.debug(now, "output", &data);
+					self.debug(now, "output", &Media(&data));
 					return Some(data);
 				}
 				Err(error) => {
@@ -260,6 +303,8 @@ impl DuplexConnection {
 		&self.stats
 	}
 
+	/// Run the timers due at `now` and return [`next_timer`](Self::next_timer) for a driver with
+	/// room for released data; one without room asks `next_timer(now, false)` instead.
 	pub fn check_timers(&mut self, now: Instant) -> Instant {
 		if !self.is_open() {
 			return now;
@@ -313,7 +358,7 @@ impl DuplexConnection {
 		if !self.is_open() || self.status.local_drain_deadline().is_some() {
 			return;
 		}
-		self.debug(now, "input", &data);
+		self.debug(now, "input", &data.as_ref().map(Media));
 		match data {
 			Some(_)
 				if self
@@ -431,7 +476,7 @@ impl DuplexConnection {
 			// sender-responsible packets
 			Ack(ack) => self.sender().handle_ack_packet(now, ack),
 			DropRequest { range, .. } => self.receiver().handle_drop_request(now, range),
-			Handshake(shake) => self.handle_handshake_packet(now, shake),
+			Handshake(_) => self.handle_handshake_packet(now),
 			Nak(nak) => self.sender().handle_nak_packet(now, nak),
 			// receiver-responsible
 			Ack2(seq_num) => self.receiver().handle_ack2_packet(now, seq_num),
@@ -447,8 +492,8 @@ impl DuplexConnection {
 		}
 	}
 
-	fn handle_handshake_packet(&mut self, now: Instant, handshake: HandshakeControlInfo) {
-		if let Some(control) = self.handshake.handle_handshake(handshake) {
+	fn handle_handshake_packet(&mut self, now: Instant) {
+		if let Some(control) = self.handshake.handle_handshake() {
 			self.output.send_control(now, control);
 		}
 	}
@@ -554,6 +599,7 @@ mod duplex_connection {
 				rtt: Duration::default(),
 				init_seq_num: SeqNumber::new_truncate(0),
 				max_payload_size: PacketSize(1316),
+				max_recv_payload_size: PacketSize(1456),
 				max_flow_size: PacketCount(8192),
 				send_tsbpd_latency: TSBPD,
 				recv_tsbpd_latency: TSBPD,
@@ -694,6 +740,19 @@ mod duplex_connection {
 			assert_eq!(c.statistics().rx_belated_data, 1);
 			assert_eq!(c.statistics().rx_dropped_data, if repair { 0 } else { 2 });
 		}
+	}
+
+	/// A data packet larger than the negotiated MSS allows is refused before it takes a slot.
+	#[test]
+	fn an_oversized_payload_is_refused() {
+		let now = Instant::ZERO;
+		let mut c = DuplexConnection::new(new_connection(now));
+		static OVERSIZED: [u8; 1457] = [0; 1457];
+		c.handle_packet_input(now, Ok(media(SeqNumber(0), &OVERSIZED)));
+		assert_eq!(c.statistics().rx_rejected_data, 1);
+		assert_eq!(c.statistics().rx_unique_data, 0);
+		c.handle_packet_input(now, Ok(media(SeqNumber(0), &OVERSIZED[..1456])));
+		assert_eq!(c.statistics().rx_unique_data, 1);
 	}
 
 	#[test]

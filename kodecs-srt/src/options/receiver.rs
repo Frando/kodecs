@@ -65,14 +65,6 @@ pub struct Receiver {
 	/// Flight Flag size).
 	pub buffer_size: ByteCount,
 
-	/// SRTO_NAKREPORT
-	/// When set to true, every report for a detected loss will be repeated when the timeout for the
-	/// expected retransmission of this loss has expired and the missing packet still wasn't
-	/// recovered, or wasn't conditionally dropped (see SRTO_TLPKTDROP).
-	///
-	/// The default is true for Live mode
-	pub nak_report: bool,
-
 	///SRTO_TLPKTDROP
 	/// Too-late Packet Drop. When enabled on receiver, it skips missing packets that have not been
 	/// delivered in time and delivers the subsequent packets to the application when their
@@ -93,7 +85,6 @@ impl Default for Receiver {
 			latency: Duration::from_millis(120),
 			reorder_tolerance_max: PacketCount(0),
 			buffer_size: ByteCount(8192 * 1500),
-			nak_report: true,
 			too_late_packet_drop: true,
 			drift_tracer: false,
 		}
@@ -107,6 +98,8 @@ impl Validation for Receiver {
 		use OptionsError::*;
 		if self.buffer_size < ByteCount(46592) {
 			Err(ReceiveBufferMin(self.buffer_size))
+		} else if self.latency > MAX_LATENCY {
+			Err(LatencyOutOfRange(self.latency))
 		} else {
 			Ok(())
 		}
@@ -127,5 +120,17 @@ mod tests {
 		};
 
 		assert_eq!(result.try_validate(), Err(ReceiveBufferMin(ByteCount(46591))));
+
+		let latency = MAX_LATENCY + Duration::from_millis(1);
+		let result = Receiver {
+			latency,
+			..Default::default()
+		};
+		assert_eq!(result.try_validate(), Err(LatencyOutOfRange(latency)));
+		let result = Receiver {
+			latency: MAX_LATENCY,
+			..Default::default()
+		};
+		assert!(result.try_validate().is_ok());
 	}
 }

@@ -36,6 +36,7 @@ fn timestamp_rollover() {
 		rtt: Duration::default(),
 		init_seq_num: init_seqnum,
 		max_payload_size: PacketSize(1316),
+		max_recv_payload_size: PacketSize(1456),
 		max_flow_size: PacketCount(8192),
 		send_tsbpd_latency: Duration::from_millis(20),
 		recv_tsbpd_latency: Duration::from_millis(20),
@@ -59,6 +60,7 @@ fn timestamp_rollover() {
 		rtt: Duration::default(),
 		init_seq_num: init_seqnum,
 		max_payload_size: PacketSize(1316),
+		max_recv_payload_size: PacketSize(1456),
 		max_flow_size: PacketCount(8192),
 
 		send_tsbpd_latency: Duration::from_millis(20),

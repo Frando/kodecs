@@ -16,6 +16,7 @@ it in tests.
 - Rendezvous, file-mode congestion control, packet filters, socket groups, and the URI,
   bind, caller, and listener option builders. A peer asking for any of them is refused
   with libsrt's reject reason.
+- The `drop_delay`, `nak_report`, and `min_version` options, which nothing read.
 
 ### Fixed
 
@@ -38,9 +39,35 @@ it in tests.
 - Every access control answer ends its handshake: a conclusion without a handshake
   request is refused as rogue rather than left pending, and a verdict arriving after its
   address's session reopened no longer panics.
+- The receive buffer is one window, as in libsrt 1.5.6. A forward packet past it is
+  refused while buffered media drains, and closes an empty window when late drop is on.
+- A data packet larger than the negotiated MSS allows is refused before it is buffered.
+- A listener's handshake response advertises the latency both sides settle on, and times
+  the connection from the conclusion's arrival rather than access control's answer.
+- An empty stream id sends no SID extension.
+- Each listener session has its own socket id, so the listener's, which any induction
+  reveals, reaches no connection. A caller restarting from the same address replaces its
+  old session, and an ended session's conclusion can't reopen it while its cookie lasts.
+- On the peer idle timeout, or after a SHUTDOWN, a connection keeps releasing media it
+  already received, for up to twice the receive latency, instead of closing at once.
+- A sender keeps its last packet until it is acknowledged or the drain deadline passes,
+  and doesn't wake its pacing timer behind a full flow window.
+- Loss statistics count packets, not NAK ranges, and an ACK2 measures its RTT once.
+- Debug logs show media's time and length, not its bytes.
+- Latencies above the handshake's 65,535 ms and a zero peer idle timeout are refused.
 
 ### Changed
 
 - `Connect::new` takes a `StreamId`, so a stream id over 512 bytes can't be sent.
 - `DuplexConnection::next_timer` takes whether the driver has room for released data, so
   a driver waiting for that room isn't woken by the message it can't take yet.
+- `ConnInitSettings` is built with `TryFrom<SocketOptions>`, which validates the options.
+- A listener's `SessionId` carries a generation, so a late answer for an earlier handshake
+  from the same address is ignored.
+- An encrypted connection carries media one way, chosen by `KeySettings::direction`;
+  plaintext connections stay duplex. Packets are encrypted on their first send and
+  retransmitted as that ciphertext, and the connection closes before a key could repeat a
+  packet sequence number.
+- Local too-late drop is advertised on its own setting, and the sender drops late packets
+  only when the peer receives with too-late drop.
+- The peer idle timeout governs both the listener's route and the connection.

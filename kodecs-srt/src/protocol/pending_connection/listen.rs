@@ -34,7 +34,8 @@ pub struct ConclusionWaitState {
 )]
 enum ListenState {
 	ConclusionWait(ConclusionWaitState),
-	AccessControlRequested(ConclusionWaitState, TimeStamp, HandshakeControlInfo, HsV5Info),
+	/// Waiting on access control for a conclusion that arrived at the `Instant`.
+	AccessControlRequested(ConclusionWaitState, TimeStamp, HandshakeControlInfo, HsV5Info, Instant),
 }
 
 /// The answer to an induction from `shake`: upgrade it to HSv5 and hand back `cookie`.
@@ -97,18 +98,18 @@ impl Listen {
 		}
 	}
 
-	pub fn handle_access_control_response(
-		&mut self,
-		now: Instant,
-		response: AccessControlResponse,
-	) -> ConnectionResult {
+	/// The connection's clock and first RTT come from when the conclusion arrived, not from how
+	/// long access control took.
+	pub fn handle_access_control_response(&mut self, response: AccessControlResponse) -> ConnectionResult {
 		match self.state.clone() {
 			// TODO: something other than ExpectedHsReq
 			ConclusionWait(_) => NotHandled(ConnectError::ExpectedHsReq),
-			AccessControlRequested(state, timestamp, shake, info) => {
+			AccessControlRequested(state, timestamp, shake, info, arrived) => {
 				use AccessControlResponse::*;
 				match response {
-					Accepted(key_settings) => self.accept_connection(now, &state, timestamp, shake, info, key_settings),
+					Accepted(key_settings) => {
+						self.accept_connection(arrived, &state, timestamp, shake, info, key_settings)
+					}
 					Rejected(rr) => self.make_rejection(&shake, state.from, timestamp, ConnectionReject::Rejecting(rr)),
 					Dropped => self.make_rejection(
 						&shake,
@@ -126,7 +127,7 @@ impl Listen {
 			(ConclusionWait(state), ControlTypes::Handshake(shake)) => {
 				self.wait_for_conclusion(now, from, control.timestamp, state, shake)
 			}
-			(AccessControlRequested(_, _, _, _), _) => NotHandled(ConnectError::ExpectedAccessControlResponse),
+			(AccessControlRequested(..), _) => NotHandled(ConnectError::ExpectedAccessControlResponse),
 			(ConclusionWait(_), control_type) => NotHandled(ConnectError::HandshakeExpected(control_type)),
 		}
 	}
@@ -174,7 +175,7 @@ impl Listen {
 				}
 
 				if self.enable_access_control {
-					self.request_access(from, timestamp, state, shake, incoming)
+					self.request_access(now, from, timestamp, state, shake, incoming)
 				} else {
 					self.accept_connection(now, &state, timestamp, shake, incoming, None)
 				}
@@ -189,6 +190,7 @@ impl Listen {
 
 	fn request_access(
 		&mut self,
+		now: Instant,
 		remote: SocketAddr,
 		timestamp: TimeStamp,
 		state: ConclusionWaitState,
@@ -205,7 +207,7 @@ impl Listen {
 		};
 		let remote_socket_id = shake.socket_id;
 
-		self.state = AccessControlRequested(state, timestamp, shake, incoming);
+		self.state = AccessControlRequested(state, timestamp, shake, incoming, now);
 
 		RequestAccess(AccessControlRequest {
 			local_socket_id: self.init_settings.local_sockid,
@@ -477,7 +479,7 @@ mod test {
 		let mut l = listen(true);
 		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(c), conn_addr())));
 		assert_matches!(resp, RequestAccess(_));
-		rogue(l.handle_access_control_response(Instant::now(), AccessControlResponse::Accepted(None)));
+		rogue(l.handle_access_control_response(AccessControlResponse::Accepted(None)));
 	}
 
 	#[test]
@@ -487,10 +489,9 @@ mod test {
 		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(test_conclusion()), conn_addr())));
 		assert_matches!(resp, RequestAccess(_));
 
-		let resp = l.handle_access_control_response(
-			Instant::now(),
-			AccessControlResponse::Rejected(RejectReason::Server(ServerRejectReason::Overload)),
-		);
+		let resp = l.handle_access_control_response(AccessControlResponse::Rejected(RejectReason::Server(
+			ServerRejectReason::Overload,
+		)));
 		assert_matches!(
 			resp,
 			Reject(
@@ -549,7 +550,7 @@ mod test {
 		};
 		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(shake), conn_addr())));
 		assert_matches!(resp, RequestAccess(_));
-		l.handle_access_control_response(Instant::now(), AccessControlResponse::Accepted(accepted))
+		l.handle_access_control_response(AccessControlResponse::Accepted(accepted))
 	}
 
 	fn key_material(passphrase: &str, key_size: KeySize) -> KeyingMaterialMessage {

@@ -141,9 +141,10 @@ impl Sub<TimeStamp> for TimeStamp {
 impl fmt::Debug for TimeSpan {
 	fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
 		let sign = if self.0 < 0 { "-" } else { "" };
-		let mins = self.0.abs() / 1_000_000 / 60 % 60;
-		let secs = self.0.abs() / 1_000_000 % 60;
-		let micros = self.0.abs() % 1_000_000;
+		let magnitude = self.0.unsigned_abs();
+		let mins = magnitude / 1_000_000 / 60 % 60;
+		let secs = magnitude / 1_000_000 % 60;
+		let micros = magnitude % 1_000_000;
 		write!(f, "{sign}{mins:02}:{secs:02}.{micros:06}")
 	}
 }
@@ -294,5 +295,6 @@ mod timestamp {
 	fn debug_fmt() {
 		assert_eq!("00:00.000001", format!("{:?}", TimeStamp::from_micros(1)));
 		assert_eq!("01:02.030040", format!("{:?}", TimeStamp::from_micros(62030040)));
+		assert_eq!("-35:47.483648", format!("{:?}", TimeSpan::from_micros(i32::MIN)));
 	}
 }

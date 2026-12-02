@@ -23,11 +23,15 @@ pub(crate) fn segment_size(settings: &ConnInitSettings, mss: PacketSize) -> Pack
 	min(settings.max_segment_size, mss)
 }
 
+/// The largest payload the segment both sides can send leaves room for.
+fn segment_payload_size(settings: &ConnInitSettings, mss: PacketSize) -> PacketSize {
+	PacketSize(segment_size(settings, mss).0.saturating_sub(PACKET_OVERHEAD))
+}
+
 /// The largest payload this side sends to a peer advertising `mss`: what our own setting
 /// allows, within the segment both sides can send.
 fn payload_size(settings: &ConnInitSettings, mss: PacketSize) -> PacketSize {
-	let segment = segment_size(settings, mss);
-	let available = PacketSize(segment.0.saturating_sub(PACKET_OVERHEAD));
+	let available = segment_payload_size(settings, mss);
 	match settings.max_payload_size {
 		PacketSize(0) => available,
 		limit => min(limit, available),
@@ -151,6 +155,7 @@ pub fn gen_access_control_response(
 			stream_id: incoming.sid,
 			max_flow_size: min(settings.max_flow_size, with_hsv5.max_flow_size),
 			max_payload_size: payload_size(settings, with_hsv5.max_packet_size),
+			max_recv_payload_size: segment_payload_size(settings, with_hsv5.max_packet_size),
 			send_tsbpd_latency: send_latency,
 			recv_tsbpd_latency: recv_latency,
 			bandwidth: settings.bandwidth.clone(),
@@ -181,6 +186,8 @@ pub fn start_hsv5_initiation(
 	streamid: Option<String>,
 	now: Instant,
 ) -> (HandshakeVsInfo, StartedInitiator) {
+	// An empty stream id has no SID extension: a zero-length block is malformed on the wire.
+	let streamid = streamid.filter(|id| !id.is_empty());
 	let cipher = settings
 		.key_settings
 		.as_ref()
@@ -268,6 +275,7 @@ impl StartedInitiator {
 			stream_id: self.streamid,
 			max_flow_size: min(self.settings.max_flow_size, response.max_flow_size),
 			max_payload_size: payload_size(&self.settings, response.max_packet_size),
+			max_recv_payload_size: segment_payload_size(&self.settings, response.max_packet_size),
 			send_tsbpd_latency: max(self.settings.send_latency, hs.recv_latency),
 			recv_tsbpd_latency: max(self.settings.recv_latency, hs.send_latency),
 			bandwidth: self.settings.bandwidth,
@@ -286,6 +294,17 @@ impl StartedInitiator {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// An empty stream id sends no SID extension, whose empty block a peer would refuse.
+	#[test]
+	fn an_empty_stream_id_sends_no_extension() {
+		let (HandshakeVsInfo::V5(info), _) =
+			start_hsv5_initiation(ConnInitSettings::default(), Some(String::new()), Instant::ZERO)
+		else {
+			panic!("HSv5");
+		};
+		assert_eq!(info.sid, None);
+	}
 
 	/// The MSS is a whole IP packet, so a payload is the smaller MSS less the headers, and never
 	/// more than this side's own setting.

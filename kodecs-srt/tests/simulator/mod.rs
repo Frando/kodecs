@@ -175,6 +175,7 @@ impl RandomLossSimulation {
 			rtt: Duration::default(),
 			init_seq_num: self.rng.random(),
 			max_payload_size: PacketSize(1316),
+			max_recv_payload_size: PacketSize(1456),
 			max_flow_size: PacketCount(8192),
 			send_tsbpd_latency: latency,
 			recv_tsbpd_latency: latency,

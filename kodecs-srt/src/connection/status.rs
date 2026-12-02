@@ -42,11 +42,6 @@ impl ConnectionStatus {
 		matches!(self.connection, Status::Closed)
 	}
 
-	pub fn should_drain_send_buffer(&self) -> bool {
-		use Status::*;
-		matches!(self.sender, Shutdown(_) | Drain(_))
-	}
-
 	pub fn on_data_stream_closed(&mut self, now: Instant) {
 		use Status::*;
 		if let Open(timeout) = self.sender {
@@ -158,13 +153,11 @@ mod tests {
 
 		assert!(status.is_open());
 		assert!(!status.is_closed());
-		assert!(!status.should_drain_send_buffer());
 
 		let now = Instant::now();
 		status.on_socket_closed(now);
 
 		assert!(status.is_open());
 		assert!(!status.is_closed());
-		assert!(!status.should_drain_send_buffer());
 	}
 }

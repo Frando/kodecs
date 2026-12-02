@@ -49,14 +49,13 @@ impl SessionState {
 
 	pub fn handle_access_control_response(
 		&mut self,
-		now: Instant,
 		session_id: SessionId,
 		response: AccessControlResponse,
 	) -> Action<'static> {
 		use SessionState::*;
 		match self {
 			Pending(listen) => {
-				let result = listen.handle_access_control_response(now, response);
+				let result = listen.handle_access_control_response(response);
 				self.handle_connection_result(session_id, result)
 			}
 			Rejecting(reject) => {

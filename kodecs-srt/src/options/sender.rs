@@ -19,26 +19,6 @@ pub struct Sender {
 	/// See also SRTO_LATENCY.
 	pub peer_latency: Duration,
 
-	// OptName	Since	Restrict	Type	Units	Default	Range	Dir	Entity
-	// SRTO_SNDDROPDELAY	1.3.2	post	int32_t	ms	*	-1..	W	GSD+
-	// Special value -1: Do not drop packets on the sender at all (retransmit them always when
-	// requested).
-	// Default: 0 in Live mode, -1 in File mode.
-	/// SRTO_SNDDROPDELAY
-	/// Sets an extra delay before TLPKTDROP is triggered on the data sender. This delay is added to
-	/// the default drop delay time interval value. Keep in mind that the longer the delay, the more
-	/// probable it becomes that packets would be retransmitted uselessly because they will be
-	/// dropped by the receiver anyway.
-	///
-	/// TLPKTDROP discards packets reported as lost if it is already too late to send them (the
-	/// receiver would discard them even if received). The delay before the TLPKTDROP mechanism is
-	/// triggered consists of the SRT latency (SRTO_PEERLATENCY), plus SRTO_SNDDROPDELAY, plus 2 *
-	/// interval between sending ACKs (where the default interval between sending ACKs is 10
-	/// milliseconds). The minimum delay is 1000 + 2 * interval between sending ACKs milliseconds.
-	///
-	/// Default: 0
-	pub drop_delay: Duration,
-
 	/// SRTO_SNDBUF
 	/// Sender Buffer Size. See SRTO_RCVBUF for more information.
 	pub buffer_size: ByteCount,
@@ -122,7 +102,6 @@ impl Default for Sender {
 	fn default() -> Self {
 		Self {
 			peer_latency: Duration::from_millis(120),
-			drop_delay: Duration::ZERO,
 			buffer_size: ByteCount(46592),
 			bandwidth: Default::default(),
 			flow_control_window_size: PacketCount(25600),
@@ -139,6 +118,8 @@ impl Validation for Sender {
 		use OptionsError::*;
 		if self.flow_control_window_size < PacketCount(32) {
 			Err(FlowControlWindowMin(self.flow_control_window_size))
+		} else if self.peer_latency > MAX_LATENCY {
+			Err(LatencyOutOfRange(self.peer_latency))
 		} else {
 			Ok(())
 		}

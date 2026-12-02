@@ -117,6 +117,7 @@ fn connection(encrypted: bool) -> DuplexConnection {
 			init_seq_num: SeqNumber::new_truncate(1000),
 			cipher: encrypted.then(|| CipherSettings::new_random(&key_settings(), &Default::default())),
 			max_payload_size: PacketSize(1316),
+			max_recv_payload_size: PacketSize(1456),
 			max_flow_size: PacketCount(8192),
 			send_tsbpd_latency: Duration::from_millis(120),
 			recv_tsbpd_latency: Duration::from_millis(120),

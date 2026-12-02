@@ -57,6 +57,7 @@ pub enum DataPacketAction {
 pub struct Receiver {
 	pub arq: AutomaticRepeatRequestAlgorithm,
 	pub decryption: Decryption,
+	max_payload_size: usize,
 }
 
 impl Receiver {
@@ -70,6 +71,7 @@ impl Receiver {
 				settings.recv_buffer_size,
 			),
 			decryption: Decryption::new(settings.cipher),
+			max_payload_size: usize::try_from(settings.max_recv_payload_size.0).unwrap_or(usize::MAX),
 		}
 	}
 
@@ -121,6 +123,12 @@ impl<'a> ReceiverContext<'a> {
 		if data.retransmitted {
 			self.stats.rx_retransmit_data += 1;
 		}
+		// Each buffer slot is sized for a negotiated payload, so a larger one never gets one.
+		if data.payload.len() > self.receiver.max_payload_size {
+			self.stats.rx_rejected_data += 1;
+			self.stats.rx_rejected_bytes += bytes;
+			return Ok(());
+		}
 		let mut data = data;
 		let data = match self.receiver.decryption.decrypt(&mut data) {
 			Ok(decrypted) => {
@@ -140,6 +148,10 @@ impl<'a> ReceiverContext<'a> {
 				use DataPacketAction::*;
 				match action {
 					ReceivedWithLoss(loss_list) => {
+						self.stats.rx_loss_data += loss_list
+							.iter_ranges()
+							.map(|(first, last)| u64::from(last - first) + 1)
+							.sum::<u64>();
 						self.output.send_control(now, Nak(loss_list));
 					}
 					ReceivedWithLightAck { light_ack, .. } => {

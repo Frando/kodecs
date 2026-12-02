@@ -1,18 +1,17 @@
-use crate::packet::{ControlTypes, HandshakeControlInfo, ShakeType};
+use crate::packet::ControlTypes;
 
 #[derive(Debug, Eq, PartialEq, Clone)]
 pub enum Handshake {
 	Connector,
 	Listener(ControlTypes),
-	Rendezvous(Option<ControlTypes>),
 }
 
 impl Handshake {
-	pub fn handle_handshake(&self, handshake: HandshakeControlInfo) -> Option<ControlTypes> {
-		match (self, handshake.shake_type) {
-			(Handshake::Rendezvous(control), ShakeType::Conclusion) => control.clone(),
-			(Handshake::Listener(control), _) => Some(control.clone()),
-			(Handshake::Connector, _) | (Handshake::Rendezvous(_), _) => None,
+	/// The reply to a peer's handshake on an open connection: a listener repeats its response.
+	pub fn handle_handshake(&self) -> Option<ControlTypes> {
+		match self {
+			Handshake::Listener(control) => Some(control.clone()),
+			Handshake::Connector => None,
 		}
 	}
 }

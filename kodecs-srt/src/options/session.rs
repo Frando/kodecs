@@ -48,6 +48,8 @@ impl Validation for Session {
 			Err(MaxSegmentSizeOutOfRange(self.max_segment_size))
 		} else if self.statistics_interval < Duration::from_millis(200) {
 			Err(StatisticsIntervalOutOfRange(self.statistics_interval))
+		} else if self.peer_idle_timeout.is_zero() {
+			Err(PeerIdleTimeoutZero)
 		} else {
 			Ok(())
 		}

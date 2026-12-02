@@ -39,6 +39,10 @@ const HANDSHAKE_RTT: Duration = Duration::from_millis(100);
 /// a caller that proved it receives at its address by echoing the cookie in its conclusion.
 /// Every session is dropped once its peer has been silent for the peer idle timeout, so the
 /// session table is bounded by the callers that answer, not by the packets anyone sends.
+///
+/// A caller restarting from an address that still has a session replaces it. The driver keeps
+/// the replaced connection, whose packets no longer reach it, until it closes on its own idle
+/// timeout.
 #[derive(Debug)]
 pub struct MultiplexListener {
 	start_time: Instant,
@@ -47,15 +51,30 @@ pub struct MultiplexListener {
 	/// The key SYN cookies are hashed with, random per listener.
 	cookie_key: RandomState,
 	sessions: HashMap<SocketAddr, Session>,
+	/// The caller of each address's last ended session, while its cookie is still valid, so a
+	/// late copy of its conclusion can't open the session again.
+	retired: HashMap<SocketAddr, Retired>,
 	next_generation: u64,
 	stats: ListenerStatistics,
 	stats_timer: Timer,
 }
 
+/// A caller's handshake identity: its socket id and initial sequence number.
+type Caller = (SocketId, SeqNumber);
+
+#[derive(Debug)]
+struct Retired {
+	caller: Caller,
+	until: Instant,
+}
+
 #[derive(Debug)]
 struct Session {
 	local_sockid: SocketId,
-	conclusion: (SocketId, SeqNumber, i32),
+	caller: Caller,
+	cookie: i32,
+	/// When the cookie this session was opened with stops being accepted.
+	cookie_expiry: Instant,
 	id: SessionId,
 	state: SessionState,
 	/// When the peer last sent a packet.
@@ -70,6 +89,7 @@ impl MultiplexListener {
 			settings,
 			cookie_key: RandomState::new(),
 			sessions: Default::default(),
+			retired: Default::default(),
 			next_generation: 0,
 			stats: Default::default(),
 			stats_timer: Timer::new(now, Duration::from_secs(1)),
@@ -115,7 +135,8 @@ impl MultiplexListener {
 			});
 			let retry = handshake.is_some_and(|hs| {
 				hs.shake_type == ShakeType::Conclusion
-					&& (hs.socket_id, hs.init_seq_num, hs.syn_cookie) == session.conclusion
+					&& (hs.socket_id, hs.init_seq_num) == session.caller
+					&& hs.syn_cookie == session.cookie
 			});
 			let fresh_handshake =
 				handshake.is_some_and(|hs| matches!(hs.shake_type, ShakeType::Induction | ShakeType::Conclusion));
@@ -144,19 +165,34 @@ impl MultiplexListener {
 
 		match shake.shake_type {
 			ShakeType::Induction => {
-				let cookie = self.cookie(from, self.bucket(now));
+				let cookie = self.cookie(from, self.bucket(now), shake.socket_id);
 				Action::SendPacket((induction_response(&self.settings, timestamp, shake, cookie), from))
 			}
 			ShakeType::Conclusion => {
 				let bucket = self.bucket(now);
-				let Some(cookie) = [bucket, bucket.saturating_sub(1)]
+				let caller = (shake.socket_id, shake.init_seq_num);
+				let Some(minted) = [bucket, bucket.saturating_sub(1)]
 					.into_iter()
-					.map(|bucket| self.cookie(from, bucket))
-					.find(|cookie| *cookie == shake.syn_cookie)
+					.find(|bucket| self.cookie(from, *bucket, shake.socket_id) == shake.syn_cookie)
 				else {
 					self.stats.rx_unsolicited += 1;
 					return Action::WaitForInput;
 				};
+				// The caller of the current or last session at this address, concluding again
+				// with another cookie, is a copy of a handshake already answered.
+				if self.sessions.get(&from).is_some_and(|session| session.caller == caller)
+					|| self
+						.retired
+						.get(&from)
+						.is_some_and(|retired| retired.caller == caller && now < retired.until)
+				{
+					self.stats.rx_unsolicited += 1;
+					return Action::WaitForInput;
+				}
+				let cookie = shake.syn_cookie;
+				let cookie_expiry = self.start_time.saturating_add(
+					COOKIE_BUCKET.saturating_mul(u32::try_from(minted.saturating_add(2)).unwrap_or(u32::MAX)),
+				);
 
 				// The conclusion repeats what the induction carried, so its response can be
 				// rebuilt for a caller that retransmits its induction.
@@ -175,7 +211,6 @@ impl MultiplexListener {
 					induction_response(&self.settings, timestamp, induction, cookie),
 					now.saturating_sub(HANDSHAKE_RTT),
 				);
-				let conclusion = (shake.socket_id, shake.init_seq_num, shake.syn_cookie);
 				let packet = Packet::Control(ControlPacket {
 					timestamp,
 					dest_sockid,
@@ -188,13 +223,17 @@ impl MultiplexListener {
 					.expect("session generations exhausted");
 				let mut session = Session {
 					local_sockid,
-					conclusion,
+					caller,
+					cookie,
+					cookie_expiry,
 					id: session_id,
 					state: SessionState::new_pending(listen),
 					last_seen: now,
 				};
 				let action = session.state.handle_packet(now, session_id, (packet, from));
-				self.sessions.insert(from, session);
+				if let Some(replaced) = self.sessions.insert(from, session) {
+					self.retire(from, replaced, now);
+				}
 				action
 			}
 			_ => {
@@ -209,12 +248,34 @@ impl MultiplexListener {
 		now.saturating_duration_since(self.start_time).as_secs() / COOKIE_BUCKET.as_secs()
 	}
 
-	/// The SYN cookie for a caller at `from` in `bucket`, which only this listener can mint.
-	fn cookie(&self, from: SocketAddr, bucket: u64) -> i32 {
+	/// The SYN cookie for the caller socket `caller` at `from` in `bucket`, which only this
+	/// listener can mint. A duplicate induction gets the same cookie within a bucket.
+	fn cookie(&self, from: SocketAddr, bucket: u64, caller: SocketId) -> i32 {
 		// Truncating to the handshake's 32-bit field keeps 32 bits of the keyed hash.
-		// A cookie for a previous route cannot displace its replacement.
-		let previous = self.sessions.get(&from).map(|session| session.id);
-		self.cookie_key.hash_one((from, bucket, previous)) as i32
+		self.cookie_key.hash_one((from, bucket, caller)) as i32
+	}
+
+	/// Remember an ended session's caller while its cookie is still accepted.
+	fn retire(&mut self, from: SocketAddr, session: Session, now: Instant) {
+		if now < session.cookie_expiry {
+			self.retired.insert(
+				from,
+				Retired {
+					caller: session.caller,
+					until: session.cookie_expiry,
+				},
+			);
+		}
+	}
+
+	/// Remove `from`'s session. One that never opened can start over with the same conclusion,
+	/// since nothing was sent under its keys.
+	fn remove_session(&mut self, from: SocketAddr, now: Instant) {
+		if let Some(session) = self.sessions.remove(&from)
+			&& matches!(session.state, SessionState::Open | SessionState::Rejecting(_))
+		{
+			self.retire(from, session, now);
+		}
 	}
 
 	fn handle_packet_receive_error(&mut self, now: Instant, error: ReceivePacketError) -> Action<'_> {
@@ -230,10 +291,12 @@ impl MultiplexListener {
 	}
 
 	fn expire_session(&mut self, from: SocketAddr, now: Instant) {
-		if let std::collections::hash_map::Entry::Occupied(entry) = self.sessions.entry(from)
-			&& now.saturating_duration_since(entry.get().last_seen) >= self.settings.peer_idle_timeout
+		if self
+			.sessions
+			.get(&from)
+			.is_some_and(|session| now.saturating_duration_since(session.last_seen) >= self.settings.peer_idle_timeout)
 		{
-			entry.remove();
+			self.remove_session(from, now);
 		}
 	}
 
@@ -250,7 +313,7 @@ impl MultiplexListener {
 	) -> Action<'_> {
 		match self.session(session_id, now) {
 			Some(session) => {
-				let mut action = session.state.handle_access_control_response(now, session_id, response);
+				let mut action = session.state.handle_access_control_response(session_id, response);
 				if let Action::OpenConnection(_, opened) = &mut action {
 					opened.1.settings.peer_last_seen = session.last_seen;
 				}
@@ -264,8 +327,16 @@ impl MultiplexListener {
 		// A peer silent this long is gone, whatever state its session is in; an open
 		// connection closes itself on the same timeout.
 		let timeout = self.settings.peer_idle_timeout;
-		self.sessions
-			.retain(|_, session| now.saturating_duration_since(session.last_seen) < timeout);
+		let expired: Vec<_> = self
+			.sessions
+			.iter()
+			.filter(|(_, session)| now.saturating_duration_since(session.last_seen) >= timeout)
+			.map(|(from, _)| *from)
+			.collect();
+		for from in expired {
+			self.remove_session(from, now);
+		}
+		self.retired.retain(|_, retired| now < retired.until);
 
 		if self.stats_timer.check_expired(now).is_some() {
 			Action::UpdateStatistics(&self.stats)
@@ -285,11 +356,10 @@ impl MultiplexListener {
 			RequestAccess(_) => {
 				self.stats.cx_inbound += 1;
 			}
-			RejectConnection(session_id) => {
+			// The session stays, answering a retried conclusion with the same refusal, until
+			// its caller goes silent.
+			RejectConnection(_) => {
 				self.stats.cx_rejected += 1;
-				if self.session(session_id, now).is_some() {
-					self.sessions.remove(&session_id.0);
-				}
 			}
 			OpenConnection(id) => {
 				if let Some(session) = self.session(id, now)
@@ -305,7 +375,7 @@ impl MultiplexListener {
 			DropConnection(session_id) => {
 				self.stats.cx_dropped += 1;
 				if self.session(session_id, now).is_some() {
-					self.sessions.remove(&session_id.0);
+					self.remove_session(session_id.0, now);
 				}
 			}
 			UpdateStatistics => {}
@@ -323,7 +393,7 @@ impl MultiplexListener {
 					.session(id, now)
 					.is_some_and(|s| matches!(s.state, SessionState::Pending(_)))
 				{
-					self.sessions.remove(&id.0);
+					self.remove_session(id.0, now);
 				}
 				Action::WaitForInput
 			}
@@ -436,7 +506,16 @@ mod test {
 
 	/// Send an induction at `now` and return the cookie the listener answers with.
 	fn induce(listener: &mut MultiplexListener, now: Instant) -> i32 {
-		let action = packet(listener, now, build_hs_pack(test_induction()));
+		induce_as(listener, now, test_induction().socket_id)
+	}
+
+	/// Send an induction from caller socket `caller` and return the cookie it is answered with.
+	fn induce_as(listener: &mut MultiplexListener, now: Instant, caller: SocketId) -> i32 {
+		let induction = HandshakeControlInfo {
+			socket_id: caller,
+			..test_induction()
+		};
+		let action = packet(listener, now, build_hs_pack(induction));
 		let Action::SendPacket((
 			Packet::Control(ControlPacket {
 				control_type: ControlTypes::Handshake(shake),
@@ -589,6 +668,27 @@ mod test {
 		assert_matches!(action, Action::DelegatePacket(_, _));
 	}
 
+	/// A conclusion from a restarted caller, on a fresh cookie, opens a session for it.
+	fn restart(listener: &mut MultiplexListener, now: Instant) -> Action<'_> {
+		let cookie = induce_as(listener, now, SocketId(16));
+		let restart = HandshakeControlInfo {
+			socket_id: SocketId(16),
+			init_seq_num: SeqNumber(40),
+			..test_conclusion(cookie)
+		};
+		packet(listener, now, build_hs_pack(restart))
+	}
+
+	/// Accept `id`'s access request and report its connection installed.
+	fn open(listener: &mut MultiplexListener, now: Instant, id: SessionId) {
+		let action = listener.handle_input(
+			now,
+			Input::AccessResponse(Some((id, AccessControlResponse::Accepted(None)))),
+		);
+		assert_matches!(action, Action::OpenConnection(opened, _) if opened == id);
+		listener.handle_input(now, Input::Success(ResultOf::OpenConnection(id)));
+	}
+
 	#[test]
 	fn a_restarted_caller_can_connect_before_the_previous_route_expires() {
 		let now = start();
@@ -598,17 +698,82 @@ mod test {
 		let Action::RequestAccess(old, _) = packet(&mut listener, now, first.clone()) else {
 			panic!("first connection")
 		};
-		let cookie = induce(&mut listener, now);
-		let mut restart = test_conclusion(cookie);
-		restart.init_seq_num += 1;
-		let restart = build_hs_pack(restart);
-		let Action::RequestAccess(new, request) = packet(&mut listener, now, restart) else {
+		open(&mut listener, now, old);
+		let Action::RequestAccess(new, request) = restart(&mut listener, now) else {
 			panic!("new connection")
 		};
 		assert_ne!(new, old);
 		assert_ne!(request.local_socket_id, listener.settings.local_sockid);
+		// A late copy of the first caller's conclusion can't displace its replacement.
 		assert_eq!(packet(&mut listener, now, first), Action::WaitForInput);
-		assert_matches!(listener.handle_input(now, Input::AccessResponse(Some((new, AccessControlResponse::Accepted(None))))), Action::OpenConnection(id, _) if id == new);
+		open(&mut listener, now, new);
+	}
+
+	/// A restart's cookie doesn't depend on the session it replaces, so it still opens a session
+	/// when that session expires between the restart's induction and its conclusion.
+	#[test]
+	fn a_restart_survives_the_previous_route_expiring() {
+		let now = start();
+		let mut listener = listener();
+		let cookie = induce(&mut listener, now);
+		let Action::RequestAccess(old, _) = packet(&mut listener, now, build_hs_pack(test_conclusion(cookie))) else {
+			panic!("first connection")
+		};
+		open(&mut listener, now, old);
+		let expiry = now.saturating_add(listener.settings.peer_idle_timeout);
+		let cookie = induce_as(
+			&mut listener,
+			expiry.saturating_sub(Duration::from_millis(1)),
+			SocketId(16),
+		);
+		let restart = HandshakeControlInfo {
+			socket_id: SocketId(16),
+			init_seq_num: SeqNumber(40),
+			..test_conclusion(cookie)
+		};
+		assert_matches!(packet(&mut listener, expiry, build_hs_pack(restart)), Action::RequestAccess(new, _) if new != old);
+	}
+
+	/// A caller that retransmits its induction after its session opened gets the same cookie, so
+	/// its conclusion reaches that session instead of replacing it.
+	#[test]
+	fn a_duplicate_induction_does_not_replace_the_session() {
+		let now = start();
+		let mut listener = listener();
+		let cookie = induce(&mut listener, now);
+		let Action::RequestAccess(id, _) = packet(&mut listener, now, build_hs_pack(test_conclusion(cookie))) else {
+			panic!("connection")
+		};
+		open(&mut listener, now, id);
+		assert_eq!(induce(&mut listener, now), cookie);
+		assert_matches!(
+			packet(&mut listener, now, build_hs_pack(test_conclusion(cookie))),
+			Action::DelegatePacket(i, _) if i == id
+		);
+	}
+
+	/// An opened session's conclusion, replayed after the session expires but while its cookie
+	/// is still accepted, opens nothing.
+	#[test]
+	fn an_expired_session_is_not_reopened_by_its_conclusion() {
+		let now = start();
+		let mut listener = listener();
+		let cookie = induce(&mut listener, now);
+		let conclusion = build_hs_pack(test_conclusion(cookie));
+		let Action::RequestAccess(id, _) = packet(&mut listener, now, conclusion.clone()) else {
+			panic!("connection")
+		};
+		open(&mut listener, now, id);
+		let expiry = now.saturating_add(listener.settings.peer_idle_timeout);
+		listener.handle_input(expiry, Input::Timer);
+		assert!(listener.sessions.is_empty());
+		assert_eq!(packet(&mut listener, expiry, conclusion), Action::WaitForInput);
+		let past = now.saturating_add(COOKIE_BUCKET.saturating_mul(2));
+		listener.handle_input(past, Input::Timer);
+		assert!(
+			listener.retired.is_empty(),
+			"forgotten once the cookie is refused anyway"
+		);
 	}
 
 	/// Each session answers to its own socket id, so the listener's id, which any induction

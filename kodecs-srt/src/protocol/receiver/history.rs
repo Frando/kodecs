@@ -10,6 +10,8 @@ struct AckHistoryEntry {
 	data_sequence_number: SeqNumber,
 	ack_sequence_number: FullAckSeqNumber,
 	departure_time: Instant,
+	/// Whether an ACK2 already measured an RTT from this ACK.
+	sampled: bool,
 }
 
 #[derive(Debug)]
@@ -48,12 +50,19 @@ impl AckHistoryWindow {
 		self.largest_ack2_dsn = lrsn;
 	}
 
+	/// The RTT an ACK2 measures, once per ACK: older ACKs leave the history, as in libsrt's ACK
+	/// window. A sample too old for a `TimeSpan` is dropped.
 	pub fn calculate_ack2_rtt(&mut self, now: Instant, ack_seq_num: FullAckSeqNumber) -> Option<TimeSpan> {
 		let index = ack_seq_num - self.buffer.front()?.ack_sequence_number;
-		let ack = self.buffer.get(index)?;
+		let ack = self.buffer.get_mut(index)?;
+		if std::mem::replace(&mut ack.sampled, true) {
+			return None;
+		}
 		self.largest_ack2_dsn = self.largest_ack2_dsn.max(ack.data_sequence_number);
+		let age = now.saturating_duration_since(ack.departure_time);
+		self.buffer.drain(..index);
 
-		Some(TimeSpan::from_interval(ack.departure_time, now))
+		i32::try_from(age.as_micros()).ok().map(TimeSpan::from_micros)
 	}
 
 	pub fn next_full_ack(
@@ -99,6 +108,7 @@ impl AckHistoryWindow {
 			data_sequence_number: next_dsn,
 			ack_sequence_number: next_fasn,
 			departure_time: now,
+			sampled: false,
 		});
 
 		Some((next_fasn, next_dsn))
@@ -188,6 +198,28 @@ mod ack_history_window {
 		);
 
 		assert_eq!(window.next_light_ack(next_dsn), None);
+	}
+
+	/// An ACK2 is measured once, and one older than a `TimeSpan` holds is no sample.
+	#[test]
+	fn ack2_samples_once_and_in_range() {
+		let start = Instant::now();
+		let mut window = AckHistoryWindow::new(Duration::from_secs(1), SeqNumber(1));
+		let rtt_mean = TimeSpan::from_micros(10_000);
+		let (first, _) = window.next_full_ack(start, rtt_mean, SeqNumber(2)).unwrap();
+		let later = start.saturating_add(Duration::from_secs(1));
+		let (second, _) = window.next_full_ack(later, rtt_mean, SeqNumber(3)).unwrap();
+		let now = later.saturating_add(Duration::from_millis(5));
+		assert_eq!(
+			window.calculate_ack2_rtt(now, second),
+			Some(TimeSpan::from_micros(5_000))
+		);
+		assert_eq!(window.calculate_ack2_rtt(now, second), None, "a duplicate");
+		assert_eq!(window.calculate_ack2_rtt(now, first), None, "older than one measured");
+
+		let (third, _) = window.next_full_ack(now, rtt_mean, SeqNumber(4)).unwrap();
+		let hour = now.saturating_add(Duration::from_secs(3600));
+		assert_eq!(window.calculate_ack2_rtt(hour, third), None);
 	}
 
 	#[test]

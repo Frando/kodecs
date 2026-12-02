@@ -153,15 +153,15 @@ impl<'a> SenderContext<'a> {
 		// 1) Add all sequence numbers carried in the NAK into the sender's loss list.
 		for (loss, range) in self.sender.send_buffer.add_to_loss_list(nak) {
 			//self.debug("nak", now, &(&loss, &range));
-			// TODO: figure out better statistics
 			use Loss::*;
 			match loss {
-				Ignored | Added => {
-					self.stats.tx_loss_data += 1;
+				// A range of packets never sent isn't a loss: the peer's report is bogus.
+				Ignored => {}
+				Added => {
+					self.stats.tx_loss_data += u64::from(range.end - range.start);
 				}
+				// Already counted in `tx_dropped_data` when they were dropped.
 				Dropped => {
-					self.stats.tx_dropped_data += 1;
-
 					// On a Live stream, where each packet is a message, just one NAK with
 					// a compressed packet loss interval of significant size (e.g. [1,
 					// 100_000] will result in a deluge of message drop request packet
@@ -183,10 +183,7 @@ impl<'a> SenderContext<'a> {
 	pub fn on_snd_event(&mut self, now: Instant, elapsed_periods: u32) {
 		use SenderAction::*;
 		let ts_now = self.sender.time_base.timestamp_from(now);
-		let actions =
-			self.sender
-				.send_buffer
-				.next_snd_actions(ts_now, elapsed_periods, self.status.should_drain_send_buffer());
+		let actions = self.sender.send_buffer.next_snd_actions(ts_now, elapsed_periods);
 		for action in actions {
 			match action {
 				Close => {

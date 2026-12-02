@@ -70,7 +70,16 @@ pub enum OptionsError {
 
 	#[error("Statistics interval is out of range: {0:?}. The minimum interval is 200ms.")]
 	StatisticsIntervalOutOfRange(Duration),
+
+	#[error("Latency {0:?} doesn't fit the handshake's 16-bit millisecond field.")]
+	LatencyOutOfRange(Duration),
+
+	#[error("The peer idle timeout must be nonzero.")]
+	PeerIdleTimeoutZero,
 }
+
+/// The largest latency the handshake carries: its fields are 16-bit milliseconds.
+pub(crate) const MAX_LATENCY: Duration = Duration::from_millis(u16::MAX as u64);
 
 impl From<OptionsError> for io::Error {
 	fn from(error: OptionsError) -> Self {
