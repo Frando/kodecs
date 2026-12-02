@@ -16,6 +16,7 @@ Implementation guidance:
   - `Metadata` with its property listener, read-only: cpal 0.18's PipeWire host, behind `moq-audio`'s `pipewire` feature, watches WirePlumber's `default` metadata and raises `DeviceNotAvailable` when the default device goes away, which `moq-audio` reopens playback on.
   - Drop unused server, filter, link, client-node, and module-factory wrappers.
 - Remove the `publish = false` [the SPA quest](/quest/m1/kodecs-pipewire/spa.md) set, so the first release carries the client, and list `kodecs-pipewire` in the root `README.md`.
+- Land with `release = false` for `kodecs-pipewire` in `.release-plz.toml` until [its manual first publish and trusted publisher setup](/quest/m1/kodecs-pipewire-trusted-publisher.md) are complete.
 - **Verification in Linux `just ci`:**
   - Add `pipewire` to the Linux Nix dev shell (`flake.nix`) so the private-daemon test can start the `pipewire` binary, and export `KODECS_LIBPIPEWIRE = "${pkgs.lib.getLib pkgs.pipewire}/lib/libpipewire-0.3.so.0"` beside the existing `KODECS_LIBOPUS_*` variables. A Nix shell sets no `LD_LIBRARY_PATH` and the NixOS merge-queue runners have no `/usr/lib`, so a bare `dlopen("libpipewire-0.3.so.0")` fails there. The real-library tests load that absolute path through the injectable loader and fail (never skip) when it is unset on Linux; the production loader keeps the soname.
   - Verify `readelf -d` on the test binary lists no `libpipewire-0.3.so.0` under `NEEDED`.

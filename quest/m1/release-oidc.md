@@ -14,7 +14,8 @@ outlives this quest.
 - All five crates have their trusted publisher (moq-dev/kodecs, `release.yml`,
   environment `publish`), added and verified on each crate's settings page on
   2026-12-01 (https://github.com/moq-dev/kodecs/pull/22#issuecomment-7318375578).
-  Re-check each settings page before revoking the token.
+  Before switching the workflow, verify the trusted publisher for every crate
+  release-plz will publish, including any added since that check.
 - Trusted Publishing cannot do a crate's first publish. Once the token is gone,
   a crate added to the workspace lands with a `[[package]]` entry setting
   `release = false` in `.release-plz.toml`, so release-plz skips it and
@@ -33,7 +34,3 @@ outlives this quest.
   login).
 - moq-dev/moq's `quest/m3/release-rs-oidc.md` plans the same switch for moq's
   `release-rs.yml`.
-
-## Waiting
-
-- moq-dev/moq: until moq-dev/moq's `quest/m2/kodecs/README.md` says a moved crate lands with a `release = false` entry in kodecs' `.release-plz.toml`, that its first publish is the maintainer's manual publish rather than the `Release` workflow, that the entry is removed once its trusted publisher exists, and that moq's dependency bump waits for that publish. Removing the token before that lands stalls the next move (kodecs-h265, kodecs-vaapi). Check the file on moq-dev/moq's `main`.
