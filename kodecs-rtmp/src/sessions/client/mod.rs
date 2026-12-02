@@ -22,6 +22,9 @@ use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
 use crate::messages::Amf0Message;
 use crate::messages::{RtmpMessage, UserControlEventType};
 use crate::sessions::StreamMetadata;
+use crate::sessions::capabilities::{
+	FOURCC_CAN_DECODE, FOURCC_CAN_FORWARD, parse_caps_ex, parse_fourcc_info_map, parse_fourcc_list,
+};
 use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 use kio::clock::Instant;
@@ -106,9 +109,9 @@ impl ClientSession {
 							Amf0Message::Command {
 								name,
 								transaction_id,
-								object: _,
+								object,
 								arguments,
-							} => self.handle_amf0_command(name, transaction_id, arguments)?,
+							} => self.handle_amf0_command(name, transaction_id, object, arguments)?,
 							Amf0Message::Data(values) => self.handle_amf0_data(values, payload.message_stream_id)?,
 						};
 						results.append(&mut events);
@@ -575,9 +578,15 @@ impl ClientSession {
 		Some(metadata)
 	}
 
-	fn handle_amf0_command(&mut self, name: &str, transaction_id: f64, additional_args: Values<'_>) -> ClientResult {
+	fn handle_amf0_command(
+		&mut self,
+		name: &str,
+		transaction_id: f64,
+		object: Value<'_>,
+		additional_args: Values<'_>,
+	) -> ClientResult {
 		match name {
-			"_result" => self.handle_amf0_command_success_result(transaction_id, additional_args),
+			"_result" => self.handle_amf0_command_success_result(transaction_id, object, additional_args),
 			"_error" => self.handle_amf0_command_failed_result(transaction_id, additional_args),
 			"onStatus" => self.handle_on_status_command(additional_args),
 
@@ -616,6 +625,7 @@ impl ClientSession {
 	fn handle_amf0_command_success_result(
 		&mut self,
 		transaction_id: f64,
+		object: Value<'_>,
 		mut additional_args: Values<'_>,
 	) -> ClientResult {
 		let outstanding_transaction = match self.outstanding_transactions.remove(&(transaction_id as u32)) {
@@ -629,6 +639,21 @@ impl ClientSession {
 
 		match outstanding_transaction {
 			OutstandingTransaction::ConnectionRequested => {
+				let (caps_ex, video_fourccs, audio_fourccs) =
+					object.get_object_properties().map_or((0, None, None), |properties| {
+						let advertised = |name| {
+							properties
+								.get(name)
+								.filter(|value| !matches!(value, Value::Null | Value::Undefined))
+						};
+						let accepted = FOURCC_CAN_DECODE | FOURCC_CAN_FORWARD;
+						let video = advertised("videoFourCcInfoMap")
+							.map(|value| parse_fourcc_info_map(value, accepted))
+							.or_else(|| advertised("fourCcList").map(parse_fourcc_list));
+						let audio =
+							advertised("audioFourCcInfoMap").map(|value| parse_fourcc_info_map(value, accepted));
+						(parse_caps_ex(properties), video, audio)
+					});
 				self.current_state = ClientState::Connected;
 
 				let message = RtmpMessage::WindowAcknowledgement {
@@ -636,7 +661,11 @@ impl ClientSession {
 				};
 				let payload = message.into_message_payload(self.get_epoch(), 0)?;
 				let packet = self.serializer.serialize(&payload, false, false)?;
-				let event = ClientSessionEvent::ConnectionRequestAccepted;
+				let event = ClientSessionEvent::ConnectionRequestAccepted {
+					caps_ex,
+					video_fourccs,
+					audio_fourccs,
+				};
 
 				let chunk_size_packet = self
 					.serializer
