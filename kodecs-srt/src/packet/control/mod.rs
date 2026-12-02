@@ -5,7 +5,6 @@ pub use srt::*;
 
 use std::{
 	convert::TryFrom,
-	convert::TryInto,
 	fmt::{self, Debug, Display, Formatter},
 	iter::FromIterator,
 	mem::size_of,
@@ -993,7 +992,9 @@ impl Add<u32> for FullAckSeqNumber {
 	type Output = FullAckSeqNumber;
 
 	fn add(self, rhs: u32) -> Self::Output {
-		FullAckSeqNumber(self.0 + rhs)
+		// Full ACK sequence numbers use 1..=u32::MAX; zero denotes a light ACK.
+		let index = u64::from(self.0 - 1) + u64::from(rhs);
+		FullAckSeqNumber((index % u64::from(u32::MAX)) as u32 + 1)
 	}
 }
 
@@ -1001,7 +1002,11 @@ impl Sub<FullAckSeqNumber> for FullAckSeqNumber {
 	type Output = usize;
 
 	fn sub(self, rhs: FullAckSeqNumber) -> Self::Output {
-		(self.0 - rhs.0).try_into().unwrap()
+		if self.0 >= rhs.0 {
+			(self.0 - rhs.0) as usize
+		} else {
+			(u32::MAX - (rhs.0 - self.0)) as usize
+		}
 	}
 }
 

@@ -52,6 +52,14 @@ impl StreamEncryptionKeys {
 		}
 	}
 
+	pub(super) fn initial_key(&self) -> DataEncryption {
+		if self.even_key.is_some() {
+			DataEncryption::Even
+		} else {
+			DataEncryption::Odd
+		}
+	}
+
 	/// The size of the keys.
 	pub fn key_size(&self) -> KeySize {
 		self.even_key

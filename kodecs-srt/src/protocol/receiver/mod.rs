@@ -117,6 +117,9 @@ impl<'a> ReceiverContext<'a> {
 		self.stats.rx_data += 1;
 		self.stats.rx_bytes += bytes;
 
+		if data.retransmitted {
+			self.stats.rx_retransmit_data += 1;
+		}
 		let mut data = data;
 		let data = match self.receiver.decryption.decrypt(&mut data) {
 			Ok(decrypted) => {
@@ -130,12 +133,8 @@ impl<'a> ReceiverContext<'a> {
 
 		match data {
 			Ok(action) => {
-				if action.is_recovered() {
-					self.stats.rx_retransmit_data += 1;
-				} else {
-					self.stats.rx_unique_data += 1;
-					self.stats.rx_unique_bytes += bytes;
-				}
+				self.stats.rx_unique_data += 1;
+				self.stats.rx_unique_bytes += bytes;
 
 				use DataPacketAction::*;
 				match action {
@@ -170,7 +169,7 @@ impl<'a> ReceiverContext<'a> {
 		let rtt = self.receiver.arq.handle_ack2_packet(now, seq_num);
 		if let Some(rtt) = rtt {
 			self.timers.update_rtt(rtt);
-			//self.warn("ack not found", now, &seq_num);
+		} else {
 			self.stats.rx_ack2_errors += 1;
 		}
 	}

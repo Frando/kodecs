@@ -113,7 +113,11 @@ impl SendBuffer {
 		rtt: Option<Rtt>,
 	) -> Result<AckAction, AckError> {
 		use AckError::*;
-		let first = self.front_packet().ok_or(SendBufferEmpty)?;
+		let first = match self.front_packet() {
+			Some(first) => first,
+			None if full_ack.is_some() && ack_number == self.next_send => self.next_send,
+			None => return Err(SendBufferEmpty),
+		};
 		let next = self.next_send;
 		if ack_number < first || ack_number > next {
 			return Err(InvalidAck {
@@ -123,18 +127,25 @@ impl SendBuffer {
 			});
 		}
 
-		if let Some(rtt) = rtt {
-			self.rtt = rtt;
-		}
-
 		if let Some(received_full_ack) = full_ack {
-			if received_full_ack < self.next_full_ack {
+			if received_full_ack - self.next_full_ack > (u32::MAX / 2) as usize {
+				if first == next && received_full_ack + 1 == self.next_full_ack {
+					return Ok(AckAction {
+						received: 0,
+						recovered: 0,
+						send_ack2: full_ack,
+					});
+				}
 				return Err(InvalidFullAck {
 					received_full_ack,
 					next_full_ack: self.next_full_ack,
 				});
 			}
 			self.next_full_ack = received_full_ack + 1;
+		}
+
+		if let Some(rtt) = rtt {
+			self.rtt = rtt;
 		}
 
 		let mut recovered = 0;
@@ -177,33 +188,38 @@ impl SendBuffer {
 			(Ignored, HALF, 2 * HALF),
 		];
 
-		let mut losses: Vec<(Loss, Range<SeqNumber>)> = Vec::new();
+		let mut pieces = Vec::new();
 		for (start, last) in nak.iter_ranges() {
-			// `iter_ranges` keeps `last` within half the space after `start`.
-			let first = u64::from(start - base);
-			let end = first + u64::from(last - start) + 1;
-			// A range past the end of the space continues from its start.
-			let pieces = [(first, end.min(2 * HALF)), (0, end.saturating_sub(2 * HALF))];
-			for (lo, hi) in pieces {
-				for (loss, seg_lo, seg_hi) in segments {
-					let (lo, hi) = (lo.max(seg_lo), hi.min(seg_hi));
-					if lo >= hi {
-						continue;
+			let lo = u64::from(start - base);
+			let hi = lo + u64::from(last - start) + 1;
+			pieces.push((lo, hi.min(2 * HALF)));
+			if hi > 2 * HALF {
+				pieces.push((0, hi - 2 * HALF));
+			}
+		}
+		pieces.sort_unstable();
+		let mut losses: Vec<(Loss, Range<SeqNumber>)> = Vec::new();
+		let mut covered = 0;
+		for (lo, hi) in pieces {
+			let lo = lo.max(covered);
+			if lo >= hi {
+				continue;
+			}
+			covered = hi;
+			for (loss, seg_lo, seg_hi) in segments {
+				let (lo, hi) = (lo.max(seg_lo), hi.min(seg_hi));
+				if lo >= hi {
+					continue;
+				}
+				let range = base + lo as u32..base + hi as u32;
+				if loss == Added {
+					self.lost_list.extend((lo..hi).map(|offset| base + offset as u32));
+				}
+				match losses.last_mut() {
+					Some((last, last_range)) if *last == loss && last_range.end == range.start => {
+						last_range.end = range.end
 					}
-					// Offsets are below 2^31, so these fit.
-					let range = base + lo as u32..base + hi as u32;
-					if loss == Added {
-						// Bounded by the buffer, which holds exactly this segment.
-						for offset in 0..(hi - lo) as u32 {
-							self.lost_list.insert(range.start + offset);
-						}
-					}
-					match losses.last_mut() {
-						Some((last, last_range)) if *last == loss && last_range.end == range.start => {
-							last_range.end = range.end;
-						}
-						_ => losses.push((loss, range)),
-					}
+					_ => losses.push((loss, range)),
 				}
 			}
 		}
@@ -226,7 +242,7 @@ impl SendBuffer {
 	}
 
 	fn send_next_16n_packet(&mut self, ts_now: TimeStamp) -> Option<DataPacket> {
-		if self.next_send % 16 == 0 {
+		if self.next_send % 16 == 1 && !self.flow_window_exceeded() {
 			self.send_next_packet(ts_now)
 		} else {
 			None
@@ -322,7 +338,7 @@ impl SendBuffer {
 	}
 
 	fn flow_window_exceeded(&self) -> bool {
-		self.number_of_unacked_packets() > self.flow_window_size
+		self.number_of_unacked_packets() >= self.flow_window_size
 	}
 
 	fn number_of_unacked_packets(&self) -> usize {
@@ -444,7 +460,7 @@ impl<'a> SenderAlgorithmIterator<'a> {
 	fn wait_for_ack(&mut self) -> Option<SenderAction> {
 		self.packets_to_send = 0;
 		Some(SenderAction::WaitForAck {
-			window_size: 10_000,
+			window_size: self.buffer.flow_window_size as u32,
 			unacked_packets: self.buffer.number_of_unacked_packets() as u32,
 		})
 	}
@@ -617,15 +633,20 @@ mod test {
 			let _ = buffer.push_data(test_data_packet(n, false));
 		}
 
-		for n in 0..=16 {
-			let actions = buffer.next_snd_actions(start, 1, false).collect::<Vec<_>>();
-			match n {
-				0..=14 => assert_eq!(actions, vec![send_data_packet(n)], "n={n}"),
-				// even if only 1 packet is requested, it should send the 16th packet immediately anyway
-				15 => assert_eq!(actions, vec![send_data_packet(n), send_data_packet(n + 1)]),
-				_ => assert_eq!(actions, vec![WaitForInput]),
-			};
+		assert_eq!(
+			buffer.next_snd_actions(start, 1, false).collect::<Vec<_>>(),
+			vec![send_data_packet(0), send_data_packet(1)]
+		);
+		for n in 2..=16 {
+			assert_eq!(
+				buffer.next_snd_actions(start, 1, false).collect::<Vec<_>>(),
+				vec![send_data_packet(n)]
+			);
 		}
+		assert_eq!(
+			buffer.next_snd_actions(start, 1, false).collect::<Vec<_>>(),
+			vec![WaitForInput]
+		);
 
 		assert!(!buffer.has_packets_to_send());
 		assert!(!buffer.is_flushed());
@@ -858,8 +879,8 @@ mod test {
 				.add_to_loss_list(CompressedLossList::from(start..start + half))
 				.collect::<Vec<_>>(),
 			vec![
-				(Ignored, start..SeqNumber(half + 5)),
-				(Dropped, SeqNumber(half + 5)..start + half)
+				(Dropped, SeqNumber(half + 5)..start + half),
+				(Ignored, start..SeqNumber(half + 5))
 			]
 		);
 		assert!(buffer.lost_list.is_empty());
@@ -919,12 +940,12 @@ mod test {
 			assert_eq!(buffer.len_bytes(), wire_size * (n as usize + 1));
 		}
 
-		for n in 0..10 {
-			let a = buffer
-				.next_snd_actions(TimeStamp::MIN + n * TimeSpan::from_micros(1_000), 1, false)
+		for n in 0..9 {
+			let actions = buffer
+				.next_snd_actions(TimeStamp::MIN + n * MILLIS, 1, false)
 				.collect::<Vec<_>>();
-			assert_eq!(a.len(), 1);
-			assert_matches!(a[0], Send(_));
+			assert_eq!(actions.len(), if n == 0 { 2 } else { 1 });
+			assert!(actions.iter().all(|action| matches!(action, Send(_))));
 			assert_eq!(buffer.duration(), Duration::from_millis(9)); // not removed from buffer until ack
 
 			assert_eq!(buffer.len(), 10);

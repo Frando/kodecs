@@ -28,7 +28,7 @@ impl AckHistoryWindow {
 			tsbpd_latency,
 			last_ack_dsn: initial_dsn,
 			largest_ack2_dsn: initial_dsn,
-			buffer: VecDeque::with_capacity(20_000 * tsbpd_latency.as_secs_f32() as usize),
+			buffer: VecDeque::new(),
 		}
 	}
 
@@ -49,18 +49,9 @@ impl AckHistoryWindow {
 	}
 
 	pub fn calculate_ack2_rtt(&mut self, now: Instant, ack_seq_num: FullAckSeqNumber) -> Option<TimeSpan> {
-		if ack_seq_num > self.buffer.back()?.ack_sequence_number {
-			return None;
-		}
-
-		let front = self.buffer.front()?;
-		if ack_seq_num < front.ack_sequence_number {
-			return None;
-		}
-
-		let index = ack_seq_num - front.ack_sequence_number;
+		let index = ack_seq_num - self.buffer.front()?.ack_sequence_number;
 		let ack = self.buffer.get(index)?;
-		self.largest_ack2_dsn = ack.data_sequence_number;
+		self.largest_ack2_dsn = self.largest_ack2_dsn.max(ack.data_sequence_number);
 
 		Some(TimeSpan::from_interval(ack.departure_time, now))
 	}

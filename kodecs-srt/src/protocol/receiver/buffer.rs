@@ -100,35 +100,6 @@ impl BufferPacket {
 	}
 }
 
-pub struct MessagePacketCount {
-	count: usize,
-	done: bool,
-}
-
-impl MessagePacketCount {
-	pub fn new() -> Self {
-		Self { count: 0, done: false }
-	}
-
-	pub fn accumulate(mut self, packet: &BufferPacket) -> Option<Self> {
-		let location = packet.data_packet()?.message_loc;
-		if !self.done {
-			if self.count == 0 && !location.contains(PacketLocation::FIRST) {
-				return None;
-			}
-			if location.contains(PacketLocation::LAST) {
-				self.done = true;
-			}
-			self.count += 1;
-		}
-		Some(self)
-	}
-
-	pub fn calculate(self) -> Option<usize> {
-		if self.done { Some(self.count) } else { None }
-	}
-}
-
 #[derive(Debug, Eq, PartialEq)]
 pub struct MessageError {
 	pub too_late_packets: Range<SeqNumber>,
@@ -149,6 +120,7 @@ pub struct ReceiveBuffer {
 
 	too_late_packet_drop: bool,
 	discarding_fragments: bool,
+	gap_deadline: Option<Instant>,
 	remote_clock: SynchronizedRemoteClock,
 	buffer: VecDeque<BufferPacket>,
 	max_buffer_size: PacketCount,
@@ -168,6 +140,7 @@ impl ReceiveBuffer {
 			tsbpd_tolerance: Duration::from_millis(5),
 			too_late_packet_drop,
 			discarding_fragments: false,
+			gap_deadline: None,
 			lrsn: init_seq_num,
 			seqno0: init_seq_num,
 			remote_clock: SynchronizedRemoteClock::new(socket_start_time),
@@ -187,6 +160,7 @@ impl ReceiveBuffer {
 
 	pub fn clear(&mut self) {
 		self.buffer.clear();
+		self.gap_deadline = None;
 	}
 
 	pub fn synchronize_clock(&mut self, now: Instant, now_ts: TimeStamp) -> Option<ClockAdjustment> {
@@ -239,7 +213,7 @@ impl ReceiveBuffer {
 			return Ok(None);
 		}
 
-		let packet_count = match self.next_message_packet_count() {
+		let packet_count = match self.message_packet_count_at(0) {
 			Some(packet_count) => packet_count,
 			None => return self.drop_too_late_packets(now),
 		};
@@ -363,7 +337,7 @@ impl ReceiveBuffer {
 			.remote_clock
 			.instant_from(first.timestamp)
 			.saturating_add(self.tsbpd_latency);
-		if self.next_message_packet_count().is_some() {
+		if self.message_packet_count_at(0).is_some() {
 			Some(release)
 		} else if self.too_late_packet_drop {
 			Some(release.saturating_add(self.tsbpd_tolerance))
@@ -395,6 +369,19 @@ impl ReceiveBuffer {
 		// avoid buffer overrun
 		let buffer_required = usize::try_from(lost_count).unwrap() + 1; // +1 to store the packet itself
 		let buffer_available = self.buffer_available();
+		// A whole missing window cannot be represented by individual loss entries. Give
+		// retransmissions a playout interval, then resume on a fresh message boundary.
+		if self.too_late_packet_drop && u64::from(lost_count) >= self.max_buffer_size.0 && buffer_available > 0 {
+			let deadline = self.gap_deadline.get_or_insert_with(|| {
+				now.saturating_add(self.tsbpd_latency)
+					.saturating_add(self.tsbpd_tolerance)
+			});
+			if now >= *deadline && self.buffer.is_empty() && data.message_loc.contains(PacketLocation::FIRST) {
+				self.seqno0 = seq_number;
+				self.lrsn = seq_number;
+				return self.append_next(data);
+			}
+		}
 		if buffer_available < buffer_required {
 			Err(DataPacketError::PacketTooEarly {
 				seq_number,
@@ -432,6 +419,7 @@ impl ReceiveBuffer {
 	}
 
 	fn append_data(&mut self, data: DataPacket) {
+		self.gap_deadline = None;
 		let seq_number = data.seq_number;
 		if self.lrsn == seq_number {
 			self.lrsn = seq_number + 1;
@@ -451,56 +439,53 @@ impl ReceiveBuffer {
 		self.buffer.iter().take_while(|b| b.data_packet().is_some()).count()
 	}
 
-	fn next_message_packet_count(&self) -> Option<usize> {
-		let first = self.buffer.front()?.data_packet()?;
-		self.buffer
-			.iter()
-			// once stabilized in std, take_while & filter_map can be replaced with map_while
-			.take_while(|p| p.in_message(first.message_number))
-			.try_fold(MessagePacketCount::new(), |a, p| a.accumulate(p))?
-			.calculate()
+	fn message_packet_count_at(&self, start: usize) -> Option<usize> {
+		let first = self.buffer.get(start)?;
+		if !first.is_first() {
+			return None;
+		}
+		let message = first.data_packet()?.message_number;
+		for (index, packet) in self.buffer.range(start..).enumerate() {
+			if !packet.in_message(message) || (index > 0 && packet.is_first()) {
+				return None;
+			}
+			if packet.data_packet()?.message_loc.contains(PacketLocation::LAST) {
+				return Some(index + 1);
+			}
+		}
+		None
 	}
 
-	/// Drops the packets that are deemed to be too late
-	/// i.e.: there is a packet after it that is ready to be released
 	fn drop_too_late_packets(&mut self, now: Instant) -> Result<Option<(Instant, Bytes)>, MessageError> {
 		if !self.too_late_packet_drop {
 			return Ok(None);
 		}
-
-		let data_packets = self.buffer.iter().map(|packet| {
-			packet.data_packet().map(|data| {
-				(
-					data.seq_number,
-					self.remote_clock.instant_from(data.timestamp),
-					data.message_loc,
-				)
-			})
-		});
-
-		let too_late_packets = data_packets.take_while(|packet| {
-			packet.is_none_or(|(_, packet_time, message_loc)| {
-				packet_time
+		let mut first_time = None;
+		let mut drop_count = 0;
+		for (index, packet) in self.buffer.iter().enumerate() {
+			let Some(data) = packet.data_packet() else { continue };
+			let sent = self.remote_clock.instant_from(data.timestamp);
+			if now
+				< sent
 					.saturating_add(self.tsbpd_latency)
 					.saturating_add(self.tsbpd_tolerance)
-					<= now || !message_loc.contains(PacketLocation::FIRST)
-			})
-		});
+			{
+				break;
+			}
+			first_time.get_or_insert(sent);
+			if self.message_packet_count_at(index).is_some() {
+				// Its missing predecessors can expire; this message is ready to deliver.
+				drop_count = index;
+				break;
+			}
+			drop_count = index + 1;
+		}
 
-		let dropped_packets = too_late_packets.fold(None, |last, packet| match (last, packet) {
-			(None, Some((seq_number, packet_time, _))) => Some((seq_number, packet_time)),
-			(Some((_, first_packet_time)), Some((seq_number, _, _))) => Some((seq_number, first_packet_time)),
-			(last, _) => last,
-		});
-
-		let (last_seq_number, first_packet_time) = match dropped_packets {
-			Some(packets) => packets,
-			None => return Ok(None),
+		let Some(first_packet_time) = first_time.filter(|_| drop_count > 0) else {
+			return Ok(None);
 		};
-
 		let begin_packet = self.seqno0;
-		let end_packet = last_seq_number + 1;
-		let drop_count = end_packet.saturating_sub(begin_packet);
+		let end_packet = begin_packet + drop_count as u32;
 
 		self.seqno0 = end_packet;
 		self.buffer.drain(0..drop_count);
@@ -1029,6 +1014,32 @@ mod receive_buffer {
 		// no longer schedule the dropped packets for NAK
 		let now = now + mean_rtt * 3;
 		assert_eq!(buf.prepare_loss_list(now, mean_rtt), None);
+	}
+
+	#[test]
+	fn late_drop_preserves_complete_message_after_gap() {
+		let start = Instant::ZERO;
+		let mut buf = ReceiveBuffer::new(start, Duration::from_secs(1), true, SeqNumber(0), PacketCount(8));
+		buf.push_packet(start, basic_pack()).unwrap();
+		let deadline = buf.next_message_release_time().unwrap();
+		assert!(buf.pop_next_message(deadline).is_err());
+		assert_eq!(buf.pop_next_message(deadline), Ok(Some((start, basic_pack().payload))));
+	}
+
+	#[test]
+	fn resume_after_a_whole_window_of_loss() {
+		let start = Instant::ZERO;
+		let latency = Duration::from_secs(1);
+		let mut buf = ReceiveBuffer::new(start, latency, true, SeqNumber(0), PacketCount(8));
+		let packet = |n| DataPacket {
+			seq_number: SeqNumber(n),
+			..basic_pack()
+		};
+		assert!(buf.push_packet(start, packet(9)).is_err());
+		let later = start.saturating_add(latency + buf.tsbpd_tolerance);
+		buf.push_packet(later, packet(10)).unwrap();
+		assert_eq!(buf.next_ack_dsn(), SeqNumber(11));
+		assert_eq!(buf.pop_next_message(later), Ok(Some((start, basic_pack().payload))));
 	}
 
 	#[test]

@@ -171,13 +171,29 @@ impl Connect {
 	pub fn handle_packet(&mut self, packet: ReceivePacketResult, now: Instant) -> ConnectionResult {
 		use ReceivePacketError::*;
 		match packet {
+			Ok((packet, _)) if packet.dest_sockid() != self.init_settings.local_sockid => NoAction,
 			Ok((packet, from)) => match (self.state.clone(), packet) {
 				(InductionResponseWait(_), Packet::Control(control)) => match control.control_type {
 					ControlTypes::Handshake(shake) => self.wait_for_induction(from, control.timestamp, shake, now),
 					control_type => NotHandled(HandshakeExpected(control_type)),
 				},
-				(ConclusionResponseWait(_, cm), Packet::Control(control)) => match control.control_type {
-					ControlTypes::Handshake(shake) => self.wait_for_conclusion(from, now, shake, cm),
+				(ConclusionResponseWait(request, cm), Packet::Control(control)) => match control.control_type {
+					ControlTypes::Handshake(shake) => {
+						let Some(ControlPacket {
+							control_type: ControlTypes::Handshake(sent),
+							..
+						}) = request.control()
+						else {
+							unreachable!()
+						};
+						// libsrt can rebuild a reply to a retry with a zero cookie.
+						if (shake.syn_cookie != 0 && shake.syn_cookie != sent.syn_cookie)
+							|| shake.init_seq_num != sent.init_seq_num
+						{
+							return NoAction;
+						}
+						self.wait_for_conclusion(from, now, shake, cm)
+					}
 					control_type => NotHandled(HandshakeExpected(control_type)),
 				},
 				(_, Packet::Data(data)) => NotHandled(ControlExpected(data)),
@@ -188,10 +204,7 @@ impl Connect {
 				NoAction
 			}
 			Err(Io(error)) => Failure(error),
-			Err(Parse(PacketParseError::BadConnectionType(c))) => Failure(std::io::Error::new(
-				ErrorKind::ConnectionReset,
-				Parse(PacketParseError::BadConnectionType(c)),
-			)),
+
 			Err(Parse(e)) => NotHandled(ConnectError::ParseFailed(e)),
 		}
 	}
@@ -259,12 +272,12 @@ mod test {
 			timestamp: TimeStamp::from_micros(0),
 			dest_sockid: TEST_SOCKID,
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
-				init_seq_num: random(),
+				init_seq_num: c.starting_send_seqnum,
 				max_packet_size: PacketSize(8192),
 				max_flow_size: PacketCount(1234),
 				shake_type: ShakeType::Rejection(RejectReason::Server(ServerRejectReason::BadMode)),
 				socket_id: SocketId(5678),
-				syn_cookie: 2222,
+				syn_cookie: 5554,
 				peer_addr: [127, 0, 0, 1].into(),
 				info: HandshakeVsInfo::V5(HsV5Info::default()),
 			}),

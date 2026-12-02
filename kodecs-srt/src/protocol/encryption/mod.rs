@@ -124,7 +124,7 @@ impl EncryptionState {
 impl Encryption {
 	pub fn new(settings: Option<CipherSettings>) -> Self {
 		Self(settings.map(|cipher| EncryptionState {
-			active_sek: DataEncryption::Even,
+			active_sek: cipher.stream_keys.initial_key(),
 			packets_until_pre_announcement: cipher.key_refresh.period() - cipher.key_refresh.pre_announcement_period(),
 			packets_until_transmit: 0,
 			packets_until_key_switch: cipher.key_refresh.period(),
@@ -140,9 +140,10 @@ impl Encryption {
 			return (0, None);
 		};
 
-		// The active key always exists: both are made at the start, and a refresh replaces
-		// the inactive one.
-		let bytes = this.try_encrypt_packet(packet).unwrap_or(0);
+		// Initialization selects an installed slot and rotation only replaces the inactive slot.
+		let bytes = this
+			.try_encrypt_packet(packet)
+			.expect("active encryption key must be installed");
 
 		this.try_schedule_pre_announcement();
 		this.try_switch_stream_keys();

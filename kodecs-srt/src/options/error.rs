@@ -14,7 +14,7 @@ pub enum OptionsError {
 	#[error("Invalid encryption key size: {0}. Valid sizes are 16, 24, or 32 bytes.")]
 	InvalidKeySize(u16),
 
-	#[error("MMS out of range: {0}. The maximum size of a UDP packet is 1500 bytes.")]
+	#[error("MSS out of range: {0}. The supported range is 76 to 1500 bytes.")]
 	MaxSegmentSizeOutOfRange(PacketSize),
 
 	#[error("Receive buffer too small {0}")]

@@ -494,7 +494,9 @@ mod duplex_connection {
 	#[test]
 	fn input_data_close() {
 		let start = Instant::now();
-		let mut connection = DuplexConnection::new(new_connection(start));
+		let mut config = new_connection(start);
+		config.settings.init_seq_num = SeqNumber(2);
+		let mut connection = DuplexConnection::new(config);
 
 		let mut now = start;
 		assert_matches!(connection.handle_input(now, Input::Timer), WaitForData(_));
@@ -515,9 +517,7 @@ mod duplex_connection {
 
 		now = now.saturating_add(SND);
 		assert_matches!(connection.handle_input(now, Input::Timer), SendPacket((Data(_), _)));
-		// only send packets at a rate in accordance with the calculated SND period
 		assert_matches!(connection.handle_input(now, Input::Timer), WaitForData(_));
-
 		now = now.saturating_add(SND);
 		assert_matches!(connection.handle_input(now, Input::Timer), SendPacket((Data(_), _)));
 
@@ -526,7 +526,7 @@ mod duplex_connection {
 			timestamp: TimeStamp::MIN,
 			dest_sockid: SocketId(2),
 			control_type: Ack(Acknowledgement::Full(
-				SeqNumber(1),
+				SeqNumber(3),
 				AckStatistics {
 					rtt: Rtt::new(TimeSpan::ZERO, TimeSpan::ZERO),
 					buffer_available: 10000,
@@ -589,9 +589,12 @@ mod duplex_connection {
 			connection.handle_input(now, Input::Timer),
 			SendPacket((Data(DataPacket { seq_number, retransmitted: false, .. }), _)) if seq_number.0 == 0
 		);
-		assert_matches!(connection.handle_input(now, Input::Timer), WaitForData(SND));
+		assert_matches!(
+			connection.handle_input(now, Input::Timer),
+			SendPacket((Data(DataPacket {seq_number, retransmitted: false, ..}), _)) if seq_number.0 == 1
+		);
 
-		// timeout : retransmits 0 and sends 1
+		// Both unacknowledged probe packets are retransmitted.
 		now = now.saturating_add(TSBPD);
 
 		assert_matches!(
@@ -600,7 +603,7 @@ mod duplex_connection {
 		);
 		assert_matches!(
 			connection.handle_input(now, Input::Timer),
-			SendPacket((Data(DataPacket {seq_number, retransmitted: false, ..}), _)) if seq_number.0 == 1
+			SendPacket((Data(DataPacket {seq_number, retransmitted: true, ..}), _)) if seq_number.0 == 1
 		);
 
 		assert_matches!(connection.handle_input(now, Input::Timer), WaitForData(_));

@@ -225,8 +225,8 @@ impl AutomaticRepeatRequestAlgorithm {
 			rtt: self.rtt,
 			buffer_available: self.receive_buffer.buffer_available() as u32,
 			packet_receive_rate: arrival_speed.map(|(packets, _)| packets),
-			estimated_link_capacity: arrival_speed.map(|(_, bytes)| bytes),
-			data_receive_rate: self.link_capacity_estimate.calculate(),
+			estimated_link_capacity: self.link_capacity_estimate.calculate(),
+			data_receive_rate: arrival_speed.map(|(_, bytes)| bytes),
 		};
 
 		Some(Acknowledgement::Full(dsn, statistics, fasn))

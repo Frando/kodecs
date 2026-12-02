@@ -43,7 +43,7 @@ impl Validation for Session {
 
 	fn is_valid(&self) -> Result<(), Self::Error> {
 		use OptionsError::*;
-		if self.max_segment_size > PacketSize(1500) {
+		if !(76..=1500).contains(&self.max_segment_size.0) {
 			Err(MaxSegmentSizeOutOfRange(self.max_segment_size))
 		} else if self.statistics_interval < Duration::from_millis(200) {
 			Err(StatisticsIntervalOutOfRange(self.statistics_interval))

@@ -51,6 +51,7 @@ pub(crate) fn induction_response(
 			syn_cookie: cookie,
 			socket_id: settings.local_sockid,
 			max_packet_size: segment_size(settings, shake.max_packet_size),
+			max_flow_size: settings.max_flow_size.min(shake.max_flow_size),
 			info: HandshakeVsInfo::V5(HsV5Info::default()),
 			..shake
 		}),
@@ -123,7 +124,7 @@ impl Listen {
 	fn handle_control_packets(&mut self, now: Instant, from: SocketAddr, control: ControlPacket) -> ConnectionResult {
 		match (self.state.clone(), control.control_type) {
 			(ConclusionWait(state), ControlTypes::Handshake(shake)) => {
-				self.wait_for_conclusion(now, from, control.dest_sockid, control.timestamp, state, shake)
+				self.wait_for_conclusion(now, from, control.timestamp, state, shake)
 			}
 			(AccessControlRequested(_, _, _, _), _) => NotHandled(ConnectError::ExpectedAccessControlResponse),
 			(ConclusionWait(_), control_type) => NotHandled(ConnectError::HandshakeExpected(control_type)),
@@ -134,7 +135,6 @@ impl Listen {
 		&mut self,
 		now: Instant,
 		from: SocketAddr,
-		local_socket_id: SocketId,
 		timestamp: TimeStamp,
 		state: ConclusionWaitState,
 		shake: HandshakeControlInfo,
@@ -174,7 +174,7 @@ impl Listen {
 				}
 
 				if self.enable_access_control {
-					self.request_access(from, local_socket_id, timestamp, state, shake, incoming)
+					self.request_access(from, timestamp, state, shake, incoming)
 				} else {
 					self.accept_connection(now, &state, timestamp, shake, incoming, None)
 				}
@@ -190,20 +190,25 @@ impl Listen {
 	fn request_access(
 		&mut self,
 		remote: SocketAddr,
-		local_socket_id: SocketId,
 		timestamp: TimeStamp,
 		state: ConclusionWaitState,
 		shake: HandshakeControlInfo,
 		incoming: HsV5Info,
 	) -> ConnectionResult {
-		// TODO: handle StreamId parsing error
-		let stream_id = incoming.sid.clone().and_then(|s| s.try_into().ok());
+		let Ok(stream_id) = incoming.sid.clone().map(TryInto::try_into).transpose() else {
+			return self.make_rejection(
+				&shake,
+				remote,
+				timestamp,
+				ConnectionReject::Rejecting(CoreRejectReason::Rogue.into()),
+			);
+		};
 		let remote_socket_id = shake.socket_id;
 
 		self.state = AccessControlRequested(state, timestamp, shake, incoming);
 
 		RequestAccess(AccessControlRequest {
-			local_socket_id,
+			local_socket_id: self.init_settings.local_sockid,
 			remote,
 			remote_socket_id,
 			stream_id,
@@ -243,6 +248,7 @@ impl Listen {
 				syn_cookie: state.cookie,
 				socket_id: self.init_settings.local_sockid,
 				max_packet_size: segment_size(&self.init_settings, shake.max_packet_size),
+				max_flow_size: settings.max_flow_size,
 				info: hsv5,
 				shake_type: ShakeType::Conclusion,
 				..shake // TODO: this will pass peer wrong
