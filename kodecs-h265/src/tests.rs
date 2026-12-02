@@ -515,8 +515,8 @@ fn data_after_the_stop_bit_is_refused() {
 	let mut nal = synthetic(&[HEAD, BLOCKS, &[U(1, 0)], END]);
 	nal.push(0x80);
 	assert!(Sps::parse(&nal).is_err());
-	// Only the VUI and what follows it go unread.
-	Sps::parse_without_vui(&nal).unwrap();
+	// The trailing bits are checked with or without the VUI.
+	assert!(Sps::parse_without_vui(&nal).is_err());
 
 	let data = [U(32, 0x5555_5555)].repeat(40);
 	let mut nal = synthetic(&[
@@ -599,7 +599,11 @@ fn out_of_range_fields_are_refused() {
 	];
 	let tick = synthetic(&[HEAD, BLOCKS, &[U(1, 0)], end, &vui, &[U(2, 0), U(1, 0), U(1, 0)]]);
 	assert!(Sps::parse(&tick).is_err());
-	Sps::parse_without_vui(&tick).unwrap();
+	// Without the VUI its values go unchecked and unkept, but a truncated SPS is still refused.
+	let head = Sps::parse_without_vui(&tick).unwrap();
+	assert!(!head.vui_parameters_present_flag);
+	assert_eq!(head.vui_parameters, Vui::default());
+	assert!(Sps::parse_without_vui(&tick[..tick.len() - 2]).is_err());
 
 	// Seven sub-layers, past the six that profile_tier_level carries.
 	let mut head = HEAD.to_vec();
@@ -771,4 +775,40 @@ fn dependent_segments_inherit() {
 	assert_eq!(slice.header.type_, independent.type_);
 	assert_eq!(slice.header.segment_address, 3);
 	assert_eq!(slice.header.pic_order_cnt_lsb, independent.pic_order_cnt_lsb);
+}
+
+/// `MaxDpbSize` (A-2) shrinks as the picture fills the level's `MaxLumaPs`, from one more
+/// picture when the current one is a reference, whatever the profile signalled.
+#[test]
+fn max_dpb_size_follows_the_level() {
+	let units = units("main_64x64_bframes_10f.h265");
+	let nalu = units.iter().find(|nalu| nalu.header.type_ == NaluType::Sps).unwrap();
+	let mut sps = Sps::parse(nalu.as_ref()).unwrap();
+	sps.profile_tier_level.general_level_idc = 30;
+	for (size, max) in [(9_216, 16), (18_432, 12), (27_648, 8), (36_864, 6)] {
+		sps.pic_size_in_samples_y = size;
+		assert_eq!(sps.max_dpb_size(), max, "{size}");
+	}
+	sps.profile_tier_level.general.profile_idc = 0;
+	assert_eq!(sps.max_dpb_size(), 6);
+	sps.scc_extension.curr_pic_ref_enabled_flag = true;
+	assert_eq!(sps.max_dpb_size(), 7);
+}
+
+/// A PPS without scaling list data uses its SPS's lists (7.4.3.3.1), not the defaults.
+#[test]
+fn a_pps_without_scaling_lists_takes_the_sps_lists() {
+	let mut parser = Parser::default();
+	let sps = parser
+		.parse_sps(&Nalu::new(vectors::SPS_SCALING_LIST).unwrap())
+		.unwrap()
+		.clone();
+	assert!(sps.scaling_list_data_present_flag);
+	assert_ne!(sps.scaling_list, ScalingLists::default());
+	// poc-hevc.ts's PPS, which carries no scaling list data, for SPS and PPS id 0.
+	let pps = parser
+		.parse_pps(&Nalu::new(&[0x44, 0x01, 0xc1, 0x73, 0xd0, 0x89]).unwrap())
+		.unwrap();
+	assert!(!pps.scaling_list_data_present_flag);
+	assert_eq!(pps.scaling_list, sps.scaling_list);
 }

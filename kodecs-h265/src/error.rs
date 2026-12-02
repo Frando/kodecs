@@ -50,21 +50,5 @@ pub enum Error {
 	NoStartCode,
 }
 
-impl From<kodecs_h264::Error> for Error {
-	/// The errors [`kodecs_h264::BitReader`], which reads the syntax both codecs share, returns.
-	fn from(err: kodecs_h264::Error) -> Self {
-		match err {
-			kodecs_h264::Error::Eof => Self::Eof,
-			kodecs_h264::Error::Golomb => Self::Golomb,
-			kodecs_h264::Error::Range { value, min, max } => Self::Range { value, min, max },
-			kodecs_h264::Error::Fit(value) => Self::Fit(value),
-			kodecs_h264::Error::Invalid(what) => Self::Invalid(what),
-			kodecs_h264::Error::Unsupported(what) => Self::Unsupported(what),
-			// The reader returns none of the H.264 parser's own errors.
-			_ => Self::Invalid("bitstream"),
-		}
-	}
-}
-
 /// A result using this crate's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;

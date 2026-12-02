@@ -1,4 +1,4 @@
-use kodecs_h264::BitReader;
+use crate::bits::BitReader;
 
 use crate::Result;
 use crate::bits::ensure;
@@ -140,6 +140,11 @@ impl ScalingLists {
 				}
 			}
 		}
+		// 7.4.5: for 4:4:4, the chroma 32x32 lists are the 16x16 ones upsampled, DC included.
+		for matrix in [1, 2, 4, 5] {
+			lists.scaling_list_32x32[matrix] = lists.scaling_list_16x16[matrix];
+			lists.scaling_list_dc_coef_minus8_32x32[matrix] = lists.scaling_list_dc_coef_minus8_16x16[matrix];
+		}
 		// 7.4.5: a coefficient of 0 is reserved.
 		let coded = (lists.scaling_list_4x4.iter().flatten())
 			.chain(lists.scaling_list_8x8.iter().flatten())
@@ -200,6 +205,10 @@ mod tests {
 		assert_eq!(lists.scaling_list_16x16[1], [16; 64]);
 		assert_eq!(lists.scaling_list_dc_coef_minus8_16x16[1], 8);
 		assert_eq!(lists.scaling_list_16x16[2], DEFAULT_INTRA);
+		// The 4:4:4 chroma 32x32 list follows its 16x16 one.
+		assert_eq!(lists.scaling_list_32x32[1], [16; 64]);
+		assert_eq!(lists.scaling_list_dc_coef_minus8_32x32[1], 8);
+		assert_eq!(lists.scaling_list_32x32[0], DEFAULT_INTRA);
 	}
 
 	/// A reference before the first matrix is refused rather than wrapping.

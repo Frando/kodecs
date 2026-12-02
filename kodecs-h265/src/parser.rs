@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use kodecs_h264::BitReader;
+use crate::bits::BitReader;
 
 use crate::{Error, Nalu, NaluType, Pps, Result, Slice, SliceHeader, Sps, Vps};
 
@@ -14,24 +14,37 @@ use crate::{Error, Nalu, NaluType, Pps, Result, Slice, SliceHeader, Sps, Vps};
 pub struct Parser {
 	active_vpses: BTreeMap<u8, Arc<Vps>>,
 	active_spses: BTreeMap<u8, Arc<Sps>>,
-	/// Each PPS with its payload, to read again when its SPS changes.
+	/// Each PPS with its payload through its last syntax element, to read again when its SPS
+	/// changes. Extension data and trailing bytes are left out, so a PPS keeps a bounded size.
 	active_ppses: BTreeMap<u8, (Arc<[u8]>, Arc<Pps>)>,
 }
 
 impl Parser {
-	/// Parses a VPS and makes it active.
+	/// Parses a VPS and makes it active. One that fails to parse replaces any VPS of its id
+	/// with none.
 	pub fn parse_vps(&mut self, nalu: &Nalu) -> Result<&Arc<Vps>> {
-		let vps = Vps::parse(nalu.as_ref())?;
+		base_layer(nalu)?;
+		let vps = Vps::parse(nalu.as_ref()).inspect_err(|_| {
+			// `vps_video_parameter_set_id` is the payload's first four bits.
+			if let Some(byte) = nalu.payload().first() {
+				self.active_vpses.remove(&(byte >> 4));
+			}
+		})?;
 		let key = vps.video_parameter_set_id;
 		self.active_vpses.insert(key, Arc::new(vps));
 		Ok(&self.active_vpses[&key])
 	}
 
 	/// Parses an SPS and makes it active, which makes the PPSes parsed against an earlier SPS
-	/// of its id read again when a slice next names them.
+	/// of its id read again when a slice next names them. One that fails to parse replaces any
+	/// SPS of its id with none, so the PPSes and slices that name it fail too.
 	pub fn parse_sps(&mut self, nalu: &Nalu) -> Result<&Arc<Sps>> {
 		base_layer(nalu)?;
-		let sps = Sps::parse(nalu.as_ref())?;
+		let sps = Sps::parse(nalu.as_ref()).inspect_err(|_| {
+			if let Ok(id) = Sps::peek_id(nalu.payload()) {
+				self.active_spses.remove(&id);
+			}
+		})?;
 		let key = sps.seq_parameter_set_id;
 		// An unchanged SPS keeps its `Arc`, which marks the PPSes parsed against it current.
 		if self.active_spses.get(&key).is_none_or(|old| **old != sps) {
@@ -40,27 +53,39 @@ impl Parser {
 		Ok(&self.active_spses[&key])
 	}
 
-	/// Parses a PPS against the active SPS it names, and makes it active.
+	/// Parses a PPS against the active SPS it names, and makes it active. One that fails to
+	/// parse replaces any PPS of its id with none.
 	pub fn parse_pps(&mut self, nalu: &Nalu) -> Result<&Arc<Pps>> {
 		if nalu.header.type_ != NaluType::Pps {
 			return Err(Error::NalType(nalu.header.type_));
 		}
 		base_layer(nalu)?;
-		let pps = self.read_pps(nalu.payload())?;
+		let payload = nalu.payload();
+		let parsed = self.read_pps(payload).and_then(|(pps, r)| {
+			// The bytes holding every bit read, up to the extension data or trailing bits.
+			let syntax = &payload[..payload.len() - r.num_bits_left() / 8];
+			pps.finish(r)?;
+			Ok((syntax, pps))
+		});
+		let (syntax, pps) = parsed.inspect_err(|_| {
+			if let Ok(id) = BitReader::ebsp(payload).read_ue_max(63) {
+				self.active_ppses.remove(&id);
+			}
+		})?;
 		let key = pps.pic_parameter_set_id;
-		self.active_ppses.insert(key, (nalu.payload().into(), Arc::new(pps)));
+		self.active_ppses.insert(key, (syntax.into(), Arc::new(pps)));
 		Ok(&self.active_ppses[&key].1)
 	}
 
-	fn read_pps(&self, payload: &[u8]) -> Result<Pps> {
+	/// Reads a PPS payload through its last syntax element, returning the reader there.
+	fn read_pps<'a>(&self, payload: &'a [u8]) -> Result<(Pps, BitReader<'a>)> {
 		let mut r = BitReader::ebsp(payload);
 		// 7.4.3.3.1
 		let pps_id = r.read_ue_max(63)?;
 		let sps_id = r.read_ue_max(15)?;
 		let sps = self.active_spses.get(&sps_id).ok_or(Error::MissingSps(sps_id))?;
 		let pps = Pps::read(&mut r, pps_id, Arc::clone(sps))?;
-		pps.finish(r)?;
-		Ok(pps)
+		Ok((pps, r))
 	}
 
 	/// The PPS `pps_id` names, read again first if its SPS has changed since.
@@ -75,8 +100,9 @@ impl Parser {
 			return Ok(Arc::clone(pps));
 		}
 
+		// The trailing bits were checked when the PPS was first parsed, and are not kept.
 		let payload = Arc::clone(payload);
-		let pps = self.read_pps(&payload).inspect_err(|_| {
+		let (pps, _) = self.read_pps(&payload).inspect_err(|_| {
 			self.active_ppses.remove(&pps_id);
 		})?;
 		let pps = Arc::new(pps);
@@ -130,5 +156,85 @@ fn base_layer(nalu: &Nalu) -> Result<()> {
 	match nalu.header.nuh_layer_id {
 		0 => Ok(()),
 		_ => Err(Error::Unsupported("a layer above the base layer")),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	// poc-hevc.ts's parameter sets and its first TRAIL_R slice.
+	const SPS: &str = "42010101600000030090000003000003001ea04208596565b932bc05a0200000030020000003033880";
+	const PPS: &str = "4401c173d089";
+	const SLICE: &str = "0201d02149e10c63b0a98ba1";
+
+	fn hex(s: &str) -> Vec<u8> {
+		(0..s.len())
+			.step_by(2)
+			.map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+			.collect()
+	}
+
+	fn active() -> Parser {
+		let mut parser = Parser::default();
+		parser.parse_sps(&Nalu::new(&hex(SPS)).unwrap()).unwrap();
+		parser.parse_pps(&Nalu::new(&hex(PPS)).unwrap()).unwrap();
+		parser
+	}
+
+	/// `PPS` with `pps_extension_4bits` set and `bytes` of extension data before its stop bit.
+	fn pps_with_extension_data(bytes: usize) -> Vec<u8> {
+		let pps = hex(PPS);
+		let mut bits: String = pps[2..].iter().map(|byte| format!("{byte:08b}")).collect();
+		// The stop bit, after pps_extension_present_flag, which is 0.
+		let stop = bits.rfind('1').unwrap();
+		bits.truncate(stop - 1);
+		// pps_extension_present_flag, the four extension flags, and pps_extension_4bits.
+		bits += "100000001";
+		bits += &"01010101".repeat(bytes);
+		bits += "1";
+		while !bits.len().is_multiple_of(8) {
+			bits.push('0');
+		}
+		let mut nal = pps[..2].to_vec();
+		nal.extend(
+			(0..bits.len())
+				.step_by(8)
+				.map(|i| u8::from_str_radix(&bits[i..i + 8], 2).unwrap()),
+		);
+		nal
+	}
+
+	/// A PPS keeps only the bytes of its syntax, however much extension data it carries, and
+	/// still reads again against a changed SPS.
+	#[test]
+	fn a_pps_keeps_only_its_syntax() {
+		let mut parser = active();
+		parser
+			.parse_pps(&Nalu::new(&pps_with_extension_data(4096)).unwrap())
+			.unwrap();
+		assert!(parser.active_ppses[&0].0.len() <= hex(PPS).len());
+
+		// The same SPS again, but a new `Arc`, so the slice reads the PPS again.
+		parser.active_spses.clear();
+		parser.parse_sps(&Nalu::new(&hex(SPS)).unwrap()).unwrap();
+		parser.parse_slice_header(Nalu::new(&hex(SLICE)).unwrap()).unwrap();
+	}
+
+	/// A parameter set that fails to parse takes the one of its id out, so the sets and slices
+	/// that name it fail too instead of parsing against what the stream replaced.
+	#[test]
+	fn a_failed_parameter_set_replaces_its_id() {
+		let mut parser = active();
+		let sps = hex(SPS);
+		assert!(parser.parse_sps(&Nalu::new(&sps[..sps.len() - 4]).unwrap()).is_err());
+		assert!(parser.get_sps(0).is_none());
+		assert!(parser.parse_slice_header(Nalu::new(&hex(SLICE)).unwrap()).is_err());
+
+		let mut parser = active();
+		let mut pps = hex(PPS);
+		*pps.last_mut().unwrap() = 0x80;
+		assert!(parser.parse_pps(&Nalu::new(&pps).unwrap()).is_err());
+		assert!(parser.get_pps(0).is_none());
 	}
 }

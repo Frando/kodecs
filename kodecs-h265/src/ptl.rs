@@ -1,4 +1,4 @@
-use kodecs_h264::BitReader;
+use crate::bits::BitReader;
 
 use crate::Result;
 use crate::bits::ensure;

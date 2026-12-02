@@ -6,8 +6,8 @@
 //! Section numbers refer to ITU-T H.265 (V10, 07/2024). The parsing started as
 //! [discord/cros-codecs](https://github.com/discord/cros-codecs) (BSD-3-Clause), a fork of
 //! ChromiumOS's cros-codecs, and was made to refuse malformed input with an [`Error`] instead
-//! of panicking, since a bitstream is untrusted. Bits are read with
-//! [`kodecs_h264::BitReader`], whose exp-Golomb and emulation prevention syntax H.265 shares.
+//! of panicking, since a bitstream is untrusted. Bits are read with kodecs-h264's reader, whose
+//! exp-Golomb and emulation prevention syntax H.265 shares; it stays out of this crate's API.
 //!
 //! ```
 //! // libx265's Main SPS for 64x64 pictures at 30 fps.
@@ -40,7 +40,6 @@ mod vps;
 
 pub use error::{Error, Result};
 pub use hrd::{CpbSpec, Hrd, SubLayerHrd};
-pub use kodecs_h264::{BitReader, Point, Rect};
 pub use nal::{Nalu, NaluHeader, NaluType};
 pub use parser::Parser;
 pub use pps::{Pps, PpsRangeExtension, PpsSccExtension};
@@ -48,7 +47,7 @@ pub use ptl::{Level, Profile, ProfileInfo, ProfileTierLevel};
 pub use rps::ShortTermRefPicSet;
 pub use scaling::ScalingLists;
 pub use slice::{PredWeightTable, RefPicListModification, Slice, SliceHeader, SliceType};
-pub use sps::{Sps, SpsRangeExtension, SpsSccExtension, Vui};
+pub use sps::{Point, Rect, Sps, SpsRangeExtension, SpsSccExtension, Vui};
 pub use vps::Vps;
 
 #[cfg(test)]

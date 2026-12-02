@@ -1,6 +1,4 @@
-use kodecs_h264::BitReader;
-
-use crate::bits::{ensure, finish_with_extension_data};
+use crate::bits::{BitReader, ensure, finish_with_extension_data};
 use crate::hrd::Hrd;
 use crate::ptl::{MAX_SUB_LAYERS, ProfileTierLevel};
 use crate::rps::MAX_PICS;
@@ -147,7 +145,7 @@ impl Vps {
 					true => None,
 					false => vps.hrd_parameters.last(),
 				};
-				let hrd = Hrd::read(&mut r, common, vps.max_sub_layers_minus1)?;
+				let hrd = Hrd::read(&mut r, common, vps.max_sub_layers_minus1, true)?;
 				vps.hrd_parameters.push(hrd);
 			}
 		}

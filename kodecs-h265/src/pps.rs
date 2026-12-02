@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use kodecs_h264::BitReader;
-
-use crate::bits::{ensure, finish_with_extension_data};
+use crate::bits::{BitReader, ensure, finish_with_extension_data};
 use crate::scaling::ScalingLists;
 use crate::{Error, Result, Sps};
 

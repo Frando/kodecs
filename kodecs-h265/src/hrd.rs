@@ -1,7 +1,5 @@
-use kodecs_h264::BitReader;
-
 use crate::Result;
-use crate::bits::ensure;
+use crate::bits::{BitReader, ensure, ue_max};
 use crate::ptl::MAX_SUB_LAYERS;
 
 /// One CPB specification of `sub_layer_hrd_parameters` (E.2.3).
@@ -96,7 +94,14 @@ impl Default for Hrd {
 impl Hrd {
 	/// Reads `hrd_parameters(common_inf_present_flag, max_sub_layers_minus1)`. Without common
 	/// information it starts from `common`, the structure it inherits those fields from.
-	pub(crate) fn read(r: &mut BitReader, common: Option<&Hrd>, max_sub_layers_minus1: u8) -> Result<Self> {
+	/// Reads `hrd_parameters`, refusing values outside the specification's ranges when `check`
+	/// is set; otherwise only the bounds that size the syntax apply.
+	pub(crate) fn read(
+		r: &mut BitReader,
+		common: Option<&Hrd>,
+		max_sub_layers_minus1: u8,
+		check: bool,
+	) -> Result<Self> {
 		let mut hrd = Hrd::default();
 		match common {
 			Some(common) => {
@@ -139,7 +144,7 @@ impl Hrd {
 			};
 			layer.fixed_pic_rate_within_cvs_flag = layer.fixed_pic_rate_general_flag || r.read_bit()?;
 			if layer.fixed_pic_rate_within_cvs_flag {
-				layer.elemental_duration_in_tc_minus1 = r.read_ue_max(2047)?;
+				layer.elemental_duration_in_tc_minus1 = ue_max(r, 2047, check)?;
 			} else {
 				layer.low_delay_hrd_flag = r.read_bit()?;
 			}

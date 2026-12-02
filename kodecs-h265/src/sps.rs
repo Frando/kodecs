@@ -1,6 +1,4 @@
-use kodecs_h264::{BitReader, Point, Rect};
-
-use crate::bits::{ensure, finish_with_extension_data};
+use crate::bits::{BitReader, ensure, finish_with_extension_data, ue_max};
 use crate::hrd::Hrd;
 use crate::ptl::{Level, MAX_SUB_LAYERS, ProfileTierLevel};
 use crate::rps::{MAX_PICS, ShortTermRefPicSet};
@@ -12,6 +10,24 @@ pub(crate) const MAX_LONG_TERM_REF_PICS_SPS: usize = 32;
 
 /// The largest picture dimension any level allows: `Sqrt(MaxLumaPs * 8)` at Level 6.2 (A.4.1).
 const MAX_DIMENSION: u32 = 16888;
+
+/// A point in a picture.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Point<T> {
+	/// `x`.
+	pub x: T,
+	/// `y`.
+	pub y: T,
+}
+
+/// A rectangle in a picture, from `min` to `max`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rect<T> {
+	/// The top-left corner, inside the rectangle.
+	pub min: Point<T>,
+	/// The bottom-right corner, just outside it: `max - min` is the size.
+	pub max: Point<T>,
+}
 
 /// `vui_parameters` (E.2.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,7 +163,9 @@ impl Default for Vui {
 }
 
 impl Vui {
-	fn read(r: &mut BitReader, max_sub_layers_minus1: u8) -> Result<Self> {
+	/// Reads `vui_parameters`, refusing values outside the specification's ranges when `check`
+	/// is set; otherwise only the bounds that size the syntax apply.
+	fn read(r: &mut BitReader, max_sub_layers_minus1: u8, check: bool) -> Result<Self> {
 		let mut vui = Vui {
 			aspect_ratio_info_present_flag: r.read_bit()?,
 			..Default::default()
@@ -180,8 +198,8 @@ impl Vui {
 
 		vui.chroma_loc_info_present_flag = r.read_bit()?;
 		if vui.chroma_loc_info_present_flag {
-			vui.chroma_sample_loc_type_top_field = r.read_ue_max(5)?;
-			vui.chroma_sample_loc_type_bottom_field = r.read_ue_max(5)?;
+			vui.chroma_sample_loc_type_top_field = ue_max(r, 5, check)?;
+			vui.chroma_sample_loc_type_bottom_field = ue_max(r, 5, check)?;
 		}
 
 		vui.neutral_chroma_indication_flag = r.read_bit()?;
@@ -199,9 +217,9 @@ impl Vui {
 		if vui.timing_info_present_flag {
 			// E.3.1 requires both above zero.
 			vui.num_units_in_tick = r.read_bits(32)?;
-			ensure(vui.num_units_in_tick > 0, "vui_num_units_in_tick")?;
+			ensure(!check || vui.num_units_in_tick > 0, "vui_num_units_in_tick")?;
 			vui.time_scale = r.read_bits(32)?;
-			ensure(vui.time_scale > 0, "vui_time_scale")?;
+			ensure(!check || vui.time_scale > 0, "vui_time_scale")?;
 
 			vui.poc_proportional_to_timing_flag = r.read_bit()?;
 			if vui.poc_proportional_to_timing_flag {
@@ -210,7 +228,7 @@ impl Vui {
 
 			vui.hrd_parameters_present_flag = r.read_bit()?;
 			if vui.hrd_parameters_present_flag {
-				vui.hrd = Hrd::read(r, None, max_sub_layers_minus1)?;
+				vui.hrd = Hrd::read(r, None, max_sub_layers_minus1, check)?;
 			}
 		}
 
@@ -219,11 +237,11 @@ impl Vui {
 			vui.tiles_fixed_structure_flag = r.read_bit()?;
 			vui.motion_vectors_over_pic_boundaries_flag = r.read_bit()?;
 			vui.restricted_ref_pic_lists_flag = r.read_bit()?;
-			vui.min_spatial_segmentation_idc = r.read_ue_max(4095)?;
-			vui.max_bytes_per_pic_denom = r.read_ue_max(16)?;
-			vui.max_bits_per_min_cu_denom = r.read_ue_max(16)?;
-			vui.log2_max_mv_length_horizontal = r.read_ue_max(16)?;
-			vui.log2_max_mv_length_vertical = r.read_ue_max(15)?;
+			vui.min_spatial_segmentation_idc = ue_max(r, 4095, check)?;
+			vui.max_bytes_per_pic_denom = ue_max(r, 16, check)?;
+			vui.max_bits_per_min_cu_denom = ue_max(r, 16, check)?;
+			vui.log2_max_mv_length_horizontal = ue_max(r, 16, check)?;
+			vui.log2_max_mv_length_vertical = ue_max(r, 15, check)?;
 		}
 
 		Ok(vui)
@@ -427,12 +445,23 @@ impl Sps {
 		Self::parse_with(nal, true)
 	}
 
-	/// Parses an SPS NAL unit up to its VUI, which it leaves unread with the extensions after
-	/// it, as though `vui_parameters_present_flag` were 0.
+	/// Parses an SPS NAL unit as [`Sps::parse`] does, but checks none of its VUI's values, only
+	/// their syntax, and keeps none of them, as though `vui_parameters_present_flag` were 0.
 	///
-	/// For an SPS whose VUI [`Sps::parse`] refuses, when only the fields before it are needed.
+	/// For an SPS whose VUI breaks the specification's value constraints, as some encoders'
+	/// do, when the fields outside it are needed. A truncated SPS is still refused.
 	pub fn parse_without_vui(nal: &[u8]) -> Result<Self> {
 		Self::parse_with(nal, false)
+	}
+
+	/// Reads the `sps_seq_parameter_set_id` of an SPS payload (the NAL unit after its header).
+	pub(crate) fn peek_id(payload: &[u8]) -> Result<u8> {
+		let mut r = BitReader::ebsp(payload);
+		r.skip_bits(4)?;
+		let max_sub_layers_minus1 = r.read_bits(3)?;
+		r.skip_bits(1)?;
+		ProfileTierLevel::read(&mut r, max_sub_layers_minus1)?;
+		r.read_ue_max(15)
 	}
 
 	fn parse_with(nal: &[u8], vui: bool) -> Result<Self> {
@@ -443,18 +472,20 @@ impl Sps {
 		// 7.4.2.2: a parameter set applies from sub-layer 0.
 		ensure(nalu.header.nuh_temporal_id() == 0, "nuh_temporal_id_plus1")?;
 		let mut r = BitReader::ebsp(nalu.payload());
-		let sps = Self::read(&mut r, nalu.header.nuh_layer_id, vui)?;
-		if vui {
-			if sps.extension_4bits != 0 {
-				finish_with_extension_data(r)?;
-			} else {
-				r.finish()?;
-			}
+		let mut sps = Self::read(&mut r, nalu.header.nuh_layer_id, vui)?;
+		if sps.extension_4bits != 0 {
+			finish_with_extension_data(r)?;
+		} else {
+			r.finish()?;
+		}
+		if !vui {
+			sps.vui_parameters_present_flag = false;
+			sps.vui_parameters = Vui::default();
 		}
 		Ok(sps)
 	}
 
-	/// Reads the SPS RBSP up to its trailing bits, the VUI and extensions too when `vui` is set.
+	/// Reads the SPS RBSP up to its trailing bits, checking the VUI's values when `vui` is set.
 	fn read(r: &mut BitReader, nuh_layer_id: u8, vui: bool) -> Result<Self> {
 		let mut sps = Sps {
 			video_parameter_set_id: r.read_bits(4)?,
@@ -634,13 +665,9 @@ impl Sps {
 
 		sps.wp_offset_half_range_y = 1 << 7;
 		sps.wp_offset_half_range_c = 1 << 7;
-		if !vui {
-			return Ok(sps);
-		}
-
 		sps.vui_parameters_present_flag = r.read_bit()?;
 		if sps.vui_parameters_present_flag {
-			sps.vui_parameters = Vui::read(r, sps.max_sub_layers_minus1)?;
+			sps.vui_parameters = Vui::read(r, sps.max_sub_layers_minus1, vui)?;
 		}
 
 		sps.extension_present_flag = r.read_bit()?;
@@ -778,10 +805,10 @@ impl Sps {
 	/// at the largest level's limits when `general_level_idc` is unknown.
 	pub fn max_dpb_size(&self) -> usize {
 		let max_luma_ps = self.level().unwrap_or(Level::L6_2).max_luma_ps();
-		// maxDpbPicBuf: 6 for the version 1 and range extensions profiles.
-		let max_dpb_pic_buf = match self.profile_tier_level.general.profile_idc {
-			1..=5 => 6,
-			_ => 7,
+		// A.4.2: maxDpbPicBuf, one more when the current picture is a reference (SCC).
+		let max_dpb_pic_buf = match self.scc_extension.curr_pic_ref_enabled_flag {
+			false => 6,
+			true => 7,
 		};
 		let size = self.pic_size_in_samples_y;
 		let max = if size <= max_luma_ps >> 2 {

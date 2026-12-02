@@ -178,11 +178,8 @@ impl NaluType {
 	}
 }
 
-impl From<u8> for NaluType {
-	fn from(nal_unit_type: u8) -> Self {
-		Self::new(nal_unit_type)
-	}
-}
+/// The bytes of a NAL unit header (7.3.1.2).
+const HEADER_LEN: usize = 2;
 
 /// A NAL unit header (7.3.1.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,12 +218,6 @@ impl NaluHeader {
 		self.nuh_temporal_id_plus1 - 1
 	}
 
-	/// The header's length in bytes.
-	#[expect(clippy::len_without_is_empty, reason = "a header is never empty")]
-	pub fn len(&self) -> usize {
-		2
-	}
-
 	/// Whether the NAL unit ends a sequence or the bitstream, holding nothing after its header.
 	pub fn is_end(&self) -> bool {
 		matches!(self.type_, NaluType::Eos | NaluType::Eob)
@@ -255,39 +246,44 @@ impl<'a> Nalu<'a> {
 	}
 
 	/// Finds the next Annex B NAL unit at or after the cursor and moves the cursor to its header.
+	/// A unit whose header is invalid is skipped, so an error means the stream holds no more.
 	pub fn next(cursor: &mut Cursor<&'a [u8]>) -> Result<Self> {
 		let stream: &'a [u8] = cursor.get_ref();
-		let pos = usize::try_from(cursor.position()).map_err(|_| Error::NoStartCode)?;
-		let rest = stream.get(pos..).ok_or(Error::NoStartCode)?;
-		let found = find_start_code(rest).ok_or(Error::NoStartCode)?;
+		loop {
+			let pos = usize::try_from(cursor.position()).map_err(|_| Error::NoStartCode)?;
+			let rest = stream.get(pos..).ok_or(Error::NoStartCode)?;
+			let found = find_start_code(rest).ok_or(Error::NoStartCode)?;
 
-		let header_at = pos + found + 3;
-		cursor.set_position(header_at as u64);
+			let header_at = pos + found + 3;
+			cursor.set_position(header_at as u64);
 
-		let after = &stream[header_at..];
-		let header = NaluHeader::parse(after)?;
+			let after = &stream[header_at..];
+			let Ok(header) = NaluHeader::parse(after) else {
+				continue;
+			};
 
-		// The NAL unit runs to the next start code, less any trailing_zero_8bits before it.
-		let mut size = find_start_code(after).unwrap_or(after.len());
-		while size > 0 && after[size - 1] == 0 {
-			size -= 1;
+			// The NAL unit runs to the next start code, less any trailing_zero_8bits before it.
+			let mut size = find_start_code(after).unwrap_or(after.len());
+			while size > 0 && after[size - 1] == 0 {
+				size -= 1;
+			}
+			if header.is_end() {
+				size = HEADER_LEN;
+			}
+			if size < HEADER_LEN {
+				continue;
+			}
+
+			return Ok(Self {
+				header,
+				data: Cow::Borrowed(&after[..size]),
+			});
 		}
-		if header.is_end() {
-			size = header.len();
-		}
-		if size < header.len() {
-			return Err(Error::Eof);
-		}
-
-		Ok(Self {
-			header,
-			data: Cow::Borrowed(&after[..size]),
-		})
 	}
 
 	/// The NAL unit's payload, after its header.
 	pub fn payload(&self) -> &[u8] {
-		&self.as_ref()[self.header.len()..]
+		&self.as_ref()[HEADER_LEN..]
 	}
 
 	/// Copies the bytes, so the NAL unit outlives its stream.
@@ -362,14 +358,26 @@ mod tests {
 		assert_eq!(Nalu::next(&mut cursor).unwrap_err(), Error::NoStartCode);
 	}
 
-	/// A start code with too little after it is an error, not a panic.
+	/// A start code with too little after it ends the stream, not a panic.
 	#[test]
-	fn a_trailing_start_code_is_refused() {
+	fn a_trailing_start_code_ends_the_stream() {
 		let mut cursor = Cursor::new(&[0, 0, 1][..]);
-		assert_eq!(Nalu::next(&mut cursor).unwrap_err(), Error::Eof);
+		assert_eq!(Nalu::next(&mut cursor).unwrap_err(), Error::NoStartCode);
 		let mut cursor = Cursor::new(&[0, 0, 1, 0x40][..]);
-		assert_eq!(Nalu::next(&mut cursor).unwrap_err(), Error::Eof);
+		assert_eq!(Nalu::next(&mut cursor).unwrap_err(), Error::NoStartCode);
 		assert_eq!(Nalu::new(&[0, 0]).unwrap_err(), Error::Eof);
+	}
+
+	/// A unit whose header is invalid, as a damaged stream carries, is skipped and the units
+	/// after it still found.
+	#[test]
+	fn an_invalid_header_is_skipped() {
+		let stream = [0, 0, 1, 0xc0, 0x01, 7, 0, 0, 1, 0x42, 0x00, 7, 0, 0, 1, 0x42, 0x01, 3];
+		let mut cursor = Cursor::new(&stream[..]);
+		let sps = Nalu::next(&mut cursor).unwrap();
+		assert_eq!(sps.header.type_, NaluType::Sps);
+		assert_eq!(sps.payload(), [3]);
+		assert_eq!(Nalu::next(&mut cursor).unwrap_err(), Error::NoStartCode);
 	}
 
 	#[test]

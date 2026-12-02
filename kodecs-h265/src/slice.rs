@@ -1,6 +1,4 @@
-use kodecs_h264::BitReader;
-
-use crate::bits::{ceil_log2, ensure};
+use crate::bits::{BitReader, ceil_log2, ensure};
 use crate::rps::{MAX_PICS, ShortTermRefPicSet};
 use crate::{Error, Nalu, Pps, Result};
 
@@ -125,7 +123,7 @@ impl ListWeights<'_> {
 }
 
 /// A slice segment header (7.3.6.1), with the variables 7.4.7.1 derives from it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SliceHeader {
 	/// `first_slice_segment_in_pic_flag`.
 	pub first_slice_segment_in_pic_flag: bool,
@@ -238,66 +236,6 @@ pub struct SliceHeader {
 	pub st_rps_bits: u32,
 }
 
-impl Default for SliceHeader {
-	fn default() -> Self {
-		Self {
-			first_slice_segment_in_pic_flag: false,
-			no_output_of_prior_pics_flag: false,
-			pic_parameter_set_id: 0,
-			dependent_slice_segment_flag: false,
-			segment_address: 0,
-			type_: SliceType::default(),
-			pic_output_flag: true,
-			colour_plane_id: 0,
-			pic_order_cnt_lsb: 0,
-			short_term_ref_pic_set_sps_flag: false,
-			short_term_ref_pic_set: ShortTermRefPicSet::default(),
-			short_term_ref_pic_set_idx: 0,
-			num_long_term_sps: 0,
-			num_long_term_pics: 0,
-			lt_idx_sps: [0; MAX_PICS],
-			poc_lsb_lt: [0; MAX_PICS],
-			used_by_curr_pic_lt: [false; MAX_PICS],
-			delta_poc_msb_present_flag: [false; MAX_PICS],
-			delta_poc_msb_cycle_lt: [0; MAX_PICS],
-			temporal_mvp_enabled_flag: false,
-			sao_luma_flag: false,
-			sao_chroma_flag: false,
-			num_ref_idx_active_override_flag: false,
-			num_ref_idx_l0_active_minus1: 0,
-			num_ref_idx_l1_active_minus1: 0,
-			ref_pic_list_modification: RefPicListModification::default(),
-			mvd_l1_zero_flag: false,
-			cabac_init_flag: false,
-			collocated_from_l0_flag: true,
-			collocated_ref_idx: 0,
-			pred_weight_table: PredWeightTable::default(),
-			five_minus_max_num_merge_cand: 0,
-			use_integer_mv_flag: false,
-			qp_delta: 0,
-			cb_qp_offset: 0,
-			cr_qp_offset: 0,
-			slice_act_y_qp_offset: 0,
-			slice_act_cb_qp_offset: 0,
-			slice_act_cr_qp_offset: 0,
-			cu_chroma_qp_offset_enabled_flag: false,
-			deblocking_filter_override_flag: false,
-			deblocking_filter_disabled_flag: false,
-			beta_offset_div2: 0,
-			tc_offset_div2: 0,
-			loop_filter_across_slices_enabled_flag: false,
-			num_entry_point_offsets: 0,
-			offset_len_minus1: 0,
-			entry_point_offset_minus1: Vec::new(),
-			num_pic_total_curr: 0,
-			header_bit_size: 0,
-			n_emulation_prevention_bytes: 0,
-			curr_rps_idx: 0,
-			st_rps_bits: 0,
-		}
-	}
-}
-
 impl SliceHeader {
 	/// Reads a slice segment header from `nalu` against `pps`, through `byte_alignment()`.
 	pub(crate) fn read(nalu: &Nalu, pps: &Pps, r: &mut BitReader) -> Result<Self> {
@@ -305,6 +243,9 @@ impl SliceHeader {
 		let nal_type = nalu.header.type_;
 		let mut hdr = SliceHeader {
 			first_slice_segment_in_pic_flag: r.read_bit()?,
+			// Absent, both infer 1 (7.4.7.1).
+			pic_output_flag: true,
+			collocated_from_l0_flag: true,
 			..Default::default()
 		};
 		if nal_type.is_irap() {

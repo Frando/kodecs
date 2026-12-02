@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 
-use crate::{Nalu, NaluType, Parser, Sps, Vps};
+use crate::{Nalu, NaluType, Parser, Sps, Vps, Vui};
 
 /// Parses every NAL unit of an Annex B stream, checking what the parses must agree on.
 pub fn stream(data: &[u8]) {
@@ -19,12 +19,14 @@ pub fn stream(data: &[u8]) {
 			NaluType::Sps => {
 				let head = Sps::parse_without_vui(nalu.as_ref());
 				if let Ok(sps) = Sps::parse(nalu.as_ref()) {
-					// The fields before the VUI read the same either way.
+					// Everything outside the VUI reads the same either way.
 					let head = head.expect("an SPS that parses whole parses without its VUI");
-					assert_eq!(head.seq_parameter_set_id, sps.seq_parameter_set_id);
-					assert_eq!(head.profile_tier_level, sps.profile_tier_level);
-					assert_eq!(head.visible_rectangle(), sps.visible_rectangle());
-					assert_eq!(head.short_term_ref_pic_set, sps.short_term_ref_pic_set);
+					let without = Sps {
+						vui_parameters_present_flag: false,
+						vui_parameters: Vui::default(),
+						..sps
+					};
+					assert_eq!(head, without);
 				}
 				let _ = parser.parse_sps(&nalu);
 			}
@@ -56,7 +58,7 @@ pub fn stream(data: &[u8]) {
 
 #[cfg(test)]
 mod tests {
-	/// Every fixture parses whole.
+	/// The fuzz body's checks hold over every fixture.
 	#[test]
 	fn fixtures() {
 		for name in crate::tests::FIXTURES {
