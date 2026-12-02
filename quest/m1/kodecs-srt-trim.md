@@ -20,3 +20,5 @@ the first diff reviewable against upstream.
 - Name the handshake's MSS field `max_segment_size` on the wire type too,
   matching `ConnInitSettings`.
 - Decide whether to keep its `log` diagnostics: no other kodecs crate logs, and moq reads them through `tracing`'s `log` bridge.
+- Log a peer's malformed or unsolicited datagrams at debug rather than warn,
+  and count them in the statistics instead: a sprayer fills a warn log.
