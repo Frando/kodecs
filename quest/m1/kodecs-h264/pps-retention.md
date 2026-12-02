@@ -5,8 +5,8 @@
 In `kodecs-h264`'s new `syntax::Parser`, each stored PPS retains only the bytes
 holding the syntax it actually read (not trailing RBSP padding), and when a
 replacement SPS or PPS fails to parse, the earlier parameter set under that id
-is evicted (while keeping a PPS whose referenced SPS is missing so it can
-re-parse once the SPS arrives), matching `kodecs-h265`. Does not patch the
+is evicted (while a previously stored PPS survives its SPS going missing so it
+can re-parse once the SPS returns), matching `kodecs-h265`. Does not patch the
 legacy `parser.rs` that `relicense.md` deletes.
 
 ## Plan
@@ -23,13 +23,21 @@ before `relicense.md` deletes it).
   retains the full unescaped `rbsp` `Vec<u8>` per PPS and returns early on SPS
   or PPS parse failure without clearing the existing slot.
 - Trim the retained PPS RBSP slice to only the bytes consumed by `Pps::parse`
-  (while keeping Verus proofs green).
-- On SPS (`unit_type == 7`) or PPS (`unit_type == 8`) parse failure, read the
-  leading id (after verifying NAL type) and clear `self.sps[id]` or
-  `self.pps[id]` so later units cannot silently parse against stale parameters.
-  Keep a PPS whose referenced SPS is missing so it re-parses when the SPS
-  arrives.
-- Add tests matching `kodecs-h265`'s `a_pps_keeps_only_its_syntax`,
+  (while keeping Verus proofs green). On re-parse when its SPS updates, skip
+  the trailing-bits (`finish()`) check as `kodecs-h265` does, so a PPS whose
+  `more_rbsp_data()` optional tail ends on a byte boundary does not lose its
+  stop-bit byte and fail re-parsing.
+- On SPS (`unit_type == 7`) parse failure, skip the 24-bit prefix
+  (`profile_idc`, constraint flags, and `level_idc`) to read
+  `seq_parameter_set_id` (via a `peek_id` helper like `kodecs-h265`'s
+  `Sps::peek_id`) and clear `self.sps[id]`. On PPS (`unit_type == 8`) parse
+  failure, read the leading `ue(v)` `pic_parameter_set_id` and clear
+  `self.pps[id]`. Verify NAL type before evicting anything. A previously stored
+  PPS survives its SPS going missing so it re-parses when the SPS returns,
+  while a new PPS whose SPS is missing fails and clears its id (matching
+  `kodecs-h265`, so no unparsed PPS with unknown syntax length is stored).
+- Add tests matching `kodecs-h265`'s `a_pps_keeps_only_its_syntax` (including a
+  PPS with the `more_rbsp_data()` optional tail),
   `a_failed_parameter_set_replaces_its_id`, and
   `a_unit_of_another_type_replaces_nothing`.
 

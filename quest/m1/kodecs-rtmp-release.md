@@ -3,9 +3,10 @@
 ## Goal
 
 `kodecs-rtmp` 0.2.0 is published on crates.io containing the API trim,
-caller-supplied elapsed time (no `kio` dependency), and server Enhanced RTMP
-capability advertisement in one breaking release, unblocking `moq-dev/moq`'s
-`no-cargo-patch` quest and [moq-dev/moq#10312](https://github.com/moq-dev/moq/issues/10312).
+caller-supplied elapsed time (no `kio` dependency), server Enhanced RTMP
+capability advertisement, explicit timestamp comparison, and typed user-control
+events in one breaking release, unblocking `moq-dev/moq`'s `no-cargo-patch`
+quest and [moq-dev/moq#10312](https://github.com/moq-dev/moq/issues/10312).
 
 ## Plan
 

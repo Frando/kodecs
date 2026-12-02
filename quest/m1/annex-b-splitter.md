@@ -22,9 +22,14 @@ new shared workspace crate; sharing the deprecated BSD-3-Clause `nal.rs` before
 - Expose a unit-splitting helper from `kodecs-h264` (for example returning raw
   NAL unit byte slices without start codes or trailing zeros) and layer both
   crates' `Nalu::next` and `Nalu::new` on top of it.
-- Keep `kodecs-h265`'s "skip a unit whose header fails to parse" behavior so an
-  error means end of stream in both crates, with tests covering malformed
-  headers, trailing start codes, and trailing zero bytes.
+- Keep `kodecs-h265`'s "skip invalid units so an error means end of stream"
+  contract in both crates: skip empty/zero-length units (which `kodecs-h264`'s
+  legacy `Nalu::next` returned `Err(Eof)` for mid-stream) and units whose
+  header fails to parse (such as a set `forbidden_zero_bit`). Add tests
+  covering empty units between start codes (e.g. `00 00 01 00 00 00 01 67 ...`),
+  malformed headers, trailing start codes, and trailing zero bytes, and record
+  the `Nalu::next` behavior change in `kodecs-h264`'s `CHANGELOG.md` and
+  `MIGRATE.md`.
 
 ## Required
 
