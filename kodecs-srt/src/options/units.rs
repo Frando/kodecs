@@ -3,7 +3,7 @@ use std::{
 	time::Duration,
 };
 
-use derive_more::*;
+use derive_more::{Add, Deref, Display, Into, Mul, Sub};
 
 #[derive(Debug, Deref, Display, Into, Mul, Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
 #[display("{_0} bytes")]
