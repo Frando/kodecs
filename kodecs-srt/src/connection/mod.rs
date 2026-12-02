@@ -232,6 +232,12 @@ impl DuplexConnection {
 		let next_message = releasing
 			.then(|| self.receiver.arq.next_message_release_time())
 			.flatten();
+		if let Some(deadline) = self.status.local_drain_deadline() {
+			if self.receiver.is_flushed() {
+				return now;
+			}
+			return next_message.map_or(deadline, |release| release.min(deadline)).max(now);
+		}
 		let unacked_packets = self.receiver.arq.unacked_packet_count();
 		self.timers
 			.next_timer(now, has_packets_to_send, next_message, unacked_packets)
@@ -258,9 +264,17 @@ impl DuplexConnection {
 		if !self.is_open() {
 			return now;
 		}
-		if self.timers.peer_idle_expired(now) {
+		if self.timers.peer_idle_expired(now) && self.status.local_drain_deadline().is_none() {
 			self.on_peer_idle_timeout(now);
-			return now;
+		}
+		if self.status.local_drain_deadline().is_some() {
+			if self
+				.status
+				.check_receive_close_timeout(now, self.receiver.is_flushed(), self.settings.local_sockid)
+			{
+				self.receiver().on_close_timeout(now);
+			}
+			return self.next_timer(now, true);
 		}
 		if self.timers.check_full_ack(now).is_some() {
 			self.receiver().on_full_ack_event(now);
@@ -296,7 +310,7 @@ impl DuplexConnection {
 	}
 
 	pub fn handle_data_input(&mut self, now: Instant, data: Option<(Instant, Bytes)>) {
-		if !self.is_open() {
+		if !self.is_open() || self.status.local_drain_deadline().is_some() {
 			return;
 		}
 		self.debug(now, "input", &data);
@@ -320,11 +334,11 @@ impl DuplexConnection {
 	}
 
 	pub fn handle_packet_input(&mut self, now: Instant, packet: ReceivePacketResult) {
-		if !self.is_open() {
+		if !self.is_open() || self.status.local_drain_deadline().is_some() {
 			return;
 		}
 		if self.timers.peer_idle_expired(now) {
-			self.abort(now);
+			self.on_peer_idle_timeout(now);
 			return;
 		}
 		self.debug(now, "packet", &packet);
@@ -352,7 +366,8 @@ impl DuplexConnection {
 	}
 
 	pub fn on_peer_idle_timeout(&mut self, now: Instant) {
-		self.abort(now);
+		self.output.shutdown(now);
+		self.status.peer_idle(now);
 	}
 
 	fn handle_packet(&mut self, now: Instant, (packet, from): (Packet, SocketAddr)) {
@@ -678,6 +693,40 @@ mod duplex_connection {
 			c.handle_packet_input(release, Ok(media(base, b"late copy")));
 			assert_eq!(c.statistics().rx_belated_data, 1);
 			assert_eq!(c.statistics().rx_dropped_data, if repair { 0 } else { 2 });
+		}
+	}
+
+	#[test]
+	fn idle_ends_network_input_while_local_playout_drains() {
+		let now = Instant::ZERO;
+		for shutdown in [false, true] {
+			let mut config = new_connection(now);
+			let latency = Duration::from_secs(8);
+			config.settings.recv_tsbpd_latency = latency;
+			let idle = now.saturating_add(config.settings.peer_idle_timeout);
+			let mut c = DuplexConnection::new(config);
+			c.handle_packet_input(now, Ok(media(SeqNumber(0), b"final")));
+			if shutdown {
+				c.handle_packet_input(
+					now,
+					Ok((
+						Control(ControlPacket {
+							timestamp: TimeStamp::MIN,
+							dest_sockid: local_sockid(),
+							control_type: Shutdown,
+						}),
+						remote_addr(),
+					)),
+				);
+			}
+			c.check_timers(idle);
+			c.handle_packet_input(idle, Ok(media(SeqNumber(1), b"expired")));
+			assert_eq!(c.statistics().rx_unique_data, 1);
+			let release = now.saturating_add(latency);
+			assert_eq!(c.next_timer(idle, true), release);
+			assert!(c.next_data(idle).is_none());
+			assert_eq!(c.next_data(release).unwrap().1, &b"final"[..]);
+			assert!(c.should_close(release));
 		}
 	}
 

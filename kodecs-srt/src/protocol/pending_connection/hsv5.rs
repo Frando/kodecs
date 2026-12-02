@@ -123,6 +123,8 @@ pub fn gen_access_control_response(
 	};
 
 	let rtt = now - induction_time;
+	let send_latency = max(settings.send_latency, hs.recv_latency);
+	let recv_latency = max(settings.recv_latency, hs.send_latency);
 
 	GenHsv5Result::Accept(
 		HandshakeVsInfo::V5(HsV5Info {
@@ -132,8 +134,8 @@ pub fn gen_access_control_response(
 			ext_hs: Some(SrtControlPacket::HandshakeResponse(SrtHandshake {
 				version: SrtVersion::CURRENT,
 				flags: handshake_flags(settings),
-				send_latency: settings.send_latency,
-				recv_latency: settings.recv_latency,
+				send_latency,
+				recv_latency,
 			})),
 			ext_km,
 			sid,
@@ -149,8 +151,8 @@ pub fn gen_access_control_response(
 			stream_id: incoming.sid,
 			max_flow_size: min(settings.max_flow_size, with_hsv5.max_flow_size),
 			max_payload_size: payload_size(settings, with_hsv5.max_packet_size),
-			send_tsbpd_latency: max(settings.send_latency, hs.recv_latency),
-			recv_tsbpd_latency: max(settings.recv_latency, hs.send_latency),
+			send_tsbpd_latency: send_latency,
+			recv_tsbpd_latency: recv_latency,
 			bandwidth: settings.bandwidth.clone(),
 			local_sockid: settings.local_sockid,
 			recv_buffer_size: settings.recv_buffer_size,

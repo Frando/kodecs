@@ -54,6 +54,7 @@ pub struct MultiplexListener {
 
 #[derive(Debug)]
 struct Session {
+	local_sockid: SocketId,
 	conclusion: (SocketId, SeqNumber, i32),
 	id: SessionId,
 	state: SessionState,
@@ -108,16 +109,24 @@ impl MultiplexListener {
 		let from = packet.1;
 		self.expire_session(from, now);
 		if let Some(session) = self.sessions.get_mut(&from) {
-			let valid_retry = matches!(&packet.0, Packet::Control(ControlPacket {
-				dest_sockid: SocketId(0),
-				control_type: ControlTypes::Handshake(hs),
-				..
-			}) if hs.shake_type == ShakeType::Conclusion && (hs.socket_id, hs.init_seq_num, hs.syn_cookie) == session.conclusion);
-			if packet.0.dest_sockid() == self.settings.local_sockid || valid_retry {
-				session.last_seen = now;
+			let handshake = packet.0.control().and_then(|control| match &control.control_type {
+				ControlTypes::Handshake(hs) => Some(hs),
+				_ => None,
+			});
+			let retry = handshake.is_some_and(|hs| {
+				hs.shake_type == ShakeType::Conclusion
+					&& (hs.socket_id, hs.init_seq_num, hs.syn_cookie) == session.conclusion
+			});
+			let fresh_handshake =
+				handshake.is_some_and(|hs| matches!(hs.shake_type, ShakeType::Induction | ShakeType::Conclusion));
+			if retry || !fresh_handshake {
+				if retry || packet.0.dest_sockid() == session.local_sockid {
+					session.last_seen = now;
+					return session.state.handle_packet(now, session.id, packet);
+				}
+				self.stats.rx_unsolicited += 1;
+				return Action::WaitForInput;
 			}
-
-			return session.state.handle_packet(now, session.id, packet);
 		}
 
 		// Without a session, only a handshake means anything: an induction is answered
@@ -156,8 +165,10 @@ impl MultiplexListener {
 					info: HandshakeVsInfo::V5(HsV5Info::default()),
 					..shake.clone()
 				};
+				let settings = self.settings.copy_randomize();
+				let local_sockid = settings.local_sockid;
 				let listen = Listen::concluding(
-					self.settings.clone(),
+					settings,
 					true,
 					from,
 					cookie,
@@ -175,16 +186,16 @@ impl MultiplexListener {
 					.next_generation
 					.checked_add(1)
 					.expect("session generations exhausted");
-				self.sessions
-					.entry(from)
-					.or_insert(Session {
-						conclusion,
-						id: session_id,
-						state: SessionState::new_pending(listen),
-						last_seen: now,
-					})
-					.state
-					.handle_packet(now, session_id, (packet, from))
+				let mut session = Session {
+					local_sockid,
+					conclusion,
+					id: session_id,
+					state: SessionState::new_pending(listen),
+					last_seen: now,
+				};
+				let action = session.state.handle_packet(now, session_id, (packet, from));
+				self.sessions.insert(from, session);
+				action
 			}
 			_ => {
 				self.stats.rx_unsolicited += 1;
@@ -201,7 +212,9 @@ impl MultiplexListener {
 	/// The SYN cookie for a caller at `from` in `bucket`, which only this listener can mint.
 	fn cookie(&self, from: SocketAddr, bucket: u64) -> i32 {
 		// Truncating to the handshake's 32-bit field keeps 32 bits of the keyed hash.
-		self.cookie_key.hash_one((from, bucket)) as i32
+		// A cookie for a previous route cannot displace its replacement.
+		let previous = self.sessions.get(&from).map(|session| session.id);
+		self.cookie_key.hash_one((from, bucket, previous)) as i32
 	}
 
 	fn handle_packet_receive_error(&mut self, now: Instant, error: ReceivePacketError) -> Action<'_> {
@@ -352,8 +365,6 @@ mod test {
 		time::Duration,
 	};
 
-	use rand::random;
-
 	use crate::options::{KeySize, PacketCount, PacketSize, SrtVersion};
 
 	use super::*;
@@ -372,7 +383,7 @@ mod test {
 
 	fn test_induction() -> HandshakeControlInfo {
 		HandshakeControlInfo {
-			init_seq_num: random(),
+			init_seq_num: SeqNumber(12),
 			max_packet_size: PacketSize(1316),
 			max_flow_size: PacketCount(256_000),
 			shake_type: ShakeType::Induction,
@@ -385,7 +396,7 @@ mod test {
 
 	fn test_conclusion(syn_cookie: i32) -> HandshakeControlInfo {
 		HandshakeControlInfo {
-			init_seq_num: random(),
+			init_seq_num: SeqNumber(12),
 			max_packet_size: PacketSize(1316),
 			max_flow_size: PacketCount(256_000),
 			shake_type: ShakeType::Conclusion,
@@ -576,6 +587,93 @@ mod test {
 		}
 		let action = packet(&mut listener, start(), build_hs_pack(test_conclusion(cookie)));
 		assert_matches!(action, Action::DelegatePacket(_, _));
+	}
+
+	#[test]
+	fn a_restarted_caller_can_connect_before_the_previous_route_expires() {
+		let now = start();
+		let mut listener = listener();
+		let cookie = induce(&mut listener, now);
+		let first = build_hs_pack(test_conclusion(cookie));
+		let Action::RequestAccess(old, _) = packet(&mut listener, now, first.clone()) else {
+			panic!("first connection")
+		};
+		let cookie = induce(&mut listener, now);
+		let mut restart = test_conclusion(cookie);
+		restart.init_seq_num += 1;
+		let restart = build_hs_pack(restart);
+		let Action::RequestAccess(new, request) = packet(&mut listener, now, restart) else {
+			panic!("new connection")
+		};
+		assert_ne!(new, old);
+		assert_ne!(request.local_socket_id, listener.settings.local_sockid);
+		assert_eq!(packet(&mut listener, now, first), Action::WaitForInput);
+		assert_matches!(listener.handle_input(now, Input::AccessResponse(Some((new, AccessControlResponse::Accepted(None))))), Action::OpenConnection(id, _) if id == new);
+	}
+
+	/// Each session answers to its own socket id, so the listener's id, which any induction
+	/// reveals, reaches no open connection.
+	#[test]
+	fn a_session_answers_only_to_its_own_socket_id() {
+		let now = start();
+		let mut listener = listener();
+		let cookie = induce(&mut listener, now);
+		packet(&mut listener, now, build_hs_pack(test_conclusion(cookie)));
+		let Action::OpenConnection(id, opened) = listener.handle_input(
+			now,
+			Input::AccessResponse(Some((session_id(), AccessControlResponse::Accepted(None)))),
+		) else {
+			panic!("open");
+		};
+		let local = opened.1.settings.local_sockid;
+		assert_ne!(local, listener.settings.local_sockid);
+		listener.handle_input(now, Input::Success(ResultOf::OpenConnection(id)));
+		let shutdown = |dest_sockid| {
+			Packet::Control(ControlPacket {
+				timestamp: TimeStamp::from_micros(0),
+				dest_sockid,
+				control_type: ControlTypes::Shutdown,
+			})
+		};
+		let spoofed = shutdown(listener.settings.local_sockid);
+		assert_eq!(packet(&mut listener, now, spoofed), Action::WaitForInput);
+		assert_matches!(packet(&mut listener, now, shutdown(local)), Action::DelegatePacket(i, _) if i == id);
+	}
+
+	/// The handshake response advertises the latency both sides settle on, which is the one the
+	/// connection runs with.
+	#[test]
+	fn the_response_advertises_the_negotiated_latency() {
+		let now = start();
+		let mut listener = listener();
+		assert!(listener.settings.recv_latency < Duration::from_secs(1));
+		assert!(listener.settings.send_latency < Duration::from_secs(2));
+		let cookie = induce(&mut listener, now);
+		packet(&mut listener, now, build_hs_pack(test_conclusion(cookie)));
+		let Action::OpenConnection(_, opened) = listener.handle_input(
+			now,
+			Input::AccessResponse(Some((session_id(), AccessControlResponse::Accepted(None)))),
+		) else {
+			panic!("open");
+		};
+		let (Some((Packet::Control(response), _)), connection) = *opened else {
+			panic!("a response");
+		};
+		let ControlTypes::Handshake(HandshakeControlInfo {
+			info: HandshakeVsInfo::V5(HsV5Info {
+				ext_hs: Some(SrtControlPacket::HandshakeResponse(hs)),
+				..
+			}),
+			..
+		}) = response.control_type
+		else {
+			panic!("an HSRSP");
+		};
+		// The caller asked to send with 1 s and receive with 2 s.
+		assert_eq!(hs.recv_latency, Duration::from_secs(1));
+		assert_eq!(hs.send_latency, Duration::from_secs(2));
+		assert_eq!(connection.settings.recv_tsbpd_latency, hs.recv_latency);
+		assert_eq!(connection.settings.send_tsbpd_latency, hs.send_latency);
 	}
 
 	#[test]

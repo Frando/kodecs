@@ -7,7 +7,8 @@ pub struct Session {
 	/// SRTO_PEERIDLETIMEO
 	/// The maximum time to wait until another packet is received from a peer since the last
 	/// such packet reception. If this time is passed, the connection is considered broken on
-	/// timeout.
+	/// timeout: it stops sending and reading packets, releases media it already received for
+	/// up to twice the receive latency, and then closes.
 	///
 	///  The default value is 5000ms
 	pub peer_idle_timeout: Duration,

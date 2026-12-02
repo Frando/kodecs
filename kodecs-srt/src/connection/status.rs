@@ -63,6 +63,20 @@ impl ConnectionStatus {
 		}
 	}
 
+	/// Stop network I/O while media already owned by the receiver drains.
+	pub(crate) fn peer_idle(&mut self, now: Instant) {
+		self.on_socket_closed(now);
+		self.sender = Status::Closed;
+		self.connection = self.receiver.clone();
+	}
+
+	pub(crate) fn local_drain_deadline(&self) -> Option<Instant> {
+		match self.connection {
+			Status::Drain(deadline) => Some(deadline),
+			_ => None,
+		}
+	}
+
 	pub(crate) fn close(&mut self) {
 		self.connection = Status::Closed;
 		self.sender = Status::Closed;
@@ -119,7 +133,7 @@ impl ConnectionStatus {
 				info!("{log_sockid:?} reciever closed and flushed, connection is closed");
 				false
 			}
-			Shutdown(timeout) | Drain(timeout) if now > timeout => {
+			Shutdown(timeout) | Drain(timeout) if now >= timeout => {
 				self.receiver = Closed;
 				self.connection = Closed;
 				info!(
