@@ -1,4 +1,10 @@
-use std::{cmp::min, collections::VecDeque, convert::TryFrom, ops::Range, time::Duration};
+use std::{
+	cmp::min,
+	collections::{BTreeMap, VecDeque},
+	convert::TryFrom,
+	ops::Range,
+	time::Duration,
+};
 
 use kio::clock::Instant;
 
@@ -106,6 +112,14 @@ pub struct MessageError {
 	pub delay: TimeSpan,
 }
 
+/// Packets beyond a whole missing window, held until earlier media drains or recovers.
+#[derive(Debug)]
+struct PendingWindow {
+	first: SeqNumber,
+	deadline: Instant,
+	packets: BTreeMap<u32, DataPacket>,
+}
+
 #[derive(Debug)]
 pub struct ReceiveBuffer {
 	tsbpd_latency: Duration,
@@ -120,7 +134,7 @@ pub struct ReceiveBuffer {
 
 	too_late_packet_drop: bool,
 	discarding_fragments: bool,
-	gap_deadline: Option<Instant>,
+	pending_window: Option<PendingWindow>,
 	remote_clock: SynchronizedRemoteClock,
 	buffer: VecDeque<BufferPacket>,
 	max_buffer_size: PacketCount,
@@ -140,7 +154,7 @@ impl ReceiveBuffer {
 			tsbpd_tolerance: Duration::from_millis(5),
 			too_late_packet_drop,
 			discarding_fragments: false,
-			gap_deadline: None,
+			pending_window: None,
 			lrsn: init_seq_num,
 			seqno0: init_seq_num,
 			remote_clock: SynchronizedRemoteClock::new(socket_start_time),
@@ -150,7 +164,7 @@ impl ReceiveBuffer {
 	}
 
 	pub fn is_empty(&self) -> bool {
-		self.buffer.is_empty()
+		self.buffer.is_empty() && self.pending_window.is_none()
 	}
 
 	/// Data Sequence Number of the packet following the last acknowledged packet
@@ -160,7 +174,7 @@ impl ReceiveBuffer {
 
 	pub fn clear(&mut self) {
 		self.buffer.clear();
-		self.gap_deadline = None;
+		self.pending_window = None;
 	}
 
 	pub fn synchronize_clock(&mut self, now: Instant, now_ts: TimeStamp) -> Option<ClockAdjustment> {
@@ -194,6 +208,20 @@ impl ReceiveBuffer {
 
 	pub fn push_packet(&mut self, now: Instant, data: DataPacket) -> Result<DataPacketAction, DataPacketError> {
 		use std::cmp::Ordering::*;
+		if let Some(window) = &mut self.pending_window {
+			let offset = data.seq_number - window.first;
+			if u64::from(offset) < self.max_buffer_size.0 {
+				let seq_number = data.seq_number;
+				let std::collections::btree_map::Entry::Vacant(entry) = window.packets.entry(offset) else {
+					return Err(DataPacketError::DiscardedDuplicate { seq_number });
+				};
+				entry.insert(data);
+				return Ok(DataPacketAction::Received {
+					lrsn: self.lrsn,
+					recovered: false,
+				});
+			}
+		}
 		match data.seq_number.cmp(&self.next_packet_dsn()) {
 			Equal => self.append_next(data),
 			Greater => self.append_with_loss(now, data),
@@ -203,6 +231,27 @@ impl ReceiveBuffer {
 
 	pub fn pop_next_message(&mut self, now: Instant) -> Result<Option<(Instant, Bytes)>, MessageError> {
 		self.discard_abandoned_prefix();
+		if self.buffer.is_empty()
+			&& self
+				.pending_window
+				.as_ref()
+				.is_some_and(|w| w.first == self.seqno0 || now >= w.deadline)
+		{
+			let window = self.pending_window.take().expect("checked above");
+			let skipped = self.seqno0..window.first;
+			self.seqno0 = window.first;
+			self.lrsn = window.first;
+			for packet in window.packets.into_values() {
+				self.append_lost_packets(now, &(self.next_packet_dsn()..packet.seq_number));
+				self.append_data(packet);
+			}
+			if skipped.start != skipped.end {
+				return Err(MessageError {
+					too_late_packets: skipped,
+					delay: TimeSpan::from_interval(window.deadline, now),
+				});
+			}
+		}
 		let timestamp = match self.front_ts() {
 			Some(timestamp) => timestamp,
 			None => return self.drop_too_late_packets(now),
@@ -332,7 +381,15 @@ impl ReceiveBuffer {
 	}
 
 	pub fn next_message_release_time(&self) -> Option<Instant> {
-		let first = self.buffer.iter().find_map(BufferPacket::data_packet)?;
+		let Some(first) = self.buffer.iter().find_map(BufferPacket::data_packet) else {
+			return self.pending_window.as_ref().map(|w| {
+				if self.seqno0 == w.first {
+					Instant::ZERO
+				} else {
+					w.deadline
+				}
+			});
+		};
 		let release = self
 			.remote_clock
 			.instant_from(first.timestamp)
@@ -369,18 +426,22 @@ impl ReceiveBuffer {
 		// avoid buffer overrun
 		let buffer_required = usize::try_from(lost_count).unwrap() + 1; // +1 to store the packet itself
 		let buffer_available = self.buffer_available();
-		// A whole missing window cannot be represented by individual loss entries. Give
-		// retransmissions a playout interval, then resume on a fresh message boundary.
-		if self.too_late_packet_drop && u64::from(lost_count) >= self.max_buffer_size.0 && buffer_available > 0 {
-			let deadline = self.gap_deadline.get_or_insert_with(|| {
-				now.saturating_add(self.tsbpd_latency)
-					.saturating_add(self.tsbpd_tolerance)
+		// Keep the first surviving boundary and the packets in its receive window without
+		// allocating a loss slot per missing sequence number.
+		if self.too_late_packet_drop
+			&& self.pending_window.is_none()
+			&& self.max_buffer_size.0 > 0
+			&& u64::from(lost_count) >= self.max_buffer_size.0
+			&& data.message_loc.contains(PacketLocation::FIRST)
+		{
+			self.pending_window = Some(PendingWindow {
+				first: seq_number,
+				deadline: now
+					.saturating_add(self.tsbpd_latency)
+					.saturating_add(self.tsbpd_tolerance),
+				packets: BTreeMap::from([(0, data)]),
 			});
-			if now >= *deadline && self.buffer.is_empty() && data.message_loc.contains(PacketLocation::FIRST) {
-				self.seqno0 = seq_number;
-				self.lrsn = seq_number;
-				return self.append_next(data);
-			}
+			return Ok(DataPacketAction::ReceivedWithLoss(lost.into()));
 		}
 		if buffer_available < buffer_required {
 			Err(DataPacketError::PacketTooEarly {
@@ -419,7 +480,6 @@ impl ReceiveBuffer {
 	}
 
 	fn append_data(&mut self, data: DataPacket) {
-		self.gap_deadline = None;
 		let seq_number = data.seq_number;
 		if self.lrsn == seq_number {
 			self.lrsn = seq_number + 1;
@@ -1035,10 +1095,15 @@ mod receive_buffer {
 			seq_number: SeqNumber(n),
 			..basic_pack()
 		};
-		assert!(buf.push_packet(start, packet(9)).is_err());
+		buf.push_packet(start, packet(9)).unwrap();
 		let later = start.saturating_add(latency + buf.tsbpd_tolerance);
-		buf.push_packet(later, packet(10)).unwrap();
-		assert_eq!(buf.next_ack_dsn(), SeqNumber(11));
+		assert_eq!(buf.next_message_release_time(), Some(later));
+		assert_eq!(buf.pop_next_message(start), Ok(None));
+		assert_eq!(
+			buf.pop_next_message(later).unwrap_err().too_late_packets,
+			SeqNumber(0)..SeqNumber(9)
+		);
+		assert_eq!(buf.next_ack_dsn(), SeqNumber(10));
 		assert_eq!(buf.pop_next_message(later), Ok(Some((start, basic_pack().payload))));
 	}
 

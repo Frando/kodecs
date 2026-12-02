@@ -128,6 +128,9 @@ impl StreamEncryptionKeys {
 			.ok()
 			.and_then(|len| KeySize::try_from(len).ok())
 			.ok_or(Malformed)?;
+		if !(KeyFlags::EVEN | KeyFlags::ODD).contains(key_material.key_flags) {
+			return Err(Malformed);
+		}
 		let count = key_material.key_flags.bits().count_ones() as usize;
 		if key_size == KeySize::Unspecified || count == 0 || key_material.wrapped_keys.len() != key_len * count + 8 {
 			return Err(Malformed);

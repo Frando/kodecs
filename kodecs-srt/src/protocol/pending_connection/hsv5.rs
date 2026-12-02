@@ -61,7 +61,9 @@ pub fn gen_access_control_response(
 		return GenHsv5Result::Reject(ConnectionReject::Rejecting(unsupported.reject_reason()));
 	}
 
-	if segment_size(settings, with_hsv5.max_packet_size) < MIN_PACKET_SIZE {
+	if segment_size(settings, with_hsv5.max_packet_size) < MIN_PACKET_SIZE
+		|| settings.max_flow_size.min(with_hsv5.max_flow_size).0 == 0
+	{
 		return GenHsv5Result::Reject(ConnectionReject::Rejecting(CoreRejectReason::Rogue.into()));
 	}
 

@@ -130,6 +130,12 @@ impl Connect {
 	) -> ConnectionResult {
 		match (info.shake_type, info.info.version(), from) {
 			(ShakeType::Conclusion, 5, from) if from == self.remote => {
+				if self.init_settings.max_flow_size.min(info.max_flow_size).0 == 0 {
+					return Failure(std::io::Error::new(
+						ErrorKind::ConnectionRefused,
+						"listener negotiated a zero flight window",
+					));
+				}
 				// A listener that answers with what this crate can't speak never will.
 				let refused = match &info.info {
 					HandshakeVsInfo::V5(HsV5Info {
