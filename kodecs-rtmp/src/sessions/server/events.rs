@@ -66,7 +66,8 @@ pub enum ServerSessionEvent {
 
 	/// The client sent a data message on the stream it publishes, such as
 	/// `@setDataFrame("onMetaData", ...)`, `onCuePoint`, or `onCaptionInfo`. `data` is
-	/// the message payload as received, already validated as AMF0.
+	/// the message payload as received, already validated as AMF0, from a type-18 message
+	/// or a type-15 one carrying AMF0.
 	DataReceived {
 		app_name: String,
 		stream_key: String,
