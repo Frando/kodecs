@@ -42,3 +42,5 @@ it in tests.
 ### Changed
 
 - `Connect::new` takes a `StreamId`, so a stream id over 512 bytes can't be sent.
+- `DuplexConnection::next_timer` takes whether the driver has room for released data, so
+  a driver waiting for that room isn't woken by the message it can't take yet.

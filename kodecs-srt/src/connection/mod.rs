@@ -146,7 +146,7 @@ impl DuplexConnection {
 		} else if let Some(data) = self.next_data(now) {
 			Action::ReleaseData(data)
 		} else {
-			Action::WaitForData(self.next_timer(now) - now)
+			Action::WaitForData(self.next_timer(now, true) - now)
 		};
 
 		self.debug(now, "action", &action);
@@ -217,9 +217,13 @@ impl DuplexConnection {
 		}
 	}
 
-	pub fn next_timer(&self, now: Instant) -> Instant {
+	/// When the connection next needs a turn. A driver with no room for released data passes
+	/// `releasing: false`, so a message waiting for that room doesn't wake it until then.
+	pub fn next_timer(&self, now: Instant, releasing: bool) -> Instant {
 		let has_packets_to_send = self.sender.has_packets_to_send();
-		let next_message = self.receiver.arq.next_message_release_time();
+		let next_message = releasing
+			.then(|| self.receiver.arq.next_message_release_time())
+			.flatten();
 		let unacked_packets = self.receiver.arq.unacked_packet_count();
 		self.timers
 			.next_timer(now, has_packets_to_send, next_message, unacked_packets)
@@ -273,7 +277,7 @@ impl DuplexConnection {
 
 		self.output.ensure_alive(now);
 
-		self.next_timer(now)
+		self.next_timer(now, true)
 	}
 
 	pub fn handle_data_input(&mut self, now: Instant, data: Option<(Instant, Bytes)>) {
@@ -564,6 +568,27 @@ mod duplex_connection {
 		);
 		assert_matches!(connection.handle_input(now, Input::Timer), WaitForData(_));
 		assert_eq!(connection.handle_input(now, Input::Timer), Close);
+	}
+
+	/// A driver with no room for released data isn't woken by a message waiting for that room.
+	#[test]
+	fn a_full_driver_sleeps_through_a_waiting_message() {
+		let start = Instant::now();
+		let mut sender = DuplexConnection::new(new_connection(start));
+		let mut receiver = DuplexConnection::new(new_connection(start));
+
+		sender.handle_input(start, Input::Data(Some((start, Bytes::from_static(b"payload")))));
+		let now = start.saturating_add(SND);
+		let SendPacket(packet) = sender.handle_input(now, Input::Timer) else {
+			panic!("the payload goes out once the send period passes");
+		};
+		receiver.handle_packet_input(now, Ok(packet));
+
+		let now = now.saturating_add(TSBPD * 2);
+		receiver.check_timers(now);
+		assert_eq!(receiver.next_timer(now, true), now, "the message is due");
+		assert!(receiver.next_timer(now, false) > now);
+		assert!(receiver.next_data(now).is_some());
 	}
 
 	#[test]
