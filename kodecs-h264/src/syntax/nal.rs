@@ -59,7 +59,7 @@ impl<'a> Nalu<'a> {
 	/// An invalid header consumes its unit. A budget error discards the remaining stream.
 	#[cfg_attr(verus_keep_ghost, verus_spec(r =>
 		ensures final(stream).len() == 0 || final(stream).len() < old(stream).len(),
-			r matches Ok(Some(n)) ==> n.payload.len() < max_bytes,
+			r matches Ok(Some(n)) ==> n.payload.len() < max_bytes && 3 + final(stream).len() <= old(stream).len(),
 	))]
 	pub fn next(stream: &mut &'a [u8], max_bytes: usize) -> Result<Option<Self>, Error> {
 		let bytes = *stream;

@@ -93,8 +93,9 @@ impl Parser {
 	/// Frames and parses the next Annex B unit using the current stream budget.
 	#[cfg_attr(verus_keep_ghost, verus_spec(requires old(self).wf(), ensures final(self).wf(),))]
 	pub fn next(&mut self, stream: &mut &[u8]) -> Result<Option<Unit>, Error> {
+		let before = stream.len();
 		match Nalu::next(stream, self.max_bytes)? {
-			Some(nal) => Ok(Some(self.parse_unit(nal)?)),
+			Some(nal) => Ok(Some(self.parse_unit(nal, before - stream.len() - 3)?)),
 			None => Ok(None),
 		}
 	}
@@ -107,26 +108,27 @@ impl Parser {
 			final(self).wf(),
 	))]
 	pub fn parse(&mut self, nal: &[u8]) -> Result<Unit, Error> {
-		let nal = Nalu::new(nal, self.max_bytes)?;
-		self.parse_unit(nal)
+		let unit = Nalu::new(nal, self.max_bytes)?;
+		self.parse_unit(unit, nal.len())
 	}
 
 	#[cfg_attr(verus_keep_ghost, verus_spec(requires old(self).wf(), nal.payload.len() < old(self).max_bytes, ensures final(self).wf(),))]
-	fn parse_unit(&mut self, nal: Nalu) -> Result<Unit, Error> {
+	fn parse_unit(&mut self, nal: Nalu, raw_bytes: usize) -> Result<Unit, Error> {
 		let header = nal.header;
 		let rbsp = unescape(nal.payload, self.max_bytes)?;
 		match header.unit_type {
 			7 => {
 				let sps = Sps::from_rbsp(rbsp.as_slice())?;
 				let id = sps.id;
-				self.max_bytes = self.initial_max_bytes.min(sps.limits.max_nal_bytes);
 				self.reparse_pps(&sps);
 				self.sps[id as usize] = Some(sps);
+				self.max_bytes = self.framing_budget();
 				Ok(Unit::Sps(id))
 			}
 			8 => {
 				let (id, sps_id) = Pps::ids(rbsp.as_slice())?;
 				let pps = match &self.sps[sps_id as usize] {
+					Some(sps) if raw_bytes > sps.limits.max_nal_bytes => return Err(Error::Budget),
 					Some(sps) => Pps::parse(rbsp.as_slice(), sps)?,
 					None => return Err(Error::Missing),
 				};
@@ -143,6 +145,7 @@ impl Parser {
 					None => return Err(Error::Missing),
 				};
 				match &self.sps[pps.sps_id as usize] {
+					Some(sps) if raw_bytes > sps.limits.max_nal_bytes => Err(Error::Budget),
 					Some(sps) => Ok(Unit::Slice(SliceHeader::parse(rbsp.as_slice(), header, sps, pps)?)),
 					None => Err(Error::Missing),
 				}
@@ -154,6 +157,21 @@ impl Parser {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Parser {
+	/// Before the unit identifies its SPS, any of the stored levels could apply.
+	#[cfg_attr(verus_keep_ghost, verus_spec(r => requires self.wf(), ensures r <= self.initial_max_bytes,))]
+	fn framing_budget(&self) -> usize {
+		let mut largest: usize = 0;
+		let mut i: usize = 0;
+		#[cfg_attr(verus_keep_ghost, verus_spec(invariant self.wf(), i <= 32, decreases 32 - i,))]
+		while i < 32 {
+			if let Some(sps) = &self.sps[i] {
+				largest = largest.max(sps.limits.max_nal_bytes);
+			}
+			i += 1;
+		}
+		self.initial_max_bytes.min(largest)
+	}
+
 	/// Parses each PPS naming `sps` again against it, dropping those that no longer parse.
 	#[cfg_attr(verus_keep_ghost, verus_spec(
 		requires

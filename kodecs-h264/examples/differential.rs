@@ -4,9 +4,10 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
-use std::io::Cursor;
+use std::process::ExitCode;
 
-fn main() {
+fn main() -> ExitCode {
+	let mut result = ExitCode::SUCCESS;
 	let mut verbose = false;
 	for arg in std::env::args().skip(1) {
 		if arg == "-v" {
@@ -16,28 +17,25 @@ fn main() {
 		let data = std::fs::read(&arg).expect("readable input");
 		if verbose {
 			let mut parser = kodecs_h264::syntax::Parser::new(data.len());
-			let mut cursor = Cursor::new(&data[..]);
-			loop {
-				// As in `fuzz::compare`: skip an empty NAL unit, stop at the stream's end.
-				let nalu = match kodecs_h264::Nalu::next(&mut cursor) {
-					Ok(nalu) => nalu,
-					Err(kodecs_h264::Error::NoStartCode) => break,
-					Err(_) => continue,
-				};
-				let bytes = nalu.as_ref();
-				let mut unit = format!("{:?}", parser.parse(bytes));
-				unit.truncate(200);
-				println!(
-					"{:?} {} bytes {:02x?}: {unit}",
-					nalu.header.type_,
-					bytes.len(),
-					&bytes[..bytes.len().min(12)]
-				);
+			let mut remaining = data.as_slice();
+			while !remaining.is_empty() {
+				let before = remaining.len();
+				let unit = parser.next(&mut remaining);
+				if matches!(unit, Ok(None)) {
+					break;
+				}
+				let mut detail = format!("{unit:?}");
+				detail.truncate(200);
+				println!("{} bytes: {detail}", before - remaining.len());
 			}
 		}
 		match common::compare(&data) {
 			Ok(()) => println!("{arg}: agree"),
-			Err(mismatch) => panic!("{arg}: {mismatch}"),
+			Err(mismatch) => {
+				eprintln!("{arg}: {mismatch}");
+				result = ExitCode::FAILURE;
+			}
 		}
 	}
+	result
 }

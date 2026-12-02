@@ -20,6 +20,10 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 	syntax::escape(data, &mut escaped);
 	let mut reference = Vec::new();
 	old::escape(data, &mut reference);
+	// The derived helper omits the final prevention byte after a cabac_zero_word.
+	if reference.ends_with(&[0, 0]) {
+		reference.push(3);
+	}
 	if escaped != reference || syntax::unescape(&escaped, escaped.len()).as_deref() != Ok(data) {
 		return Err("emulation prevention disagrees".into());
 	}
@@ -77,7 +81,27 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 						.any(|&b| b != 0) => {}
 			_ => return Err(format!("Annex B framing disagrees at unit {index}")),
 		}
-		let unit = new.parse(bytes);
+		let mut stream = input;
+		let unit = new.next(&mut stream).and_then(|unit| unit.ok_or(Error::Eof));
+		if unit == Err(Error::Budget) {
+			// Framing fit the largest stored level. A PPS or slice can name a smaller one.
+			let payload = syntax::unescape(&bytes[1..], budget).map_err(|_| "invalid over-budget payload")?;
+			let sps_id = match bytes[0] & 31 {
+				8 => Pps::ids(&payload).ok().map(|(_, id)| id),
+				1 | 5 => SliceHeader::pps_id(&payload)
+					.ok()
+					.and_then(|id| new.pps(id))
+					.map(|pps| pps.sps_id),
+				_ => None,
+			};
+			if sps_id
+				.and_then(|id| new.sps(id))
+				.is_some_and(|sps| raw_len > sps.limits.max_nal_bytes)
+			{
+				break;
+			}
+			return Err("unexpected referenced SPS budget rejection".into());
+		}
 		if nalu.header.type_ == old::NaluType::Sps {
 			let metadata = syntax::SpsMetadata::parse(bytes, budget);
 			if let Ok(Unit::Sps(id)) = unit {

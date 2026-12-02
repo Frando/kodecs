@@ -94,6 +94,19 @@ fn catalog_and_decoder_admission() {
 	assert!(parser.sps(meta.id).is_none());
 	assert_eq!(parser.max_nal_bytes(), field.len());
 
+	let mut missing_flag = short[..9].to_vec();
+	missing_flag[8] &= !7;
+	let meta = SpsMetadata::parse(&missing_flag, short.len()).unwrap();
+	assert_eq!((meta.width, meta.height, meta.vui), (1280, 720, Err(Error::Eof)));
+
+	for level in [0, 10] {
+		let mut mislabeled = field;
+		mislabeled[3] = level;
+		let meta = SpsMetadata::parse(&mislabeled, mislabeled.len()).unwrap();
+		assert_eq!((meta.width, meta.height, meta.level_idc), (320, 240, level));
+		assert!(meta.vui.unwrap().unwrap().timing.is_some());
+	}
+
 	// An invalid escape after the valid prefix also leaves its catalog fields intact.
 	let mut damaged = short[..12].to_vec();
 	damaged.extend([0, 0, 3, 4]);
@@ -153,4 +166,48 @@ fn sps_sets_the_budget_for_both_transports() {
 	let mut small = Parser::new(sps.len());
 	assert_eq!(small.parse(&sps), Ok(Unit::Sps(0)));
 	assert_eq!(small.max_nal_bytes(), sps.len());
+}
+
+#[test]
+fn referenced_sps_selects_the_nal_limit() {
+	use kodecs_h264::syntax::{Error, Parser, Unit};
+	let mut parser = Parser::new(200_000);
+	// Two one-macroblock Baseline sequences, with matching SPS and PPS ids.
+	let high = [0x67, 66, 0, 40, 0xda, 0x79];
+	let low = [0x67, 66, 0, 10, 0x56, 0x9e, 0x40];
+	assert_eq!(parser.parse(&high), Ok(Unit::Sps(0)));
+	assert_eq!(parser.parse(&low), Ok(Unit::Sps(1)));
+	assert_eq!(parser.parse(&[0x68, 0xce, 0x38, 0x80]), Ok(Unit::Pps(0)));
+	assert_eq!(parser.parse(&[0x68, 0x48, 0xe3, 0x88]), Ok(Unit::Pps(1)));
+	for (id, header) in [(0, &[0x65, 0xb8, 0x4e][..]), (1, &[0x65, 0xb4, 0x13, 0x80][..])] {
+		let mut nal = header.to_vec();
+		nal.resize(100_000, 0);
+		let mut framed = vec![0, 0, 1];
+		framed.extend(&nal);
+		for unit in [
+			parser.parse(&nal),
+			parser.next(&mut framed.as_slice()).map(Option::unwrap),
+		] {
+			if id == 0 {
+				assert!(matches!(unit, Ok(Unit::Slice(s)) if s.pps_id == id));
+			} else {
+				assert_eq!(unit, Err(Error::Budget));
+			}
+		}
+	}
+	let mut replaced = high;
+	replaced[3] = 10;
+	assert_eq!(parser.parse(&replaced), Ok(Unit::Sps(0)));
+	assert_eq!(parser.max_nal_bytes(), 26_250);
+}
+
+#[test]
+fn escape_preserves_final_cabac_words() {
+	use kodecs_h264::syntax::{Nalu, escape, unescape};
+	let rbsp = [0x80, 0, 0, 0, 0];
+	let mut stream = vec![0, 0, 1, 0x65];
+	escape(&rbsp, &mut stream);
+	assert_eq!(&stream[4..], &[0x80, 0, 0, 3, 0, 0, 3]);
+	let nal = Nalu::next(&mut stream.as_slice(), stream.len()).unwrap().unwrap();
+	assert_eq!(unescape(nal.payload, stream.len()).unwrap(), rbsp);
 }

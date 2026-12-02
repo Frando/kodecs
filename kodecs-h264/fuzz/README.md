@@ -13,7 +13,7 @@ nix develop --command cargo run -p kodecs-h264 --example differential -- -v FILE
 
 ## Differences found
 
-The differential target ran clean for 45 minutes (3.7 million inputs) after
+Before the move into kodecs-h264, the spike target ran clean for 45 minutes (3.7 million inputs) after
 these were settled, 10 more (0.8 million) after the review fixes, and 10
 more (0.7 million) after CodeRabbit's. Each difference was a bug in the new parsers, fixed, or
 one of the kinds below, which `tests/common/mod.rs` recognizes and skips.
@@ -46,6 +46,8 @@ Bugs in the new parsers, fixed:
 Spec violations the old parser accepts:
 
 - `forbidden_zero_bit` set.
+- The derived escape helper omits the final emulation-prevention byte after a
+  CABAC zero word. Annex B would strip the unprotected zeros (7.4.1).
 - Bytes after an end-of-sequence or end-of-stream header (7.3.2.5-6).
 - Forbidden three-byte sequences after the syntax it reads.
 - `abs_diff_pic_num_minus1` reaching `MaxPicNum`.

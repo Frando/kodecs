@@ -510,16 +510,19 @@ impl SpsMetadata {
 			// With a damaged tail, the prefix ends on data rather than a known stop bit.
 			Err(err) => (BitReader::new(&rbsp)?, Err(err)),
 		};
-		let (sps, frame_mbs_only) = Sps::prefix(&mut r, false)?;
-		let present = r.flag()?;
-		let vui = match tail {
-			Ok(()) => sps.read_vui(&mut r, present),
+		let sps = Prefix::parse(&mut r, false)?;
+		let vui = match r.flag() {
+			Ok(false) => {
+				tail?;
+				Vui::optional(&mut r, false)?;
+				Ok(None)
+			}
+			Ok(true) => match tail {
+				Ok(()) => Vui::optional(&mut r, true),
+				Err(err) => Err(err),
+			},
 			Err(err) => Err(err),
 		};
-		match vui {
-			Err(err) if !present => return Err(err),
-			_ => {}
-		}
 		let mut width = 16 * sps.width_mbs;
 		let mut height = 16 * sps.height_mbs;
 		if let Some(crop) = sps.crop {
@@ -533,7 +536,7 @@ impl SpsMetadata {
 			id: sps.id,
 			width,
 			height,
-			frame_mbs_only,
+			frame_mbs_only: sps.frame_mbs_only,
 			log2_max_frame_num: sps.log2_max_frame_num,
 			pic_order_cnt: sps.pic_order_cnt,
 			vui,
@@ -655,20 +658,124 @@ impl Sps {
 	))]
 	pub(super) fn from_rbsp(rbsp: &[u8]) -> Result<Sps, Error> {
 		let mut reader = BitReader::rbsp(rbsp, false)?;
-		let (mut sps, _) = Self::prefix(&mut reader, true)?;
-		let has_vui = reader.flag()?;
-		sps.vui = sps.read_vui(&mut reader, has_vui)?;
-		Ok(sps)
-	}
+		let p = Prefix::parse(&mut reader, true)?;
+		let limits = Limits::new(p.profile_idc, p.constraint_flags & 0x10 != 0, p.level_idc)?;
+		let width_mbs = p.width_mbs;
+		let height_mbs = p.height_mbs;
+		proof! {
+			assert(width_mbs * height_mbs <= 1055 * 1055 && width_mbs * width_mbs <= 1055 * 1055
+				&& height_mbs * height_mbs <= 1055 * 1055 && width_mbs * height_mbs >= 1)
+				by (nonlinear_arith)
+				requires
+					1 <= width_mbs <= 1055,
+					1 <= height_mbs <= 1055,
+			;
+		}
+		let fs = width_mbs * height_mbs;
+		if fs > limits.max_fs
+			|| width_mbs * width_mbs > 8 * limits.max_fs
+			|| height_mbs * height_mbs > 8 * limits.max_fs
+		{
+			return Err(Error::Level);
+		}
+		// MaxDpbFrames = Min(MaxDpbMbs / (PicWidthInMbs * FrameHeightInMbs), 16) (A.3.1).
+		let by_level = limits.max_dpb_mbs / fs;
+		let max_dpb_frames = if by_level < 16 { by_level } else { 16 };
+		proof! {
+			assert(max_dpb_frames * fs <= limits.max_dpb_mbs) by (nonlinear_arith)
+				requires
+					fs > 0,
+					by_level == limits.max_dpb_mbs / fs,
+					max_dpb_frames <= by_level,
+			;
+			assert(by_level >= 1) by (nonlinear_arith)
+				requires
+					fs > 0,
+					fs <= limits.max_fs,
+					limits.max_fs <= limits.max_dpb_mbs,
+					by_level == limits.max_dpb_mbs / fs,
+			;
+		}
+		if p.max_num_ref_frames > max_dpb_frames {
+			return Err(Error::Level);
+		}
 
+		let present = reader.flag()?;
+		let vui = Vui::optional(&mut reader, present)?;
+		if let Some(v) = &vui {
+			match v.restriction {
+				Some(b)
+					if (b.max_dec_frame_buffering as u32) < p.max_num_ref_frames
+						|| b.max_dec_frame_buffering as u32 > max_dpb_frames =>
+				{
+					return Err(Error::Level);
+				}
+				_ => {}
+			}
+		}
+		Ok(Self {
+			profile_idc: p.profile_idc,
+			constraint_flags: p.constraint_flags,
+			level_idc: p.level_idc,
+			limits,
+			id: p.id,
+			scaling: p.scaling,
+			log2_max_frame_num: p.log2_max_frame_num,
+			pic_order_cnt: p.pic_order_cnt,
+			max_num_ref_frames: p.max_num_ref_frames as u8,
+			gaps_in_frame_num_allowed: p.gaps_in_frame_num_allowed,
+			width_mbs,
+			height_mbs,
+			direct_8x8_inference: p.direct_8x8_inference,
+			crop: p.crop,
+			vui,
+			max_dpb_frames: max_dpb_frames as u8,
+		})
+	}
+}
+
+/// Fields before the VUI, prior to profile and level admission.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+struct Prefix {
+	profile_idc: u8,
+	constraint_flags: u8,
+	level_idc: u8,
+	id: u8,
+	scaling: Option<Matrix>,
+	log2_max_frame_num: u8,
+	pic_order_cnt: PicOrderCnt,
+	max_num_ref_frames: u32,
+	gaps_in_frame_num_allowed: bool,
+	width_mbs: u32,
+	height_mbs: u32,
+	frame_mbs_only: bool,
+	direct_8x8_inference: bool,
+	crop: Option<Crop>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl Prefix {
+	spec fn wf(&self) -> bool {
+		&&& 1 <= self.width_mbs <= 1055 && 1 <= self.height_mbs <= 1055
+		&&& self.crop matches Some(c) ==> c.left + c.right < 16 * self.width_mbs && c.top + c.bottom < 16 * self.height_mbs
+		&&& self.id <= 31 && 4 <= self.log2_max_frame_num <= 16
+		&&& self.pic_order_cnt matches PicOrderCnt::Lsb { log2_max_lsb } ==> 4 <= log2_max_lsb <= 16
+		&&& self.pic_order_cnt matches PicOrderCnt::Cycle { offset_for_ref_frame, .. } ==> offset_for_ref_frame.len() <= 255
+		&&& self.scaling matches Some(m) ==> m.wf()
+	}
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Prefix {
 	#[cfg_attr(verus_keep_ghost, verus_spec(res => requires old(r).wf(), ensures
-		final(r).wf(), res matches Ok((s, _)) ==> s.wf(),
+		final(r).wf(), res matches Ok(s) ==> s.wf(),
 	))]
-	fn prefix(r: &mut BitReader, decoder: bool) -> Result<(Sps, bool), Error> {
+	fn parse(r: &mut BitReader, decoder: bool) -> Result<Self, Error> {
 		let profile_idc = r.read_bits(8)? as u8;
 		let constraint_flags = r.read_bits(8)? as u8;
 		let level_idc = r.read_bits(8)? as u8;
-		let limits = Limits::new(profile_idc, constraint_flags & 0x10 != 0, level_idc)?;
 		let id = r.read_ue_max(31)? as u8;
 
 		let mut scaling = None;
@@ -780,44 +887,6 @@ impl Sps {
 		}
 		let direct_8x8_inference = r.flag()?;
 
-		proof! {
-			assert(width_mbs * height_mbs <= 1055 * 1055 && width_mbs * width_mbs <= 1055 * 1055
-				&& height_mbs * height_mbs <= 1055 * 1055 && width_mbs * height_mbs >= 1)
-				by (nonlinear_arith)
-				requires
-					1 <= width_mbs <= 1055,
-					1 <= height_mbs <= 1055,
-			;
-		}
-		let fs = width_mbs * height_mbs;
-		if fs > limits.max_fs
-			|| width_mbs * width_mbs > 8 * limits.max_fs
-			|| height_mbs * height_mbs > 8 * limits.max_fs
-		{
-			return Err(Error::Level);
-		}
-		// MaxDpbFrames = Min(MaxDpbMbs / (PicWidthInMbs * FrameHeightInMbs), 16) (A.3.1).
-		let by_level = limits.max_dpb_mbs / fs;
-		let max_dpb_frames = if by_level < 16 { by_level } else { 16 };
-		proof! {
-			assert(max_dpb_frames * fs <= limits.max_dpb_mbs) by (nonlinear_arith)
-				requires
-					fs > 0,
-					by_level == limits.max_dpb_mbs / fs,
-					max_dpb_frames <= by_level,
-			;
-			assert(by_level >= 1) by (nonlinear_arith)
-				requires
-					fs > 0,
-					fs <= limits.max_fs,
-					limits.max_fs <= limits.max_dpb_mbs,
-					by_level == limits.max_dpb_mbs / fs,
-			;
-		}
-		if max_num_ref_frames > max_dpb_frames {
-			return Err(Error::Level);
-		}
-
 		let crop = if r.flag()? {
 			let left = r.read_ue()?;
 			let right = r.read_ue()?;
@@ -846,45 +915,38 @@ impl Sps {
 			None
 		};
 
-		Ok((
-			Sps {
-				profile_idc,
-				constraint_flags,
-				level_idc,
-				limits,
-				id,
-				scaling,
-				log2_max_frame_num,
-				pic_order_cnt,
-				max_num_ref_frames: max_num_ref_frames as u8,
-				gaps_in_frame_num_allowed,
-				width_mbs,
-				height_mbs,
-				direct_8x8_inference,
-				crop,
-				vui: None,
-				max_dpb_frames: max_dpb_frames as u8,
-			},
+		Ok(Self {
+			profile_idc,
+			constraint_flags,
+			level_idc,
+			id,
+			scaling,
+			log2_max_frame_num,
+			pic_order_cnt,
+			max_num_ref_frames,
+			gaps_in_frame_num_allowed,
+			width_mbs,
+			height_mbs,
 			frame_mbs_only,
-		))
+			direct_8x8_inference,
+			crop,
+		})
 	}
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Vui {
 	#[cfg_attr(verus_keep_ghost, verus_spec(res => requires old(r).wf(), ensures
 		final(r).wf(),
 		res matches Ok(Some(v)) ==> v.wf() && (v.restriction matches Some(b) ==> {
-			&&& self.max_num_ref_frames <= b.max_dec_frame_buffering <= self.max_dpb_frames
-			&&& b.max_num_reorder_frames <= b.max_dec_frame_buffering
+			b.max_num_reorder_frames <= b.max_dec_frame_buffering
 		}),
 	))]
-	fn read_vui(&self, r: &mut BitReader, present: bool) -> Result<Option<Vui>, Error> {
+	fn optional(r: &mut BitReader, present: bool) -> Result<Option<Vui>, Error> {
 		let vui = if present {
 			let vui = Vui::parse(r)?;
 			match vui.restriction {
-				Some(b)
-					if b.max_dec_frame_buffering < self.max_num_ref_frames
-						|| b.max_dec_frame_buffering > self.max_dpb_frames
-						|| b.max_num_reorder_frames > b.max_dec_frame_buffering =>
-				{
+				Some(b) if b.max_num_reorder_frames > b.max_dec_frame_buffering => {
 					return Err(Error::Level);
 				}
 				_ => {}

@@ -372,7 +372,7 @@ pub fn escape(rbsp: &[u8], out: &mut Vec<u8>) {
 	let mut zeros: u8 = 0;
 	let mut i = 0;
 	#[cfg_attr(verus_keep_ghost, verus_spec(
-		invariant i <= rbsp.len(), zeros <= 2, old(out).len() + i <= out.len() <= old(out).len() + 2 * i,
+		invariant i <= rbsp.len(), zeros <= 2, old(out).len() + i <= out.len() <= old(out).len() + 2 * i - zeros,
 		decreases rbsp.len() - i,
 	))]
 	while i < rbsp.len() {
@@ -384,5 +384,9 @@ pub fn escape(rbsp: &[u8], out: &mut Vec<u8>) {
 		out.push(byte);
 		zeros = if byte == 0 { zeros + 1 } else { 0 };
 		i += 1;
+	}
+	// A final cabac_zero_word must survive Annex B trailing-zero removal (7.4.1).
+	if zeros == 2 {
+		out.push(3);
 	}
 }

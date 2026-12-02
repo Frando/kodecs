@@ -6,8 +6,9 @@ exercise the progressive parser alongside them, import `kodecs_h264::syntax`.
 - Construct `Parser::new(max_bytes)` with the application's maximum raw NAL
   size. Pass a length-delimited NAL starting at its header to `parser.parse`,
   or an Annex B stream to `parser.next(&mut remaining)`. Both count transport
-  padding. Each accepted SPS sets the budget for subsequent units to the
-  smaller of the application ceiling and its level's NAL CPB size in bytes.
+  padding. After receiving an SPS, framing uses the largest NAL CPB size of
+  the stored SPSs, capped by the application ceiling. Each PPS and slice
+  also pays its complete transport length against the SPS it references.
 - To frame without decoding, use `Nalu::next(&mut remaining, max_bytes)`.
   Leading bytes and trailing zeros count. The three-byte start code is free.
   A budget error discards the remaining Annex B input without searching it.
@@ -23,7 +24,13 @@ exercise the progressive parser alongside them, import `kodecs_h264::syntax`.
   already in luma samples. VUI and HRD fields use `Option` for presence.
 - Slice headers give reference counts, logarithms, and QP as decoded values.
   `header_bit_size` includes the one-byte NAL header and excludes emulation
-  prevention bytes.
+  prevention bytes. The syntax header exposes the VA-API offset. The legacy
+  header also reports separate POC and reference-marking bit sizes and an
+  emulation-prevention byte count. Consumers that need those fields can use
+  the crate-root parser during the preview.
+- `Pps::ids` and `SliceHeader::pps_id` read an unescaped RBSP without the
+  one-byte NAL header. Read length-delimited SEI message fields with
+  `BitReader::new`. Its `more_data()` includes every supplied bit.
 - `BitReader::new` takes an unescaped, length-delimited payload and returns
   a result. For escaped input call `unescape(payload, max_bytes)` first. Fixed-width and unsigned
   Exp-Golomb reads return `u32`, and signed reads return `i32`. Use a checked
