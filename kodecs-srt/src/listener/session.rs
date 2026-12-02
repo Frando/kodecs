@@ -56,7 +56,8 @@ impl SessionState {
 				let reject = reject.clone();
 				self.reject(session_id, reject)
 			}
-			Open => unreachable!("this should not happen"),
+			// A verdict that outlived its handshake, now open again from the same address.
+			Open => Action::WaitForInput,
 			Dropping => Action::DropConnection(session_id),
 		}
 	}

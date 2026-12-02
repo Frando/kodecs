@@ -35,3 +35,12 @@ it in tests.
 - A peer's maximum packet size below 76 bytes is refused instead of looping forever.
 - The listener answers inductions with keyed, stateless SYN cookies and expires sessions
   that go silent, so unanswered handshakes hold no state.
+- Every access control answer ends its handshake: a conclusion without a handshake
+  request is refused as rogue rather than left pending, and a verdict arriving after its
+  address's session reopened no longer panics.
+- A request the driver can't hand to access control (`Input::Failure`) drops its session
+  without a verdict, so the caller's next conclusion asks again.
+
+### Changed
+
+- `Connect::new` takes a `StreamId`, so a stream id over 512 bytes can't be sent.

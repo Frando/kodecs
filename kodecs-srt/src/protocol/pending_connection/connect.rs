@@ -8,7 +8,9 @@ use ConnectState::*;
 use ConnectionResult::*;
 use log::info;
 
-use crate::{connection::Connection, packet::*, protocol::handshake::Handshake, settings::ConnInitSettings};
+use crate::{
+	connection::Connection, options::StreamId, packet::*, protocol::handshake::Handshake, settings::ConnInitSettings,
+};
 
 use super::{
 	ConclusionError, ConnectError, ConnectionReject, ConnectionResult,
@@ -45,7 +47,7 @@ pub struct Connect {
 	local_addr: IpAddr,
 	init_settings: ConnInitSettings,
 	state: ConnectState,
-	streamid: Option<String>,
+	streamid: Option<StreamId>,
 	starting_send_seqnum: SeqNumber,
 }
 
@@ -54,7 +56,7 @@ impl Connect {
 		remote: SocketAddr,
 		local_addr: IpAddr,
 		init_settings: ConnInitSettings,
-		streamid: Option<String>,
+		streamid: Option<StreamId>,
 		starting_send_seqnum: SeqNumber,
 	) -> Self {
 		Connect {
@@ -95,7 +97,8 @@ impl Connect {
 	) -> ConnectionResult {
 		match (info.shake_type, &info.info, from) {
 			(ShakeType::Induction, HandshakeVsInfo::V5 { .. }, from) if from == self.remote => {
-				let (hsv5, cm) = start_hsv5_initiation(self.init_settings.clone(), self.streamid.clone(), now);
+				let (hsv5, cm) =
+					start_hsv5_initiation(self.init_settings.clone(), self.streamid.as_deref().cloned(), now);
 
 				// send back a packet with the same syn cookie
 				let packet = Packet::Control(ControlPacket {
@@ -223,7 +226,7 @@ mod test {
 
 	#[test]
 	fn reject() {
-		let mut c = test_connect(Some("#!::u=test".into()));
+		let mut c = test_connect(Some("#!::u=test".parse().unwrap()));
 		c.handle_tick(Instant::now());
 
 		let first = Packet::Control(ControlPacket {
@@ -284,7 +287,7 @@ mod test {
 		([127, 0, 0, 1], 6666).into()
 	}
 
-	fn test_connect(sid: Option<String>) -> Connect {
+	fn test_connect(sid: Option<StreamId>) -> Connect {
 		Connect::new(
 			test_remote(),
 			[127, 0, 0, 1].into(),

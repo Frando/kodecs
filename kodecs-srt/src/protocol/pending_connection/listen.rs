@@ -230,7 +230,6 @@ impl Listen {
 		);
 		let (hsv5, settings) = match response {
 			GenHsv5Result::Accept(h, c) => (h, c),
-			GenHsv5Result::NotHandled(e) => return NotHandled(e),
 			GenHsv5Result::Reject(r) => {
 				return self.make_rejection(&shake, state.from, timestamp, r);
 			}
@@ -450,16 +449,29 @@ mod test {
 		assert_matches!(resp, NotHandled(ConnectError::UnsupportedProtocolVersion(4)));
 	}
 
+	/// A conclusion without a handshake request is refused, as libsrt does, even once access
+	/// control has accepted it, so every answer ends the handshake.
 	#[test]
 	fn send_no_ext_hs_conclusion() {
-		let mut l = test_listen();
-
 		let mut c = test_conclusion();
 		c.info = HandshakeVsInfo::V5(HsV5Info::default());
+		let rogue = |resp| {
+			assert_matches!(
+				resp,
+				Reject(
+					Some(_),
+					ConnectionReject::Rejecting(RejectReason::Core(CoreRejectReason::Rogue))
+				)
+			)
+		};
 
+		let mut l = test_listen();
+		rogue(l.handle_packet(Instant::now(), Ok((build_hs_pack(c.clone()), conn_addr()))));
+
+		let mut l = listen(true);
 		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(c), conn_addr())));
-
-		assert_matches!(resp, NotHandled(ConnectError::ExpectedExtFlags));
+		assert_matches!(resp, RequestAccess(_));
+		rogue(l.handle_access_control_response(Instant::now(), AccessControlResponse::Accepted(None)));
 	}
 
 	#[test]
