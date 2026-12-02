@@ -43,6 +43,30 @@ v4l2:
 	[ "$(uname -s)" = Linux ] || { echo "just v4l2 needs Linux" >&2; exit 1; }
 	cargo test -p kodecs-v4l --lib --locked -- --ignored --test-threads=1 tests::vivid::
 
+# Run the ignored kodecs-nvenc tests against the host NVIDIA driver on Linux.
+nvidia:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	[[ "$(uname -s)" == Linux ]] || { echo "just nvidia needs Linux" >&2; exit 1; }
+	if [[ -e /etc/NIXOS ]]; then
+		host_driver_dir=/run/opengl-driver/lib
+	else
+		host_driver_dir=/usr/lib/x86_64-linux-gnu
+	fi
+
+	# Adding the whole host directory can shadow the dev shell's libc.
+	driver_dir=$(mktemp -d)
+	trap 'rm -rf -- "$driver_dir"' EXIT
+	# CUDA loads the PTX JIT compiler at runtime.
+	for library in libcuda.so.1 libnvidia-encode.so.1 libnvcuvid.so.1 libnvidia-ptxjitcompiler.so.1; do
+		if [[ ! -f "$host_driver_dir/$library" ]]; then
+			echo "just nvidia: missing NVIDIA driver library $host_driver_dir/$library" >&2
+			exit 1
+		fi
+		ln -s "$host_driver_dir/$library" "$driver_dir/$library"
+	done
+	LD_LIBRARY_PATH="$driver_dir" cargo test -p kodecs-nvenc --locked -- --ignored
+
 # Prove kodecs-h264's parsers and the spike's kernel contracts with Verus, in the flake's .#verus
 # shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
 # so elsewhere this skips, saying so, and the merge queue proves it.
