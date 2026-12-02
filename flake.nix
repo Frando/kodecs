@@ -135,6 +135,14 @@
         # The quest CLI alone, to validate the tree without the full shell.
         packages.quest = quest-cli;
 
+        # Keep the toolchain cargo-fuzz needs for sanitizers out of the stable shell.
+        devShells.fuzz = pkgs.mkShell {
+          packages = [
+            pkgs.rust-bin.nightly."2026-11-22".minimal
+            pkgs.cargo-fuzz
+          ];
+        };
+
         # `just verify`'s Verus, on its own pinned toolchain (nix/verus.nix), so the
         # default shell never fetches it. Verus releases only for Linux; elsewhere the
         # shell refuses to start.

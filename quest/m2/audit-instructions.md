@@ -27,7 +27,7 @@ Kept rules and why:
 Check first:
 
 - Whether https://github.com/moq-dev/kodecs/pull/22's proposed trusted-publisher rule landed.
-- Whether the [fuzz shell](/quest/m1/fuzz-dev-shell.md) landed and sessions stopped improvising a fuzz toolchain.
+- Whether agents use `just fuzz` from the dev shell without setting up a toolchain by hand.
 - Whether agents still review kodecs from clones under a moq-dev/moq worktree's `.tmp/`, where moq's `AGENTS.md` loads too.
 
 No `Required` on m1: m1 also holds kodecs-h264's decoder, which would hold this audit for months.

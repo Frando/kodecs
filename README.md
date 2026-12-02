@@ -26,6 +26,6 @@ nix develop --command just v4l2   # kodecs-v4l's tests against the vivid virtual
 
 `just v4l2` needs Linux with the `vivid` module loaded (`sudo modprobe vivid`) and read-write access to its `/dev/video*` nodes; without them the tests fail.
 
-On Windows, which has no Nix, run the same `just` recipes from Git Bash with the MSVC Rust toolchain plus `quest`, `just`, `cargo-shear`, and `cargo-sort` on PATH, at the versions the Nightly workflow's `windows` job pins. `just fuzz` there also needs Visual Studio's C++ AddressSanitizer component.
+On Windows, which has no Nix, run the same `just` recipes from Git Bash with the MSVC Rust toolchain plus `quest`, `just`, `cargo-shear`, and `cargo-sort` on PATH, at the versions the Nightly workflow's `windows` job pins. For `just fuzz`, also run `rustup toolchain install nightly` and `cargo install --locked cargo-fuzz`, and install Visual Studio's C++ AddressSanitizer component.
 
 The repository's shared files are available under either [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT). Each crate is distributed under the terms in its own `Cargo.toml` and `LICENSE` file.
