@@ -26,6 +26,8 @@ it in tests.
   request, or a key size other than the listener's own, which it now takes as libsrt
   does.
 - Key refreshes reuse the connection's passphrase key rather than deriving it again.
+- An unknown handshake extension is skipped, and a zero command or an overrunning block
+  ends them, as libsrt does, rather than dropping the handshake.
 - A NAK naming a huge range costs no more than the send buffer, and one spanning half
   the sequence space no longer puts unsent packets in the loss list.
 - A backwards drop request no longer panics, and drop requests and too-late drops work

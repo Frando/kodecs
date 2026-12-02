@@ -590,8 +590,10 @@ impl ControlTypes {
 								let pack_size_words = buf.try_get_u16()?;
 								let pack_size = usize::from(pack_size_words) * 4;
 
-								if buf.remaining() < pack_size {
-									return Err(PacketParseError::NotEnoughData);
+								// As libsrt, a zero command or a block that overruns the packet ends
+								// the extensions.
+								if pack_type == 0 || buf.remaining() < pack_size {
+									break;
 								}
 
 								let mut buffer = buf.take(pack_size);
@@ -648,9 +650,8 @@ impl ControlTypes {
 									}
 									7 => unsupported = Some(Unsupported::Filter),
 									8 => unsupported = Some(Unsupported::Group),
-									_ => {
-										return Err(PacketParseError::UnsupportedSrtExtensionType(pack_type));
-									}
+									// libsrt skips the blocks it doesn't know.
+									_ => warn!("Skipping unknown handshake extension type {pack_type}"),
 								}
 								// Skip whatever of the extension went unread.
 								buffer.advance(buffer.remaining());
@@ -1888,6 +1889,41 @@ mod test {
 		};
 
 		assert_eq!(packet, reference);
+	}
+
+	/// libsrt skips an extension it doesn't know and stops at a zero command or a block that
+	/// overruns the packet, where this parser used to drop the whole handshake.
+	#[test]
+	fn unknown_extensions_are_skipped_as_libsrt_does() {
+		let conclusion = |extensions: &[u8]| {
+			let mut bytes = hex::decode(concat!(
+				"80000000000000000000000000000000",
+				"000000050000000400000001000005dc",
+				"00002000ffffffff0000000100000000",
+				"0100007f000000000000000000000000",
+			))
+			.unwrap();
+			bytes.extend_from_slice(extensions);
+			ControlPacket::parse(&mut Cursor::new(bytes), false).unwrap()
+		};
+		let sid = |packet: ControlPacket| match packet.control_type {
+			ControlTypes::Handshake(HandshakeControlInfo {
+				info: HandshakeVsInfo::V5(info),
+				..
+			}) => info.sid,
+			other => panic!("expected a handshake, got {other:?}"),
+		};
+		// A stream id "abcd", after an unknown type 9 block of one word.
+		let stream_id = [0, 5, 0, 1, b'd', b'c', b'b', b'a'];
+		let unknown = [0, 9, 0, 1, 1, 2, 3, 4];
+		assert_eq!(
+			sid(conclusion(&[&unknown[..], &stream_id[..]].concat())),
+			Some("abcd".into())
+		);
+		// A zero command ends the extensions before the stream id.
+		assert_eq!(sid(conclusion(&[&[0, 0, 0, 0][..], &stream_id[..]].concat())), None);
+		// So does a block claiming more words than remain.
+		assert_eq!(sid(conclusion(&[0, 5, 0, 9, b'd', b'c', b'b', b'a'])), None);
 	}
 
 	#[test]
