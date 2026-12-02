@@ -14,6 +14,7 @@ use crate::{
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum ConnectError {
+	IncompatibleMediaDirection,
 	ControlExpected(DataPacket),
 	HandshakeExpected(ControlTypes),
 	InductionExpected(HandshakeControlInfo),
@@ -102,6 +103,7 @@ impl fmt::Display for ConnectError {
 	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
 		use ConnectError::*;
 		match self {
+			IncompatibleMediaDirection => write!(f, "peer cannot carry the configured encrypted media direction"),
 			ControlExpected(pack) => write!(f, "Expected Control packet, found {pack:?}"),
 			HandshakeExpected(got) => write!(f, "Expected Handshake packet, found: {got:?}"),
 			InductionExpected(got) => write!(f, "Expected Induction (1) packet, found: {got:?}"),

@@ -5,10 +5,20 @@ use std::{
 
 use super::*;
 
+/// This endpoint's media role on a connection using shared HaiCrypt keys.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MediaDirection {
+	Send,
+	#[default]
+	Receive,
+}
+
 // https://datatracker.ietf.org/doc/html/draft-sharabayko-srt-00#section-6
 // https://github.com/Haivision/srt/blob/master/docs/features/encryption.md
 #[derive(Clone, Default, Debug, Eq, PartialEq)]
 pub struct Encryption {
+	/// Local media direction when a passphrase is set.
+	pub direction: MediaDirection,
 	/// AES key size the caller generates. The default is AES-128. The listener uses
 	/// the key size in the caller's key material.
 	pub key_size: KeySize,

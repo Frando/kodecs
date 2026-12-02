@@ -12,12 +12,17 @@ use crate::{
 	connection::ConnectionSettings,
 	options::{ByteCount, PacketCount},
 	packet::*,
-	protocol::time::{Rtt, Timers},
+	protocol::{
+		encryption::Encryption,
+		time::{Rtt, Timers},
+	},
 };
 
 #[derive(Debug)]
 pub struct SendBuffer {
-	latency_window: Duration,
+	pub(super) encryption: Encryption,
+	next_ordinal: u64,
+	latency_window: Option<Duration>,
 	flow_window_size: usize,
 	buffer: VecDeque<SendBufferEntry>,
 	max_buffer_size: usize,
@@ -35,6 +40,7 @@ pub struct SendBuffer {
 
 #[derive(Debug)]
 struct SendBufferEntry {
+	ordinal: u64,
 	packet: DataPacket,
 	// this is transmit count, including the one that may be lost
 	// ie, the first time a packet is sent, this is one
@@ -47,6 +53,8 @@ type PushDataResult = Result<(), DroppedPackets>;
 impl SendBuffer {
 	pub fn new(settings: &ConnectionSettings) -> Self {
 		Self {
+			encryption: Encryption::new(settings.cipher.clone()),
+			next_ordinal: 0,
 			buffer: VecDeque::new(),
 			buffer_len_bytes: 0,
 			next_send: settings.init_seq_num,
@@ -54,10 +62,12 @@ impl SendBuffer {
 			lost_list: BTreeSet::new(),
 			flow_window_size: settings.max_flow_size.0 as usize,
 			max_buffer_size: settings.send_buffer_size.0 as usize,
-			latency_window: max(
-				settings.send_tsbpd_latency + settings.send_tsbpd_latency / 4, // 125% of TSBPD
-				Duration::from_secs(1),
-			),
+			latency_window: settings.peer_too_late_packet_drop.then(|| {
+				max(
+					settings.send_tsbpd_latency + settings.send_tsbpd_latency / 4, // 125% of TSBPD
+					Duration::from_secs(1),
+				)
+			}),
 			rtt: Rtt::default(),
 			rto_queue: Default::default(),
 		}
@@ -73,7 +83,10 @@ impl SendBuffer {
 		};
 
 		self.buffer_len_bytes += packet.wire_size();
+		let ordinal = self.next_ordinal;
+		self.next_ordinal = ordinal.checked_add(1).expect("packet ordinal exhausted");
 		self.buffer.push_back(SendBufferEntry {
+			ordinal,
 			packet,
 			transmit_count: 0,
 		});
@@ -235,18 +248,18 @@ impl SendBuffer {
 		SenderAlgorithmIterator::new(self, ts_now, packets_to_send, should_drain)
 	}
 
-	fn send_next_packet(&mut self, ts_now: TimeStamp) -> Option<DataPacket> {
-		let packet_to_send = self.send_packet(ts_now, self.next_send)?;
-		self.next_send += 1; // increment after send_packet, which can return None
-		Some(packet_to_send)
-	}
-
-	fn send_next_16n_packet(&mut self, ts_now: TimeStamp) -> Option<DataPacket> {
-		if self.next_send % 16 == 1 && !self.flow_window_exceeded() {
-			self.send_next_packet(ts_now)
-		} else {
-			None
-		}
+	fn send_next_packet(&mut self, ts_now: TimeStamp) -> Option<SenderAction> {
+		let front = self.buffer.front()?;
+		let oldest = front.packet.encryption;
+		let index = (self.next_send - front.packet.seq_number) as usize;
+		let entry = self.buffer.get_mut(index)?;
+		let announcement = match self.encryption.encrypt(&mut entry.packet, entry.ordinal, oldest) {
+			Ok(km) => km,
+			Err(_) => return Some(SenderAction::Close),
+		};
+		let packet = self.send_packet(ts_now, self.next_send).expect("entry is buffered");
+		self.next_send += 1;
+		Some(SenderAction::Send(packet, announcement))
 	}
 
 	fn send_next_lost_packet(&mut self, ts_now: TimeStamp) -> Option<DataPacket> {
@@ -300,7 +313,7 @@ impl SendBuffer {
 	}
 
 	fn drop_too_late_packets(&mut self, ts_now: TimeStamp) -> Option<Range<SeqNumber>> {
-		let latency_window = self.latency_window;
+		let latency_window = self.latency_window?;
 		let front = &self
 			.buffer
 			.front()
@@ -407,7 +420,8 @@ pub enum Loss {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SenderAction {
-	Send(DataPacket),
+	Send(DataPacket, Option<KeyingMaterialMessage>),
+	Close,
 	// Retransmission from RTO
 	RetransmitRto(DataPacket),
 	// Retransmission from NAK
@@ -435,11 +449,6 @@ impl<'a> SenderAlgorithmIterator<'a> {
 			packets_to_send,
 			attempt_16n_packet: false,
 		}
-	}
-
-	fn send(&mut self, p: DataPacket) -> Option<SenderAction> {
-		self.packets_to_send = self.packets_to_send.saturating_sub(1);
-		Some(SenderAction::Send(p))
 	}
 
 	fn retransmit_nak(&mut self, p: DataPacket) -> Option<SenderAction> {
@@ -476,8 +485,12 @@ impl<'a> Iterator for SenderAlgorithmIterator<'a> {
 	fn next(&mut self) -> Option<Self::Item> {
 		if self.attempt_16n_packet {
 			self.attempt_16n_packet = false;
-			if let Some(p) = self.buffer.send_next_16n_packet(self.ts_now) {
-				return self.send(p);
+			if self.buffer.next_send % 16 == 1
+				&& !self.buffer.flow_window_exceeded()
+				&& let Some(action) = self.buffer.send_next_packet(self.ts_now)
+			{
+				self.packets_to_send = self.packets_to_send.saturating_sub(1);
+				return Some(action);
 			}
 		}
 
@@ -520,9 +533,11 @@ impl<'a> Iterator for SenderAlgorithmIterator<'a> {
 			//      and send the 16th packet immediately, instead of proceeding to step 2
 			self.attempt_16n_packet = true;
 
-			self.send(p)
+			self.packets_to_send -= 1;
+			Some(p)
 		} else if let Some(p) = self.buffer.flush_on_close(self.should_drain) {
-			self.send(p)
+			self.packets_to_send -= 1;
+			Some(SenderAction::RetransmitRto(p))
 		} else {
 			// NOTE: we wait the same amount regardless if we are waiting for packets or data
 			//
@@ -561,6 +576,8 @@ mod test {
 			remote: ([127, 0, 0, 1], 2223).into(),
 			remote_sockid: SocketId(2),
 			local_sockid: SocketId(2),
+			peer_last_seen: Instant::now(),
+			peer_too_late_packet_drop: true,
 			socket_start_time: Instant::now(),
 			rtt: Duration::default(),
 			init_seq_num: SeqNumber::new_truncate(0),
@@ -594,11 +611,74 @@ mod test {
 	}
 
 	fn send_data_packet(n: u32) -> SenderAction {
-		SenderAction::Send(test_data_packet(n, false))
+		SenderAction::Send(test_data_packet(n, false), None)
 	}
 
 	fn nak_retransmit_packet(n: u32) -> SenderAction {
 		SenderAction::RetransmitNak(test_data_packet(n, true))
+	}
+
+	#[test]
+	fn queued_plaintext_rotates_at_send_and_retains_retransmittable_keys() {
+		use crate::{protocol::encryption::Decryption, settings::*};
+		let cipher = CipherSettings::new_random(
+			&KeySettings {
+				passphrase: Passphrase::try_from("window test".to_owned()).unwrap(),
+				key_size: KeySize::AES128,
+				direction: MediaDirection::Send,
+			},
+			&KeyMaterialRefreshSettings::new(4, 2).unwrap(),
+		);
+		let mut receiver = Decryption::new(Some(cipher.clone()));
+		let mut buffer = SendBuffer::new(&ConnectionSettings {
+			cipher: Some(cipher),
+			..new_settings()
+		});
+		let ts = TimeStamp::MIN;
+		let payload = Bytes::from_static(b"rotate while retained");
+		for n in 0..12 {
+			buffer
+				.push_data(DataPacket {
+					payload: payload.clone(),
+					..test_data_packet(n, false)
+				})
+				.unwrap();
+		}
+		let mut first = None;
+		for n in 0..12 {
+			if n == 10 {
+				let losses = [SeqNumber(0)].iter().collect();
+				assert_eq!(buffer.add_to_loss_list(losses).count(), 1);
+				let mut retry = buffer.send_next_lost_packet(ts).unwrap();
+				assert_eq!(Some(&retry.payload), first.as_ref());
+				receiver.decrypt(&mut retry).unwrap();
+				assert_eq!(retry.payload, payload);
+				buffer
+					.update_largest_acked_seq_number(SeqNumber(10), None, None)
+					.unwrap();
+			}
+			let Some(SenderAction::Send(mut packet, km)) = buffer.send_next_packet(ts) else {
+				panic!("first transmission");
+			};
+			if n == 0 {
+				first = Some(packet.payload.clone());
+			}
+			assert_eq!(km.is_some(), n == 2 || n == 10);
+			if let Some(km) = km {
+				let echo = receiver.refresh_key_material(km).unwrap();
+				buffer.encryption.handle_key_refresh_response(echo).unwrap();
+			}
+			assert_eq!(
+				packet.encryption,
+				if (4..=10).contains(&n) {
+					DataEncryption::Odd
+				} else {
+					DataEncryption::Even
+				}
+			);
+			receiver.decrypt(&mut packet).unwrap();
+			assert_eq!(packet.payload, payload);
+		}
 	}
 
 	#[test]
@@ -664,7 +744,7 @@ mod test {
 
 		let actions = buffer
 			.next_snd_actions(start, 14, false)
-			.filter(|a| !matches!(a, &Send(_)))
+			.filter(|a| !matches!(a, &Send(..)))
 			.collect::<Vec<_>>();
 		assert_eq!(actions, vec![]);
 		assert!(!buffer.has_packets_to_send());
@@ -945,7 +1025,7 @@ mod test {
 				.next_snd_actions(TimeStamp::MIN + n * MILLIS, 1, false)
 				.collect::<Vec<_>>();
 			assert_eq!(actions.len(), if n == 0 { 2 } else { 1 });
-			assert!(actions.iter().all(|action| matches!(action, Send(_))));
+			assert!(actions.iter().all(|action| matches!(action, Send(..))));
 			assert_eq!(buffer.duration(), Duration::from_millis(9)); // not removed from buffer until ack
 
 			assert_eq!(buffer.len(), 10);

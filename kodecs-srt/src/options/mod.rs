@@ -58,7 +58,7 @@ pub use validation::*;
 // SRTO_ISN - only good for development scenarios
 // SRTO_UDP_SNDBUF - not really relevant for tokio is it?
 // SRTO_UDP_RCVBUF - not really relevant for tokio, is it?
-// SRTO_SENDER - always duplex
+// SRTO_SENDER - encrypted media uses MediaDirection
 // SRTO_MESSAGEAPI - only "live" is supported
 // SRTO_CONGESTION - only "live" is supported
 // SRTO_ENFORCEDENCRYPTION - awkward/arcane - is this actually useful?

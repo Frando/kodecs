@@ -33,7 +33,13 @@ impl CompositeValidation for SocketOptions {
 		// There is a restriction that the receiver buffer size (SRTO_RCVBUF) must not be greater than
 		// SRTO_FC (#700). Therefore, it is recommended to set the value of SRTO_FC first, and then the
 		// value of SRTO_RCVBUF.
-		if self.receiver.buffer_size > self.sender.flow_control_window_size * self.session.max_segment_size {
+		let flow_bytes = ByteCount(
+			self.sender
+				.flow_control_window_size
+				.0
+				.saturating_mul(self.session.max_segment_size.0),
+		);
+		if self.receiver.buffer_size > flow_bytes {
 			return Err(OptionsError::ReceiveBufferTooLarge {
 				buffer: self.receiver.buffer_size,
 				max_segment: self.session.max_segment_size,
@@ -41,7 +47,7 @@ impl CompositeValidation for SocketOptions {
 			});
 		}
 
-		if self.connect.udp_recv_buffer_size > self.sender.flow_control_window_size * self.session.max_segment_size {
+		if self.connect.udp_recv_buffer_size > flow_bytes {
 			return Err(OptionsError::UdpReceiveBufferTooLarge {
 				udp_buffer: self.connect.udp_recv_buffer_size,
 				max_segment: self.session.max_segment_size,
@@ -49,7 +55,7 @@ impl CompositeValidation for SocketOptions {
 			});
 		}
 
-		if self.connect.udp_send_buffer_size > self.sender.flow_control_window_size * self.session.max_segment_size {
+		if self.connect.udp_send_buffer_size > flow_bytes {
 			return Err(OptionsError::UdpSenderBufferTooLarge {
 				udp_buffer: self.connect.udp_send_buffer_size,
 				max_segment: self.session.max_segment_size,

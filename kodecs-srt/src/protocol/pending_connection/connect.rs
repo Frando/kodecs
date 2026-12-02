@@ -154,6 +154,9 @@ impl Connect {
 
 				let settings = match initiator.finish_hsv5_initiation(&info, from, now) {
 					Ok(s) => s,
+					Err(e @ ConnectError::IncompatibleMediaDirection) => {
+						return Failure(std::io::Error::new(ErrorKind::ConnectionRefused, e));
+					}
 					Err(rr) => return NotHandled(rr),
 				};
 

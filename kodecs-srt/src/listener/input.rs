@@ -10,7 +10,7 @@ use super::*;
 pub use crate::protocol::pending_connection::{AccessControlRequest, AccessControlResponse};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct SessionId(pub SocketAddr);
+pub struct SessionId(pub SocketAddr, pub(super) u64);
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Input {

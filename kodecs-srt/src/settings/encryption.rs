@@ -1,7 +1,7 @@
 use std::fmt::{self, Debug, Display, Formatter};
 
 pub use crate::{
-	options::{KeySize, Passphrase},
+	options::{KeySize, MediaDirection, Passphrase},
 	packet::{DataEncryption, KeyingMaterialMessage},
 	protocol::encryption::{
 		key::{EncryptionKey, Salt},
@@ -12,6 +12,7 @@ pub use crate::{
 /// A connection's passphrase, and the key size it generates keys at when it sends them first.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeySettings {
+	pub direction: MediaDirection,
 	pub key_size: KeySize,
 	pub passphrase: Passphrase,
 }
@@ -73,6 +74,7 @@ impl KeyMaterialRefreshSettings {
 /// An encrypted connection's keys and key refresh schedule.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CipherSettings {
+	pub direction: MediaDirection,
 	pub key_refresh: KeyMaterialRefreshSettings,
 	pub stream_keys: StreamEncryptionKeys,
 }
@@ -81,6 +83,7 @@ impl CipherSettings {
 	/// New random keys, for the side that sends them first.
 	pub fn new_random(key_settings: &KeySettings, km_refresh: &KeyMaterialRefreshSettings) -> Self {
 		Self {
+			direction: key_settings.direction,
 			key_refresh: km_refresh.clone(),
 			stream_keys: StreamEncryptionKeys::new_random(&key_settings.passphrase, key_settings.key_size),
 		}
@@ -88,12 +91,13 @@ impl CipherSettings {
 
 	/// The keys a peer sent, at whatever size it chose, as libsrt's responder takes them.
 	pub fn new(
-		passphrase: &Passphrase,
+		settings: &KeySettings,
 		km_refresh: &KeyMaterialRefreshSettings,
 		key_material: &KeyingMaterialMessage,
 	) -> Result<Self, KeyMaterialError> {
 		Ok(Self {
-			stream_keys: StreamEncryptionKeys::unwrap_from(passphrase, key_material)?,
+			direction: settings.direction,
+			stream_keys: StreamEncryptionKeys::unwrap_from(&settings.passphrase, key_material)?,
 			key_refresh: km_refresh.clone(),
 		})
 	}

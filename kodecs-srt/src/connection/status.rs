@@ -63,12 +63,10 @@ impl ConnectionStatus {
 		}
 	}
 
-	pub fn on_peer_idle_timeout(&mut self, now: Instant) {
-		use Status::*;
-		if let Open(timeout) = self.receiver {
-			info!("peer idle timeout, receiver is draining");
-			self.receiver = Drain(now.saturating_add(timeout));
-		}
+	pub(crate) fn close(&mut self) {
+		self.connection = Status::Closed;
+		self.sender = Status::Closed;
+		self.receiver = Status::Closed;
 	}
 
 	pub fn handle_shutdown_packet(&mut self, now: Instant, log_sockid: SocketId) {

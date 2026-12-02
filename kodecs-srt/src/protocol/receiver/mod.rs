@@ -22,6 +22,7 @@ use crate::{
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum DataPacketError {
+	SequenceDiscrepancy,
 	// "Dropping packet {}, receive buffer full"
 	BufferFull {
 		seq_number: SeqNumber,
@@ -110,7 +111,7 @@ impl<'a> ReceiverContext<'a> {
 		}
 	}
 
-	pub fn handle_data_packet(&mut self, now: Instant, data: DataPacket) {
+	pub fn handle_data_packet(&mut self, now: Instant, data: DataPacket) -> Result<(), DataPacketError> {
 		use Acknowledgement::*;
 		use ControlTypes::*;
 		let bytes = data.wire_size() as u64;
@@ -150,10 +151,14 @@ impl<'a> ReceiverContext<'a> {
 			Err(e) => {
 				use DataPacketError::*;
 				match e {
-					BufferFull { .. } | PacketTooEarly { .. } | PacketTooLate { .. } => {
-						self.stats.rx_dropped_data += 1;
-						self.stats.rx_dropped_bytes += bytes;
+					SequenceDiscrepancy | BufferFull { .. } | PacketTooEarly { .. } => {
+						self.stats.rx_rejected_data += 1;
+						self.stats.rx_rejected_bytes += bytes;
+						if e == SequenceDiscrepancy {
+							return Err(e);
+						}
 					}
+					PacketTooLate { .. } => self.stats.rx_belated_data += 1,
 					DecryptionError(_) => {
 						self.stats.rx_decrypt_errors += 1;
 						self.stats.rx_decrypt_error_bytes += bytes;
@@ -162,6 +167,7 @@ impl<'a> ReceiverContext<'a> {
 				}
 			}
 		}
+		Ok(())
 	}
 
 	pub fn handle_ack2_packet(&mut self, now: Instant, seq_num: FullAckSeqNumber) {
@@ -176,11 +182,8 @@ impl<'a> ReceiverContext<'a> {
 
 	pub fn handle_drop_request(&mut self, now: Instant, drop: RangeInclusive<SeqNumber>) {
 		let range = *drop.start()..*drop.end() + 1;
-		let dropped = self.receiver.arq.handle_drop_request(now, range) as u64;
-		if dropped > 0 {
-			//self.warn("packets dropped", now, &(dropped, drop));
-			self.stats.rx_dropped_data += dropped;
-		}
+		self.receiver.arq.handle_drop_request(now, range);
+		self.stats.record_receiver_drops(self.receiver.arq.permanent_drops());
 	}
 
 	pub fn on_full_ack_event(&mut self, now: Instant) {

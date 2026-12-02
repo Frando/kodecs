@@ -62,6 +62,10 @@ pub struct ConnectionSettings {
 	/// drop packets that have no chance to be delivered in time, and allows
 	/// the receiver to skip missing packets that have not been delivered in time
 	pub too_late_packet_drop: bool,
+	/// Whether the peer can skip late data we send.
+	pub peer_too_late_packet_drop: bool,
+	/// Last peer activity during connection establishment.
+	pub peer_last_seen: Instant,
 
 	pub peer_idle_timeout: Duration,
 
@@ -117,7 +121,7 @@ impl DuplexConnection {
 			output: Output::new(&settings),
 			status: ConnectionStatus::with_timeouts(settings.send_tsbpd_latency * 2, settings.recv_tsbpd_latency * 2),
 			timers: Timers::new(
-				settings.socket_start_time,
+				settings.peer_last_seen,
 				settings.statistics_interval,
 				settings.peer_idle_timeout,
 			),
@@ -137,7 +141,7 @@ impl DuplexConnection {
 		};
 
 		let action = if self.should_close(now) {
-			Action::Close
+			self.next_packet(now).map_or(Action::Close, Action::SendPacket)
 		} else if self.should_update_statistics(now) {
 			self.update_statistics(now);
 			Action::UpdateStatistics(&self.stats)
@@ -202,18 +206,22 @@ impl DuplexConnection {
 	}
 
 	pub fn next_data(&mut self, now: Instant) -> Option<(Instant, Bytes)> {
-		match self.receiver.arq.pop_next_message(now) {
-			Ok(Some(data)) => {
-				self.debug(now, "output", &data);
-				Some(data)
+		if !self.is_open() {
+			return None;
+		}
+		loop {
+			let result = self.receiver.arq.pop_next_message(now);
+			self.stats.record_receiver_drops(self.receiver.arq.permanent_drops());
+			match result {
+				Ok(Some(data)) => {
+					self.debug(now, "output", &data);
+					return Some(data);
+				}
+				Err(error) => {
+					self.warn(now, "output", &error);
+				}
+				_ => return None,
 			}
-			Err(error) => {
-				self.warn(now, "output", &error);
-				let dropped = error.too_late_packets.end - error.too_late_packets.start;
-				self.stats.rx_dropped_data += dropped as u64;
-				None
-			}
-			_ => None,
 		}
 	}
 
@@ -234,7 +242,7 @@ impl DuplexConnection {
 			true
 		} else {
 			self.check_timers(now);
-			false
+			!self.is_open()
 		}
 	}
 
@@ -247,17 +255,24 @@ impl DuplexConnection {
 	}
 
 	pub fn check_timers(&mut self, now: Instant) -> Instant {
+		if !self.is_open() {
+			return now;
+		}
+		if self.timers.peer_idle_expired(now) {
+			self.on_peer_idle_timeout(now);
+			return now;
+		}
 		if self.timers.check_full_ack(now).is_some() {
 			self.receiver().on_full_ack_event(now);
 		}
 		if self.timers.check_nak(now).is_some() {
 			self.receiver().on_nak_event(now);
 		}
-		if self.timers.check_peer_idle_timeout(now).is_some() {
-			self.on_peer_idle_timeout(now);
-		}
 		if let Some(elapsed_periods) = self.timers.check_snd(now) {
-			self.sender().on_snd_event(now, elapsed_periods)
+			self.sender().on_snd_event(now, elapsed_periods);
+			if !self.is_open() {
+				return now;
+			}
 		}
 
 		if self
@@ -281,8 +296,20 @@ impl DuplexConnection {
 	}
 
 	pub fn handle_data_input(&mut self, now: Instant, data: Option<(Instant, Bytes)>) {
+		if !self.is_open() {
+			return;
+		}
 		self.debug(now, "input", &data);
 		match data {
+			Some(_)
+				if self
+					.settings
+					.cipher
+					.as_ref()
+					.is_some_and(|c| c.direction == MediaDirection::Receive) =>
+			{
+				self.abort(now)
+			}
 			Some(item) => {
 				self.sender().handle_data(now, item);
 			}
@@ -293,6 +320,13 @@ impl DuplexConnection {
 	}
 
 	pub fn handle_packet_input(&mut self, now: Instant, packet: ReceivePacketResult) {
+		if !self.is_open() {
+			return;
+		}
+		if self.timers.peer_idle_expired(now) {
+			self.abort(now);
+			return;
+		}
 		self.debug(now, "packet", &packet);
 		use ReceivePacketError::*;
 		match packet {
@@ -312,9 +346,13 @@ impl DuplexConnection {
 		self.status.on_socket_closed(now);
 	}
 
+	fn abort(&mut self, now: Instant) {
+		self.output.shutdown(now);
+		self.status.close();
+	}
+
 	pub fn on_peer_idle_timeout(&mut self, now: Instant) {
-		self.output.send_control(now, ControlTypes::Shutdown);
-		self.status.on_peer_idle_timeout(now);
+		self.abort(now);
 	}
 
 	fn handle_packet(&mut self, now: Instant, (packet, from): (Packet, SocketAddr)) {
@@ -337,6 +375,7 @@ impl DuplexConnection {
 			&& request.init_seq_num == self.settings.init_seq_num
 			&& request.syn_cookie == response.syn_cookie
 		{
+			self.timers.peer_received(now);
 			self.output.send_control(now, ControlTypes::Handshake(response.clone()));
 			return;
 		}
@@ -346,12 +385,25 @@ impl DuplexConnection {
 			return;
 		}
 
-		self.timers.reset_exp(now);
+		self.timers.peer_received(now);
 
 		self.stats.rx_all_packets += 1;
 		self.stats.rx_all_bytes += u64::try_from(packet.wire_size()).unwrap();
 		match packet {
-			Packet::Data(data) => self.receiver().handle_data_packet(now, data),
+			Packet::Data(_)
+				if self
+					.settings
+					.cipher
+					.as_ref()
+					.is_some_and(|c| c.direction == MediaDirection::Send) =>
+			{
+				self.abort(now)
+			}
+			Packet::Data(data) => {
+				if self.receiver().handle_data_packet(now, data).is_err() {
+					self.abort(now);
+				}
+			}
 			Packet::Control(control) => self.handle_control_packet(now, control),
 		}
 	}
@@ -390,6 +442,12 @@ impl DuplexConnection {
 		use self::SrtControlPacket::*;
 		match pack {
 			HandshakeRequest(_) | HandshakeResponse(_) => self.warn(now, "handshake", &pack),
+			KeyRefreshRequest(_)
+				if self
+					.settings
+					.cipher
+					.as_ref()
+					.is_some_and(|c| c.direction == MediaDirection::Send) => {}
 			KeyRefreshRequest(keying_material) => self.receiver().handle_key_refresh_request(now, *keying_material),
 			KeyRefreshResponse(keying_material) => self.sender().handle_key_refresh_response(*keying_material),
 			Reject | StreamId(_) => self.warn(now, "unexpected SRT control", &pack),
@@ -475,6 +533,8 @@ mod duplex_connection {
 				remote: remote_addr(),
 				remote_sockid: remote_sockid(),
 				local_sockid: local_sockid(),
+				peer_last_seen: now,
+				peer_too_late_packet_drop: true,
 				socket_start_time: now,
 				rtt: Duration::default(),
 				init_seq_num: SeqNumber::new_truncate(0),
@@ -492,6 +552,132 @@ mod duplex_connection {
 				too_late_packet_drop: true,
 			},
 			handshake: crate::protocol::handshake::Handshake::Connector,
+		}
+	}
+
+	fn media(seq: SeqNumber, payload: &'static [u8]) -> (Packet, SocketAddr) {
+		(
+			Data(DataPacket {
+				dest_sockid: local_sockid(),
+				seq_number: seq,
+				message_number: MsgNumber::new_truncate(seq.0),
+				message_loc: PacketLocation::ONLY,
+				in_order_delivery: false,
+				retransmitted: false,
+				encryption: DataEncryption::None,
+				timestamp: TimeStamp::MIN,
+				payload: Bytes::from_static(payload),
+			}),
+			remote_addr(),
+		)
+	}
+
+	// libsrt v1.5.6, CUDT::handleSocketPacketReception: bufidx >= capacity
+	// rejects an arrival and breaks an empty TSBPD/TLPKTDROP connection.
+	#[test]
+	fn receive_window_edges() {
+		let now = Instant::ZERO;
+		let base = SeqNumber(SeqNumber::MAX - 2);
+		for occupied in [false, true] {
+			for late_drop in [false, true] {
+				for offset in [3, 4, 5] {
+					let mut config = new_connection(now);
+					config.settings.init_seq_num = base;
+					config.settings.recv_buffer_size = PacketCount(4);
+					config.settings.too_late_packet_drop = late_drop;
+					let mut c = DuplexConnection::new(config);
+					if occupied {
+						c.handle_packet_input(now, Ok(media(base, b"first")));
+					}
+					let action = c.handle_input(now, Input::Packet(Ok(media(base + offset, b"last"))));
+					if offset == 3 {
+						assert_matches!(
+							action,
+							SendPacket((
+								Control(ControlPacket {
+									control_type: Nak(_),
+									..
+								}),
+								_
+							))
+						);
+						assert_eq!(c.statistics().rx_unique_data, 1 + u64::from(occupied));
+					} else if !occupied && late_drop {
+						assert_matches!(
+							action,
+							SendPacket((
+								Control(ControlPacket {
+									control_type: Shutdown,
+									..
+								}),
+								_
+							))
+						);
+						assert_eq!(c.handle_input(now, Input::PacketSent), Close);
+					} else {
+						assert_matches!(action, WaitForData(_));
+						assert_eq!(
+							c.next_data(now.saturating_add(TSBPD)).map(|m| m.1),
+							occupied.then(|| Bytes::from_static(b"first"))
+						);
+					}
+					assert_eq!(c.statistics().rx_rejected_data, u64::from(offset >= 4));
+					assert_eq!(c.statistics().rx_dropped_data, 0);
+				}
+			}
+		}
+	}
+
+	#[test]
+	fn gap_feedback_repair_and_timer_only_playout() {
+		let start = Instant::ZERO;
+		let base = SeqNumber(SeqNumber::MAX - 1);
+		for repair in [false, true] {
+			let mut config = new_connection(start);
+			config.settings.init_seq_num = base;
+			config.settings.recv_buffer_size = PacketCount(4);
+			let mut c = DuplexConnection::new(config);
+			c.handle_packet_input(start, Ok(media(base + 2, b"third")));
+			for now in [start, start.saturating_add(TSBPD / 2)] {
+				c.check_timers(now);
+				let Some((
+					Control(ControlPacket {
+						control_type: Nak(holes),
+						..
+					}),
+					_,
+				)) = c.next_packet(now)
+				else {
+					panic!("expected in-window loss feedback");
+				};
+				assert_eq!(holes.iter_decompressed().collect::<Vec<_>>(), [base, base + 1]);
+			}
+			let now = start.saturating_add(TSBPD / 2);
+			if repair {
+				c.handle_packet_input(now, Ok(media(base + 1, b"second")));
+				c.handle_packet_input(now, Ok(media(base, b"first")));
+			} else {
+				// The same loss is explicitly abandoned twice, then crossed by playout.
+				let request = Control(ControlPacket {
+					dest_sockid: local_sockid(),
+					timestamp: TimeStamp::MIN + TSBPD / 2,
+					control_type: ControlTypes::new_drop_request(MsgNumber(0), base + 1..base + 2),
+				});
+				for _ in 0..2 {
+					c.handle_packet_input(now, Ok((request.clone(), remote_addr())));
+				}
+				assert_eq!(c.statistics().rx_dropped_data, 1);
+			}
+			let release = start.saturating_add(TSBPD + Duration::from_millis(5));
+			c.check_timers(release);
+			if repair {
+				assert_eq!(c.next_data(release).unwrap().1, &b"first"[..]);
+				assert_eq!(c.next_data(release).unwrap().1, &b"second"[..]);
+			}
+			assert_eq!(c.next_data(release).unwrap().1, &b"third"[..]);
+			c.handle_packet_input(release, Ok(media(base, b"late copy")));
+			assert_eq!(c.statistics().rx_belated_data, 1);
+			assert_eq!(c.statistics().rx_dropped_data, if repair { 0 } else { 2 });
 		}
 	}
 
@@ -566,7 +752,6 @@ mod duplex_connection {
 				_
 			))
 		);
-		assert_matches!(connection.handle_input(now, Input::Timer), WaitForData(_));
 		assert_eq!(connection.handle_input(now, Input::Timer), Close);
 	}
 

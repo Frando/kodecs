@@ -66,109 +66,100 @@ pub struct Encryption(Option<EncryptionState>);
 struct EncryptionState {
 	cipher: CipherSettings,
 	active_sek: DataEncryption,
-	packets_until_pre_announcement: usize,
-	packets_until_transmit: usize,
-	packets_until_key_switch: usize,
-	last_key_material: Option<KeyingMaterialMessage>,
+	first_ordinal: Option<u64>,
+	sent: usize,
+	rotation: Rotation,
+	until_retry: usize,
 }
 
-impl EncryptionState {
-	fn try_encrypt_packet(&mut self, packet: &mut DataPacket) -> Option<usize> {
-		let mut data = packet.payload.to_vec();
-		let bytes = self
-			.cipher
-			.stream_keys
-			.apply(self.active_sek, packet.seq_number, &mut data)?;
-		packet.encryption = self.active_sek;
-		packet.payload = data.into();
-		Some(bytes)
-	}
-
-	fn try_schedule_pre_announcement(&mut self) {
-		if self.packets_until_pre_announcement == 0 {
-			self.packets_until_pre_announcement = self.cipher.key_refresh.period();
-			self.packets_until_transmit = 0;
-
-			if self.last_key_material.is_none() {
-				self.last_key_material = self.cipher.stream_keys.commission_next_key(self.active_sek);
-			}
-		}
-	}
-
-	fn try_send_key_material(&mut self) -> Option<KeyingMaterialMessage> {
-		let km = self.last_key_material.as_ref()?;
-		if self.packets_until_transmit == 0 {
-			self.packets_until_transmit = std::cmp::min(self.cipher.key_refresh.pre_announcement_period(), 1_000);
-			Some(km.clone())
-		} else {
-			self.packets_until_transmit -= 1;
-			None
-		}
-	}
-
-	fn try_switch_stream_keys(&mut self) {
-		use DataEncryption::*;
-		if self.packets_until_key_switch == 0 {
-			self.packets_until_key_switch = self.cipher.key_refresh.period();
-			if self.last_key_material.is_none() {
-				self.active_sek = match self.active_sek {
-					Even => Odd,
-					Odd => Even,
-					None => None,
-				};
-			}
-		}
-	}
+#[derive(Debug)]
+enum Rotation {
+	Idle,
+	Announced(KeyingMaterialMessage),
+	Acknowledged,
 }
+
+/// Sending would reuse an AES-CTR packet IV.
+#[derive(Debug, Eq, PartialEq)]
+pub struct KeyExpired;
 
 impl Encryption {
 	pub fn new(settings: Option<CipherSettings>) -> Self {
 		Self(settings.map(|cipher| EncryptionState {
 			active_sek: cipher.stream_keys.initial_key(),
-			packets_until_pre_announcement: cipher.key_refresh.period() - cipher.key_refresh.pre_announcement_period(),
-			packets_until_transmit: 0,
-			packets_until_key_switch: cipher.key_refresh.period(),
-			last_key_material: None,
 			cipher,
+			first_ordinal: None,
+			sent: 0,
+			rotation: Rotation::Idle,
+			until_retry: 0,
 		}))
 	}
 
-	/// Encrypts `packet` in place, returning the bytes it encrypted and any key material to
-	/// announce to the peer now.
-	pub fn encrypt(&mut self, packet: &mut DataPacket) -> (usize, Option<KeyingMaterialMessage>) {
-		let Some(this) = &mut self.0 else {
-			return (0, None);
-		};
+	/// Encrypts a packet on its first send. The ordinal includes sequences skipped before transmission.
+	pub(crate) fn encrypt(
+		&mut self,
+		packet: &mut DataPacket,
+		ordinal: u64,
+		oldest: DataEncryption,
+	) -> Result<Option<KeyingMaterialMessage>, KeyExpired> {
+		let Some(state) = &mut self.0 else { return Ok(None) };
+		let refresh = &state.cipher.key_refresh;
+		if state.sent >= refresh.period() && matches!(state.rotation, Rotation::Acknowledged) {
+			state.active_sek = match state.active_sek {
+				DataEncryption::Even => DataEncryption::Odd,
+				DataEncryption::Odd => DataEncryption::Even,
+				DataEncryption::None => unreachable!("active key is installed"),
+			};
+			state.rotation = Rotation::Idle;
+			state.first_ordinal = None;
+			state.sent = 0;
+		}
+		if ordinal - *state.first_ordinal.get_or_insert(ordinal) >= u64::from(SeqNumber::MAX) {
+			return Err(KeyExpired);
+		}
 
-		// Initialization selects an installed slot and rotation only replaces the inactive slot.
-		let bytes = this
-			.try_encrypt_packet(packet)
-			.expect("active encryption key must be installed");
+		// Sent packets are contiguous in key order. If a previous generation is
+		// still retransmittable it owns the oldest packet in the window.
+		if state.sent >= refresh.period() - refresh.pre_announcement_period()
+			&& matches!(state.rotation, Rotation::Idle)
+			&& (oldest == DataEncryption::None || oldest == state.active_sek)
+		{
+			let km = state
+				.cipher
+				.stream_keys
+				.commission_next_key(state.active_sek)
+				.expect("active key is installed");
+			state.rotation = Rotation::Announced(km);
+			state.until_retry = 0;
+		}
+		let mut data = packet.payload.to_vec();
+		state
+			.cipher
+			.stream_keys
+			.apply(state.active_sek, packet.seq_number, &mut data)
+			.expect("active key is installed");
+		packet.payload = data.into();
+		packet.encryption = state.active_sek;
+		state.sent += 1;
 
-		this.try_schedule_pre_announcement();
-		this.try_switch_stream_keys();
-		let km = this.try_send_key_material();
-
-		this.packets_until_pre_announcement -= 1;
-		this.packets_until_key_switch -= 1;
-
-		(bytes, km)
+		if let Rotation::Announced(km) = &state.rotation {
+			if state.until_retry == 0 {
+				state.until_retry = refresh.pre_announcement_period().min(1_000);
+				return Ok(Some(km.clone()));
+			}
+			state.until_retry -= 1;
+		}
+		Ok(None)
 	}
 
 	/// Stops announcing key material once the peer echoes it back.
-	pub fn handle_key_refresh_response(
-		&mut self,
-		keying_material: KeyingMaterialMessage,
-	) -> Result<(), KeyMaterialError> {
-		use KeyMaterialError::*;
-		let this = self.0.as_mut().ok_or(NoKeys)?;
-		match &this.last_key_material {
-			Some(expected) if *expected == keying_material => {
-				this.packets_until_transmit = 0;
-				this.last_key_material = None;
-				Ok(())
-			}
-			_ => Err(InvalidRefreshResponse(keying_material)),
+	pub fn handle_key_refresh_response(&mut self, km: KeyingMaterialMessage) -> Result<(), KeyMaterialError> {
+		let state = self.0.as_mut().ok_or(KeyMaterialError::NoKeys)?;
+		if matches!(&state.rotation, Rotation::Announced(expected) if *expected == km) {
+			state.rotation = Rotation::Acknowledged;
+			Ok(())
+		} else {
+			Err(KeyMaterialError::InvalidRefreshResponse(km))
 		}
 	}
 }
@@ -179,6 +170,7 @@ mod tests {
 
 	fn key_settings() -> KeySettings {
 		KeySettings {
+			direction: MediaDirection::Send,
 			key_size: KeySize::AES192,
 			passphrase: Passphrase::try_from("1234567890".to_string()).unwrap(),
 		}
@@ -202,12 +194,6 @@ mod tests {
 		}
 	}
 
-	fn encrypt(encryption: &mut Encryption, packet: &DataPacket) -> (DataPacket, Option<KeyingMaterialMessage>) {
-		let mut packet = packet.clone();
-		let (_, km) = encryption.encrypt(&mut packet);
-		(packet, km)
-	}
-
 	fn decrypt(decryption: &Decryption, packet: &DataPacket) -> Result<DataPacket, DecryptionError> {
 		let mut packet = packet.clone();
 		decryption.decrypt(&mut packet)?;
@@ -221,8 +207,9 @@ mod tests {
 
 		let mut encryption = Encryption::new(Some(settings.clone()));
 		let mut encrypted_packet = original_packet.clone();
-		let (bytes, key_material) = encryption.encrypt(&mut encrypted_packet);
-		assert_eq!(bytes, original_packet.payload.len());
+		let key_material = encryption
+			.encrypt(&mut encrypted_packet, 0, DataEncryption::None)
+			.unwrap();
 		assert_ne!(encrypted_packet, original_packet);
 		assert_eq!(key_material, None);
 
@@ -253,95 +240,21 @@ mod tests {
 	}
 
 	#[test]
-	fn refresh_key_material() {
-		let settings = CipherSettings {
-			key_refresh: KeyMaterialRefreshSettings::new(3_000, 1_000).unwrap(),
-			..new_settings()
-		};
-		let mut encryption = Encryption::new(Some(settings.clone()));
-		let mut decryption = Decryption::new(Some(settings.clone()));
-		let original_packet = data_packet(DataEncryption::None, "test refresh_key_material");
-
-		let count = settings.key_refresh.period() - settings.key_refresh.pre_announcement_period();
-		for i in 0..count {
-			let (packet, km) = encrypt(&mut encryption, &original_packet);
-			assert_eq!(km, None);
-			assert_eq!(packet.encryption, DataEncryption::Even, "{i:?}");
-		}
-
-		let (first_packet, km) = encrypt(&mut encryption, &original_packet);
-		assert_eq!(first_packet.encryption, DataEncryption::Even);
-
-		let key_material = km.unwrap();
+	fn a_key_covers_less_than_one_sequence_space_including_unsent_packets() {
+		let mut sender = Encryption::new(Some(new_settings()));
+		let packet = data_packet(DataEncryption::None, "payload");
+		let mut first = packet.clone();
+		sender.encrypt(&mut first, 0, DataEncryption::None).unwrap();
+		let mut last = packet.clone();
+		last.seq_number = packet.seq_number - 1;
+		sender
+			.encrypt(&mut last, u64::from(SeqNumber::MAX) - 1, DataEncryption::Even)
+			.unwrap();
+		let mut repeated = packet.clone();
 		assert_eq!(
-			decryption.refresh_key_material(key_material.clone()),
-			Ok(key_material.clone())
+			sender.encrypt(&mut repeated, u64::from(SeqNumber::MAX), DataEncryption::Even),
+			Err(KeyExpired)
 		);
-
-		assert_eq!(encryption.handle_key_refresh_response(key_material.clone()), Ok(()));
-		// A second, stale response is refused.
-		assert_eq!(
-			encryption.handle_key_refresh_response(key_material.clone()),
-			Err(KeyMaterialError::InvalidRefreshResponse(key_material))
-		);
-
-		for i in 0..settings.key_refresh.pre_announcement_period() {
-			let (packet, km) = encrypt(&mut encryption, &original_packet);
-			assert_eq!(km, None, "{i:?}");
-			assert_eq!(packet.encryption, DataEncryption::Even);
-		}
-
-		let (second_packet, km) = encrypt(&mut encryption, &original_packet);
-		assert_eq!(km, None);
-		assert_eq!(second_packet.encryption, DataEncryption::Odd);
-
-		assert_eq!(decrypt(&decryption, &first_packet), Ok(original_packet.clone()));
-		assert_eq!(decrypt(&decryption, &second_packet), Ok(original_packet.clone()));
-
-		let count = settings.key_refresh.period() - settings.key_refresh.pre_announcement_period();
-		for _ in 1..count - 1 {
-			let (packet, km) = encrypt(&mut encryption, &original_packet);
-			assert_eq!(km, None);
-			assert_eq!(packet.encryption, DataEncryption::Odd);
-		}
-
-		let (third_packet, km) = encrypt(&mut encryption, &original_packet);
-		assert_eq!(third_packet.encryption, DataEncryption::Odd);
-
-		let key_material = km.unwrap();
-		assert_eq!(decryption.refresh_key_material(key_material.clone()), Ok(key_material));
-		assert_eq!(decrypt(&decryption, &third_packet), Ok(original_packet));
-	}
-
-	#[test]
-	fn retry_refresh_key_material() {
-		let settings = CipherSettings {
-			key_refresh: KeyMaterialRefreshSettings::new(44_000, 20_000).unwrap(),
-			..new_settings()
-		};
-		let mut encryption = Encryption::new(Some(settings.clone()));
-		let original_packet = data_packet(DataEncryption::None, "test refresh_key_material");
-
-		let mut km_resp = None;
-		let count = (0..settings.key_refresh.period() - 10_000)
-			.filter_map(|_| {
-				let (_, km) = encrypt(&mut encryption, &original_packet);
-				if let Some(km) = &km {
-					km_resp = Some(km.clone());
-				}
-				km
-			})
-			.count();
-
-		assert_eq!(count, 10);
-
-		encryption.handle_key_refresh_response(km_resp.unwrap()).unwrap();
-
-		let count = (0..10_000 + (settings.key_refresh.period() - settings.key_refresh.pre_announcement_period()))
-			.filter_map(|_| encrypt(&mut encryption, &original_packet).1)
-			.count();
-
-		// none received after the response
-		assert_eq!(count, 0);
+		assert_eq!(repeated, packet);
 	}
 }

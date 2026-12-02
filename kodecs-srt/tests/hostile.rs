@@ -97,6 +97,7 @@ fn start() -> Instant {
 
 fn key_settings() -> KeySettings {
 	KeySettings {
+		direction: kodecs_srt::settings::MediaDirection::Send,
 		key_size: KeySize::AES128,
 		passphrase: Passphrase::try_from("a passphrase".to_string()).unwrap(),
 	}
@@ -109,6 +110,8 @@ fn connection(encrypted: bool) -> DuplexConnection {
 			remote: peer(),
 			remote_sockid: SocketId(1),
 			local_sockid: SocketId(2),
+			peer_last_seen: start(),
+			peer_too_late_packet_drop: true,
 			socket_start_time: start(),
 			rtt: Duration::from_millis(100),
 			init_seq_num: SeqNumber::new_truncate(1000),
@@ -169,7 +172,7 @@ proptest! {
 			let Ok(km) = KeyingMaterialMessage::parse(&mut &bytes[..]) else {
 				continue;
 			};
-			let _ = CipherSettings::new(&key_settings().passphrase, &Default::default(), &km);
+			let _ = CipherSettings::new(&key_settings(), &Default::default(), &km);
 			for packet in [SrtControlPacket::KeyRefreshRequest(Box::new(km.clone())), SrtControlPacket::KeyRefreshResponse(Box::new(km))] {
 				let packet = Packet::Control(ControlPacket {
 					timestamp: TimeStamp::from_micros(0),

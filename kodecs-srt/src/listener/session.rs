@@ -28,7 +28,12 @@ impl SessionState {
 		SessionState::Pending(listen)
 	}
 
-	pub fn handle_packet(&mut self, now: Instant, session_id: SessionId, packet: (Packet, SocketAddr)) -> Action<'_> {
+	pub fn handle_packet(
+		&mut self,
+		now: Instant,
+		session_id: SessionId,
+		packet: (Packet, SocketAddr),
+	) -> Action<'static> {
 		use SessionState::*;
 		match self {
 			Pending(listen) => {
@@ -47,7 +52,7 @@ impl SessionState {
 		now: Instant,
 		session_id: SessionId,
 		response: AccessControlResponse,
-	) -> Action<'_> {
+	) -> Action<'static> {
 		use SessionState::*;
 		match self {
 			Pending(listen) => {
@@ -77,7 +82,7 @@ impl SessionState {
 	//     }
 	// }
 
-	fn handle_connection_result(&mut self, session_id: SessionId, result: ConnectionResult) -> Action<'_> {
+	fn handle_connection_result(&mut self, session_id: SessionId, result: ConnectionResult) -> Action<'static> {
 		use ConnectionResult::*;
 		match result {
 			// TODO: do something with the error?
@@ -94,14 +99,14 @@ impl SessionState {
 		}
 	}
 
-	fn reject(&mut self, session_id: SessionId, packet: Option<(Packet, SocketAddr)>) -> Action<'_> {
+	fn reject(&mut self, session_id: SessionId, packet: Option<(Packet, SocketAddr)>) -> Action<'static> {
 		if !matches!(self, SessionState::Rejecting(_)) {
 			*self = SessionState::Rejecting(packet.clone());
 		}
 		Action::RejectConnection(session_id, packet)
 	}
 
-	fn drop(&mut self, session_id: SessionId) -> Action<'_> {
+	fn drop(&mut self, session_id: SessionId) -> Action<'static> {
 		if !matches!(self, SessionState::Dropping) {
 			*self = SessionState::Dropping;
 		}
@@ -113,7 +118,7 @@ impl SessionState {
 		session_id: SessionId,
 		packet: Option<(Packet, SocketAddr)>,
 		connection: Connection,
-	) -> Action<'_> {
+	) -> Action<'static> {
 		*self = SessionState::Opening;
 		Action::OpenConnection(session_id, Box::new((packet, connection)))
 	}

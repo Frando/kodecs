@@ -531,6 +531,7 @@ mod test {
 
 	fn key_settings(passphrase: &str, key_size: KeySize) -> KeySettings {
 		KeySettings {
+			direction: MediaDirection::Receive,
 			key_size,
 			passphrase: Passphrase::try_from(passphrase.to_string()).unwrap(),
 		}

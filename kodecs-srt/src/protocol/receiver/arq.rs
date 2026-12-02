@@ -187,6 +187,10 @@ impl AutomaticRepeatRequestAlgorithm {
 		}
 	}
 
+	pub fn permanent_drops(&self) -> u64 {
+		self.receive_buffer.permanent_drops()
+	}
+
 	pub fn is_flushed(&self) -> bool {
 		self.receive_buffer.is_empty() && self.ack_history_window.is_finished(self.receive_buffer.next_ack_dsn())
 	}

@@ -169,6 +169,8 @@ impl RandomLossSimulation {
 			remote: ([127, 0, 0, 1], self.rng.random()).into(),
 			remote_sockid: self.rng.random(),
 			local_sockid: self.rng.random(),
+			peer_last_seen: start,
+			peer_too_late_packet_drop: true,
 			socket_start_time: start,
 			rtt: Duration::default(),
 			init_seq_num: self.rng.random(),

@@ -263,6 +263,7 @@ fn do_lossy_connect(seed: u64) {
 
 fn key_settings(key_size: KeySize) -> KeySettings {
 	KeySettings {
+		direction: MediaDirection::Send,
 		key_size,
 		passphrase: Passphrase::try_from("a passphrase".to_string()).unwrap(),
 	}
@@ -299,7 +300,10 @@ fn encrypted_connect() {
 				..ConnInitSettings::default()
 			},
 		),
-		Some(key_settings(KeySize::AES256)),
+		Some(KeySettings {
+			direction: MediaDirection::Receive,
+			..key_settings(KeySize::AES256)
+		}),
 	);
 	let sim = RandomLossSimulation {
 		rng: StdRng::seed_from_u64(0),

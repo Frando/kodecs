@@ -46,13 +46,16 @@ pub struct MultiplexListener {
 	settings: ConnInitSettings,
 	/// The key SYN cookies are hashed with, random per listener.
 	cookie_key: RandomState,
-	sessions: HashMap<SessionId, Session>,
+	sessions: HashMap<SocketAddr, Session>,
+	next_generation: u64,
 	stats: ListenerStatistics,
 	stats_timer: Timer,
 }
 
 #[derive(Debug)]
 struct Session {
+	conclusion: (SocketId, SeqNumber, i32),
+	id: SessionId,
 	state: SessionState,
 	/// When the peer last sent a packet.
 	last_seen: Instant,
@@ -66,6 +69,7 @@ impl MultiplexListener {
 			settings,
 			cookie_key: RandomState::new(),
 			sessions: Default::default(),
+			next_generation: 0,
 			stats: Default::default(),
 			stats_timer: Timer::new(now, Duration::from_secs(1)),
 		}
@@ -101,13 +105,19 @@ impl MultiplexListener {
 
 	fn handle_packet(&mut self, now: Instant, packet: (Packet, SocketAddr)) -> Action<'_> {
 		self.stats.rx_packets += 1;
-		let session_id = SessionId(packet.1);
-		// Checked first, as returning the borrow from a `get_mut` match keeps `self` borrowed
-		// below too.
-		if self.sessions.contains_key(&session_id) {
-			let session = self.sessions.get_mut(&session_id).expect("just checked");
-			session.last_seen = now;
-			return session.state.handle_packet(now, session_id, packet);
+		let from = packet.1;
+		self.expire_session(from, now);
+		if let Some(session) = self.sessions.get_mut(&from) {
+			let valid_retry = matches!(&packet.0, Packet::Control(ControlPacket {
+				dest_sockid: SocketId(0),
+				control_type: ControlTypes::Handshake(hs),
+				..
+			}) if hs.shake_type == ShakeType::Conclusion && (hs.socket_id, hs.init_seq_num, hs.syn_cookie) == session.conclusion);
+			if packet.0.dest_sockid() == self.settings.local_sockid || valid_retry {
+				session.last_seen = now;
+			}
+
+			return session.state.handle_packet(now, session.id, packet);
 		}
 
 		// Without a session, only a handshake means anything: an induction is answered
@@ -154,14 +164,22 @@ impl MultiplexListener {
 					induction_response(&self.settings, timestamp, induction, cookie),
 					now.saturating_sub(HANDSHAKE_RTT),
 				);
+				let conclusion = (shake.socket_id, shake.init_seq_num, shake.syn_cookie);
 				let packet = Packet::Control(ControlPacket {
 					timestamp,
 					dest_sockid,
 					control_type: ControlTypes::Handshake(shake),
 				});
+				let session_id = SessionId(from, self.next_generation);
+				self.next_generation = self
+					.next_generation
+					.checked_add(1)
+					.expect("session generations exhausted");
 				self.sessions
-					.entry(session_id)
+					.entry(from)
 					.or_insert(Session {
+						conclusion,
+						id: session_id,
 						state: SessionState::new_pending(listen),
 						last_seen: now,
 					})
@@ -198,15 +216,34 @@ impl MultiplexListener {
 		Action::WaitForInput
 	}
 
+	fn expire_session(&mut self, from: SocketAddr, now: Instant) {
+		if let std::collections::hash_map::Entry::Occupied(entry) = self.sessions.entry(from)
+			&& now.saturating_duration_since(entry.get().last_seen) >= self.settings.peer_idle_timeout
+		{
+			entry.remove();
+		}
+	}
+
+	fn session(&mut self, id: SessionId, now: Instant) -> Option<&mut Session> {
+		self.expire_session(id.0, now);
+		self.sessions.get_mut(&id.0).filter(|session| session.id == id)
+	}
+
 	fn handle_access_control_response(
 		&mut self,
 		now: Instant,
 		session_id: SessionId,
 		response: AccessControlResponse,
 	) -> Action<'_> {
-		match self.sessions.get_mut(&session_id) {
-			Some(session) => session.state.handle_access_control_response(now, session_id, response),
-			None => Action::DropConnection(session_id),
+		match self.session(session_id, now) {
+			Some(session) => {
+				let mut action = session.state.handle_access_control_response(now, session_id, response);
+				if let Action::OpenConnection(_, opened) = &mut action {
+					opened.1.settings.peer_last_seen = session.last_seen;
+				}
+				action
+			}
+			None => Action::WaitForInput,
 		}
 	}
 
@@ -226,7 +263,7 @@ impl MultiplexListener {
 		}
 	}
 
-	fn handle_success(&mut self, _now: Instant, result_of: ResultOf) -> Action<'_> {
+	fn handle_success(&mut self, now: Instant, result_of: ResultOf) -> Action<'_> {
 		use ResultOf::*;
 		match result_of {
 			SendPacket(_) => {
@@ -237,10 +274,12 @@ impl MultiplexListener {
 			}
 			RejectConnection(session_id) => {
 				self.stats.cx_rejected += 1;
-				self.sessions.remove(&session_id);
+				if self.session(session_id, now).is_some() {
+					self.sessions.remove(&session_id.0);
+				}
 			}
 			OpenConnection(id) => {
-				if let Some(session) = self.sessions.get_mut(&id)
+				if let Some(session) = self.session(id, now)
 					&& matches!(session.state, SessionState::Opening)
 				{
 					session.state = SessionState::Open;
@@ -252,7 +291,9 @@ impl MultiplexListener {
 			}
 			DropConnection(session_id) => {
 				self.stats.cx_dropped += 1;
-				self.sessions.remove(&session_id);
+				if self.session(session_id, now).is_some() {
+					self.sessions.remove(&session_id.0);
+				}
 			}
 			UpdateStatistics => {}
 		}
@@ -266,16 +307,15 @@ impl MultiplexListener {
 		match result_of {
 			RequestAccess(id) => {
 				if self
-					.sessions
-					.get(&id)
+					.session(id, now)
 					.is_some_and(|s| matches!(s.state, SessionState::Pending(_)))
 				{
-					self.sessions.remove(&id);
+					self.sessions.remove(&id.0);
 				}
 				Action::WaitForInput
 			}
 			OpenConnection(id) => {
-				if let Some(session) = self.sessions.get_mut(&id)
+				if let Some(session) = self.session(id, now)
 					&& matches!(session.state, SessionState::Opening)
 				{
 					session.state = SessionState::Dropping;
@@ -283,7 +323,7 @@ impl MultiplexListener {
 				}
 				Action::WaitForInput
 			}
-			DelegatePacket(session_id) => Action::DropConnection(session_id),
+			DelegatePacket(id) if self.session(id, now).is_some() => Action::DropConnection(id),
 			// TODO: stats? anything else?
 			_ => Action::WaitForInput,
 		}
@@ -368,7 +408,7 @@ mod test {
 	}
 
 	fn session_id() -> SessionId {
-		SessionId(conn_addr())
+		SessionId(conn_addr(), 0)
 	}
 
 	fn build_hs_pack(i: HandshakeControlInfo) -> Packet {
@@ -439,7 +479,7 @@ mod test {
 		);
 		let open = listener.handle_input(
 			now,
-			Input::AccessResponse(Some((session_id(), AccessControlResponse::Accepted(None)))),
+			Input::AccessResponse(Some((SessionId(conn_addr(), 1), AccessControlResponse::Accepted(None)))),
 		);
 		let failed = NextInputContext::for_action(&open).input_from(Err::<(), _>(()));
 		let drop = listener.handle_input(now, failed);
@@ -536,6 +576,30 @@ mod test {
 		}
 		let action = packet(&mut listener, start(), build_hs_pack(test_conclusion(cookie)));
 		assert_matches!(action, Action::DelegatePacket(_, _));
+	}
+
+	#[test]
+	fn successive_sessions_at_one_address_have_independent_handles() {
+		let mut listener = listener();
+		let cookie = induce(&mut listener, start());
+		let conclusion = build_hs_pack(test_conclusion(cookie));
+		let Action::RequestAccess(old, _) = packet(&mut listener, start(), conclusion.clone()) else {
+			panic!("first session");
+		};
+		let deadline = start().saturating_add(listener.settings.peer_idle_timeout);
+		let Action::RequestAccess(current, _) = packet(&mut listener, deadline, conclusion) else {
+			panic!("new session");
+		};
+		assert_ne!(old, current);
+		for input in [
+			Input::AccessResponse(Some((old, AccessControlResponse::Accepted(None)))),
+			Input::Success(ResultOf::OpenConnection(old)),
+			Input::Failure(ResultOf::RequestAccess(old)),
+			Input::Success(ResultOf::DropConnection(old)),
+		] {
+			assert_eq!(listener.handle_input(deadline, input), Action::WaitForInput);
+		}
+		assert_matches!(listener.handle_input(deadline, Input::AccessResponse(Some((current, AccessControlResponse::Accepted(None))))), Action::OpenConnection(id, _) if id == current);
 	}
 
 	/// A session whose peer goes silent for the idle timeout is dropped, in any state.

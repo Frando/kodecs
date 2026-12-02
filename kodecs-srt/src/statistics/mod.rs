@@ -174,14 +174,7 @@ pub struct SocketStatistics {
 	// Refer to `SRTO_PEERLATENCY`, `SRTO_SNDDROPDELAY` socket options in [SRT API Socket Options](API-socket-options.md).
 	pub tx_dropped_data: u64, // pktSndDropTotal
 
-	/// The total number of DATA packets _dropped_ by the SRT receiver and, as a result, not delivered to the upstream application (refer to [TLPKTDROP](https://github.com/Haivision/srt-rfc/blob/master/draft-sharabayko-mops-srt.md#too-late-packet-drop-too-late-packet-drop) mechanism).
-	///
-	/// This statistic counts
-	/// - arrived too late packets (retransmitted or original packets arrived out of order),
-	/// - arrived in time packets, but decrypted with errors (see also [rx_decrypt_errors](#rx_decrypt_errors) statistic).
-	//
-	// TODO: Should we provide these configuration options?
-	// Packets may be dropped conditionally when both `SRTO_TSBPDMODE` and `SRTO_TLPKTDROP` socket options are enabled, refer to [SRT API Socket Options](API-socket-options.md).
+	/// Sequences made permanently undeliverable by a drop request or playout skip.
 	pub rx_dropped_data: u64, // pktRcvDropTotal
 
 	/// The total number of packets that failed to be decrypted at the receiver side.
@@ -247,12 +240,12 @@ pub struct SocketStatistics {
 	/// all the headers (20 bytes IPv4 + 8 bytes UDP + 16 bytes SRT).
 	pub tx_dropped_bytes: u64, // byteSndDropTotal
 
-	/// Same as [rx_dropped_data](#rx_dropped_data), but expressed in bytes, including payload and
-	/// all the headers (20 bytes IPv4 + 8 bytes UDP + 16 bytes SRT). Bytes for the dropped packets'
-	/// payloads are estimated based on the average packet size.
-	// TODO: do we really need this?
-	//  this could be calculated based on rx_dropped_data * (tx_data_bytes / tx_data)
-	pub rx_dropped_bytes: u64, // byteRcvDropTotal
+	/// Estimated wire bytes made permanently undeliverable, using the mean received packet size.
+	pub rx_dropped_bytes: u64,
+	/// Wire bytes received outside the forward receive window.
+	pub rx_rejected_bytes: u64,
+	/// Packet arrivals rejected outside the forward receive window.
+	pub rx_rejected_data: u64,
 
 	/// Same as [rx_decrypt_errors](#rx_decrypt_errors), but expressed in bytes, including payload
 	/// and all the headers (20 bytes IPv4 + 8 bytes UDP + 16 bytes SRT).
@@ -493,6 +486,12 @@ pub struct SocketStatistics {
 }
 
 impl SocketStatistics {
+	pub(crate) fn record_receiver_drops(&mut self, total: u64) {
+		let mean_size = self.rx_bytes.checked_div(self.rx_data).unwrap_or_default();
+		self.rx_dropped_bytes += (total - self.rx_dropped_data) * mean_size;
+		self.rx_dropped_data = total;
+	}
+
 	pub fn new() -> Self {
 		Self::default()
 	}

@@ -39,6 +39,11 @@ impl Output {
 		}));
 	}
 
+	pub fn shutdown(&mut self, now: Instant) {
+		self.packets.clear();
+		self.send_control(now, ControlTypes::Shutdown);
+	}
+
 	pub fn send_data(&mut self, now: Instant, data: DataPacket) {
 		self.keepalive.reset(now);
 		self.packets.push_back(Packet::Data(data));

@@ -34,6 +34,29 @@ fn payload_size(settings: &ConnInitSettings, mss: PacketSize) -> PacketSize {
 	}
 }
 
+fn handshake_flags(settings: &ConnInitSettings) -> SrtShakeFlags {
+	let mut flags = SrtShakeFlags::SUPPORTED;
+	if let Some(keys) = &settings.key_settings {
+		flags.remove(match keys.direction {
+			MediaDirection::Send => SrtShakeFlags::TSBPDRCV,
+			MediaDirection::Receive => SrtShakeFlags::TSBPDSND,
+		});
+	}
+	flags.set(
+		SrtShakeFlags::TLPKTDROP,
+		settings.too_late_packet_drop && flags.contains(SrtShakeFlags::TSBPDRCV),
+	);
+	flags
+}
+
+/// A duplex-capable libsrt peer can serve either application-agreed live direction.
+fn supports_direction(settings: &KeySettings, peer: SrtShakeFlags) -> bool {
+	peer.contains(match settings.direction {
+		MediaDirection::Send => SrtShakeFlags::TSBPDRCV,
+		MediaDirection::Receive => SrtShakeFlags::TSBPDSND,
+	})
+}
+
 #[allow(
 	clippy::large_enum_variant,
 	reason = "short-lived and one per connection, so boxing buys nothing"
@@ -78,7 +101,10 @@ pub fn gen_access_control_response(
 	let (cipher, ext_km) = match (&settings.key_settings, &incoming.ext_km) {
 		(None, None) => (None, None),
 		(Some(ks), Some(SrtControlPacket::KeyRefreshRequest(km))) => {
-			match CipherSettings::new(&ks.passphrase, &settings.key_refresh, km) {
+			if !supports_direction(ks, hs.flags) {
+				return GenHsv5Result::Reject(ConnectionReject::Rejecting(ServerRejectReason::BadMode.into()));
+			}
+			match CipherSettings::new(ks, &settings.key_refresh, km) {
 				// libsrt's response echoes the request.
 				Ok(cipher) => (Some(cipher), Some(SrtControlPacket::KeyRefreshResponse(km.clone()))),
 				Err(_) => {
@@ -105,7 +131,7 @@ pub fn gen_access_control_response(
 				.map_or(KeySize::Unspecified, |c| c.stream_keys.key_size()),
 			ext_hs: Some(SrtControlPacket::HandshakeResponse(SrtHandshake {
 				version: SrtVersion::CURRENT,
-				flags: SrtShakeFlags::SUPPORTED,
+				flags: handshake_flags(settings),
 				send_latency: settings.send_latency,
 				recv_latency: settings.recv_latency,
 			})),
@@ -131,7 +157,9 @@ pub fn gen_access_control_response(
 			send_buffer_size: settings.send_buffer_size,
 			statistics_interval: settings.statistics_interval,
 			peer_idle_timeout: settings.peer_idle_timeout,
-			too_late_packet_drop: settings.too_late_packet_drop,
+			too_late_packet_drop: settings.too_late_packet_drop && hs.flags.contains(SrtShakeFlags::TSBPDSND),
+			peer_too_late_packet_drop: hs.flags.contains(SrtShakeFlags::TSBPDRCV | SrtShakeFlags::TLPKTDROP),
+			peer_last_seen: now,
 		},
 	)
 }
@@ -165,7 +193,7 @@ pub fn start_hsv5_initiation(
 				.map_or(KeySize::Unspecified, |ks| ks.key_size),
 			ext_hs: Some(SrtControlPacket::HandshakeRequest(SrtHandshake {
 				version: SrtVersion::CURRENT,
-				flags: SrtShakeFlags::SUPPORTED,
+				flags: handshake_flags(&settings),
 				send_latency: settings.send_latency,
 				recv_latency: settings.recv_latency,
 			})),
@@ -220,6 +248,14 @@ impl StartedInitiator {
 		};
 
 		// validate response
+		if self
+			.settings
+			.key_settings
+			.as_ref()
+			.is_some_and(|keys| !supports_direction(keys, hs.flags))
+		{
+			return Err(ConnectError::IncompatibleMediaDirection);
+		}
 		Ok(ConnectionSettings {
 			remote: from,
 			rtt: now - self.initiate_time,
@@ -238,7 +274,9 @@ impl StartedInitiator {
 			send_buffer_size: self.settings.send_buffer_size,
 			statistics_interval: self.settings.statistics_interval,
 			peer_idle_timeout: self.settings.peer_idle_timeout,
-			too_late_packet_drop: self.settings.too_late_packet_drop,
+			too_late_packet_drop: self.settings.too_late_packet_drop && hs.flags.contains(SrtShakeFlags::TSBPDSND),
+			peer_too_late_packet_drop: hs.flags.contains(SrtShakeFlags::TSBPDRCV | SrtShakeFlags::TLPKTDROP),
+			peer_last_seen: now,
 		})
 	}
 }
