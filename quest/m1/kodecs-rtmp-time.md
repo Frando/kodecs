@@ -72,4 +72,3 @@ dependencies. Wire: none.
 
 - [kodecs-rtmp 0.2.0 release](/quest/m1/kodecs-rtmp-release.md) - holds the 0.2.0 publish until all three breaking quests land
 - [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - shares the 0.2.0 breaking release and session connection plumbing
-- [kodecs-rtmp client capabilities](/quest/m1/kodecs-rtmp-client-caps.md) - shares the 0.2.0 breaking release
