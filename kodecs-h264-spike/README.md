@@ -25,9 +25,8 @@ kodecs-h264.
 nix develop --command just verify   # the Verus proofs, also part of `just ci`
 nix develop --command cargo test -p kodecs-h264-spike
 
-# Differential fuzzing: cargo-fuzz needs a nightly the default shell lacks.
-nix shell --inputs-from . rust-overlay#rust-nightly nixpkgs#cargo-fuzz --command bash -c \
-	'cd kodecs-h264-spike/fuzz && mkdir -p corpus/differential && cargo fuzz run --fuzz-dir . differential corpus/differential ../../kodecs-h264/tests/data'
+# Seed differential fuzzing with kodecs-h264's test streams.
+nix develop --command just fuzz differential kodecs-h264/tests/data
 # Triage what it finds; -v lists each NAL unit and the new parser's result.
 nix develop --command cargo run --example differential -p kodecs-h264-spike -- [-v] FILE...
 

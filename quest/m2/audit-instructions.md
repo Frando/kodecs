@@ -27,7 +27,8 @@ Kept rules and why:
 Check first:
 
 - Whether https://github.com/moq-dev/kodecs/pull/22's proposed trusted-publisher rule landed.
-- Whether `just nvidia` ([nvidia-tests](/quest/m1/nvidia-tests.md)) and the fuzz shell ([fuzz-dev-shell](/quest/m1/fuzz-dev-shell.md)) landed, so `AGENTS.md`'s GPU-test rule names the recipe and no session still improvises a fuzz toolchain.
+- Whether `just nvidia` ([nvidia-tests](/quest/m1/nvidia-tests.md)) landed, so `AGENTS.md`'s GPU-test rule can name the recipe.
+- Whether agents use `just fuzz` from the dev shell without setting up a toolchain by hand.
 - Whether agents still review kodecs from clones under a moq-dev/moq worktree's `.tmp/`, where moq's `AGENTS.md` loads too.
 
 No `Required` on m1: m1 also holds kodecs-h264's decoder, which would hold this audit for months (as [audit-invariants](/quest/m2/audit-invariants.md) notes).
