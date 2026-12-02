@@ -67,6 +67,13 @@ nvidia:
 	done
 	LD_LIBRARY_PATH="$driver_dir" cargo test -p kodecs-nvenc --locked -- --ignored
 
+# Time every bench target with swole: `just bench` alone, `just bench <commit>`
+# beside that commit's, printing each change. Pass swole's options after the commit, and
+# Cargo's after `--`, such as `just bench main -- -p kodecs-rtmp`.
+[positional-arguments]
+bench *args:
+	nix develop .#bench --command swole bench "$@"
+
 # Prove kodecs-h264-spike's parsers and kernel contracts with Verus, in the flake's .#verus
 # shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
 # so elsewhere this skips, saying so, and the merge queue proves it.
