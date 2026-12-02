@@ -5,8 +5,10 @@
 //! publishing stream unparsed; read script data with [`amf0::Values::decode`]. The
 //! client session hands back played audio and video unparsed, applies `onMetaData` as
 //! [`sessions::StreamMetadata`], and reports other script data without its bytes.
-//! Pass each session the monotonic time elapsed since its creation. The session
-//! uses it to timestamp its own messages, in milliseconds modulo 2^32.
+//! Pass each session the monotonic time elapsed since its creation. It uses
+//! this duration to timestamp control messages, commands, and metadata in
+//! milliseconds modulo 2^32. The server setup packets and the client's Set
+//! Chunk Size message on connection acceptance use timestamp zero.
 //!
 //! Forked from the unmaintained `rml_rtmp` 0.8.0
 //! (github.com/KallDrexx/rust-media-libs, MIT, Copyright (c) Matthew Shapiro;

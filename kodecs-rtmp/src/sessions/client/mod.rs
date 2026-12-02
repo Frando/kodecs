@@ -92,8 +92,8 @@ impl ClientSession {
 	/// events are returned.
 	///
 	/// `elapsed` is monotonic time since session creation (`Duration::ZERO` at creation)
-	/// and must never decrease between calls. The initial Set Chunk Size message
-	/// uses timestamp zero.
+	/// and must never decrease between calls. When the server accepts the
+	/// connection request, the Set Chunk Size message uses timestamp zero.
 	pub fn handle_input(&mut self, bytes: &[u8], elapsed: Duration) -> ClientResult {
 		let outbound_timestamp = RtmpTimestamp::from_elapsed(elapsed);
 		let mut results = Vec::new();
