@@ -1,39 +1,25 @@
-mod address;
 mod bandwidth;
-mod bind;
-mod caller;
 mod connect;
-mod encryption;
 mod error;
-mod listener;
 mod receiver;
-mod rendezvous;
 mod sender;
 mod session;
 mod socket;
 mod srt_version;
 mod stream_id;
 mod units;
-mod uri;
 mod validation;
 
-pub use address::*;
 pub use bandwidth::*;
-pub use bind::*;
-pub use caller::*;
 pub use connect::*;
-pub use encryption::*;
 pub use error::*;
-pub use listener::*;
 pub use receiver::*;
-pub use rendezvous::*;
 pub use sender::*;
 pub use session::*;
 pub use socket::*;
 pub use srt_version::*;
 pub use stream_id::*;
 pub use units::*;
-pub use uri::url_parse;
 pub use validation::*;
 
 // see https://github.com/Haivision/srt/blob/master/docs/API/API-socket-options.md

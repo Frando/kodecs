@@ -1,3 +1,32 @@
+//! Sans-io [SRT](https://github.com/Haivision/srt) in live mode: the HSv5 caller and
+//! listener handshakes, stream IDs and their access-control syntax, negotiated TSBPD
+//! latency, ACK/NAK retransmission, too-late packet drop, and statistics.
+//!
+//! Nothing here touches a socket or a clock. Feed [`listener::MultiplexListener`],
+//! [`protocol::pending_connection::connect::Connect`], and [`connection::DuplexConnection`]
+//! the datagrams you receive and the current [`kio::clock::Instant`], and send the
+//! datagrams they return.
+//!
+//! # Fork
+//!
+//! Modified from [`srt-protocol`](https://crates.io/crates/srt-protocol) 0.4.4
+//! ([srt-rs](https://github.com/russelltg/srt-rs) at
+//! [`d4c08ac4`](https://github.com/russelltg/srt-rs/commit/d4c08ac471), still its latest
+//! commit on 2026-12-01), Apache-2.0, by Russell Greene and the srt-rs contributors; see
+//! LICENSE. It was forked for moq-dev/moq's `moq-srt` and changed as follows:
+//! - deleted encryption, rendezvous, file-mode congestion, and the URI and socket options
+//!   that only those used. A peer asking for one is refused with libsrt's reject reason
+//!   before access control, and an encrypted data packet is dropped and counted.
+//! - parses every field as hostile: no panics on short, unknown, or contradictory input,
+//!   and work bounded by the buffers rather than by what a peer names. Unknown control
+//!   types, extensions, and post-handshake SRT control packets are errors or ignored;
+//!   NAK and drop-request ranges cost at most the buffer, whatever their span or order.
+//! - answers inductions statelessly with keyed SYN cookies and expires silent sessions,
+//!   so a listener keeps no state for an address that never completes a handshake.
+//! - refuses a peer's maximum packet size below 76 bytes, which upstream looped on.
+//! - fixed sequence-number arithmetic across the 31-bit wrap in the receive buffer.
+//! - takes time as [`kio::clock::Instant`] and never reads the system clock.
+
 pub mod access;
 pub mod connection;
 pub mod listener;

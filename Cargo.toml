@@ -7,6 +7,7 @@ members = [
     "kodecs-opus",
     "kodecs-opus-harness",
     "kodecs-rtmp",
+    "kodecs-srt",
     "kodecs-v4l",
 ]
 resolver = "3"

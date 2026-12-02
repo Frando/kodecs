@@ -1,6 +1,7 @@
-use core::u32;
 use std::cmp::max;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use kio::clock::Instant;
 
 //4. Timers
 //
@@ -45,47 +46,47 @@ use std::time::{Duration, Instant};
 //   either the ACK event or the value of ACK period.
 #[derive(Debug)]
 pub struct Timer {
-    period: Duration,
-    last: Instant,
+	period: Duration,
+	last: Instant,
 }
 
 impl Timer {
-    const MIN_PERIOD: Duration = Duration::from_micros(1);
+	const MIN_PERIOD: Duration = Duration::from_micros(1);
 
-    pub fn new(now: Instant, period: Duration) -> Timer {
-        Timer {
-            period: max(period, Self::MIN_PERIOD),
-            last: now,
-        }
-    }
+	pub fn new(now: Instant, period: Duration) -> Timer {
+		Timer {
+			period: max(period, Self::MIN_PERIOD),
+			last: now,
+		}
+	}
 
-    pub fn period(&mut self) -> Duration {
-        self.period
-    }
+	pub fn period(&mut self) -> Duration {
+		self.period
+	}
 
-    pub fn next_instant(&self) -> Instant {
-        self.last + self.period
-    }
+	pub fn next_instant(&self) -> Instant {
+		self.last.saturating_add(self.period)
+	}
 
-    pub fn reset(&mut self, now: Instant) {
-        self.last = now;
-    }
+	pub fn reset(&mut self, now: Instant) {
+		self.last = now;
+	}
 
-    pub fn set_period(&mut self, period: Duration) {
-        self.period = period;
-    }
+	pub fn set_period(&mut self, period: Duration) {
+		self.period = period;
+	}
 
-    pub fn check_expired(&mut self, now: Instant) -> Option<u32> {
-        if self.period.as_nanos() == 0 {
-            return Some(1);
-        }
-        if now >= self.next_instant() {
-            let elapsed = now - self.last;
-            let elapsed_periods = (elapsed.as_nanos() / self.period.as_nanos()) as u32;
-            self.last += self.period * elapsed_periods;
-            Some(elapsed_periods)
-        } else {
-            None
-        }
-    }
+	pub fn check_expired(&mut self, now: Instant) -> Option<u32> {
+		if self.period.as_nanos() == 0 {
+			return Some(1);
+		}
+		if now >= self.next_instant() {
+			let elapsed = now - self.last;
+			let elapsed_periods = (elapsed.as_nanos() / self.period.as_nanos()) as u32;
+			self.last = self.last.saturating_add(self.period.saturating_mul(elapsed_periods));
+			Some(elapsed_periods)
+		} else {
+			None
+		}
+	}
 }
