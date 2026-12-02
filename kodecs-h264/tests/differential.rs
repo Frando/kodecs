@@ -117,6 +117,10 @@ fn catalog_and_decoder_admission() {
 	let meta = SpsMetadata::parse(&damaged, damaged.len()).unwrap();
 	assert_eq!((meta.width, meta.height), (1280, 720));
 	assert!(meta.vui.is_err());
+	// No VUI was signalled in this 16x16 SPS, but its trailing data is damaged.
+	let absent = [0x67, 66, 0, 10, 0xda, 0x79, 0, 0, 3, 4];
+	let meta = SpsMetadata::parse(&absent, absent.len()).unwrap();
+	assert_eq!((meta.width, meta.height, meta.vui), (16, 16, Err(Error::Range)));
 	assert!(SpsMetadata::parse(&short[..4], short.len()).is_err());
 }
 

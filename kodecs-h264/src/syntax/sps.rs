@@ -510,18 +510,11 @@ impl SpsMetadata {
 			// With a damaged tail, the prefix ends on data rather than a known stop bit.
 			Err(err) => (BitReader::new(&rbsp)?, Err(err)),
 		};
-		let sps = Prefix::parse(&mut r, false)?;
-		let vui = match r.flag() {
-			Ok(false) => {
-				tail?;
-				Vui::optional(&mut r, false)?;
-				Ok(None)
-			}
-			Ok(true) => match tail {
-				Ok(()) => Vui::optional(&mut r, true),
-				Err(err) => Err(err),
-			},
-			Err(err) => Err(err),
+		let (profile_idc, constraint_flags, level_idc) = profile(&mut r)?;
+		let sps = Prefix::parse(&mut r, profile_idc, false)?;
+		let vui = match (r.flag(), tail) {
+			(Ok(present), Ok(())) => Vui::optional(&mut r, present),
+			(Err(err), _) | (_, Err(err)) => Err(err),
 		};
 		let mut width = 16 * sps.width_mbs;
 		let mut height = 16 * sps.height_mbs;
@@ -530,9 +523,9 @@ impl SpsMetadata {
 			height -= crop.top + crop.bottom;
 		}
 		Ok(Self {
-			profile_idc: sps.profile_idc,
-			constraint_flags: sps.constraint_flags,
-			level_idc: sps.level_idc,
+			profile_idc,
+			constraint_flags,
+			level_idc,
 			id: sps.id,
 			width,
 			height,
@@ -658,8 +651,9 @@ impl Sps {
 	))]
 	pub(super) fn from_rbsp(rbsp: &[u8]) -> Result<Sps, Error> {
 		let mut reader = BitReader::rbsp(rbsp, false)?;
-		let p = Prefix::parse(&mut reader, true)?;
-		let limits = Limits::new(p.profile_idc, p.constraint_flags & 0x10 != 0, p.level_idc)?;
+		let (profile_idc, constraint_flags, level_idc) = profile(&mut reader)?;
+		let limits = Limits::new(profile_idc, constraint_flags & 0x10 != 0, level_idc)?;
+		let p = Prefix::parse(&mut reader, profile_idc, true)?;
 		let width_mbs = p.width_mbs;
 		let height_mbs = p.height_mbs;
 		proof! {
@@ -714,9 +708,9 @@ impl Sps {
 			}
 		}
 		Ok(Self {
-			profile_idc: p.profile_idc,
-			constraint_flags: p.constraint_flags,
-			level_idc: p.level_idc,
+			profile_idc,
+			constraint_flags,
+			level_idc,
 			limits,
 			id: p.id,
 			scaling: p.scaling,
@@ -734,12 +728,19 @@ impl Sps {
 	}
 }
 
+/// Codec identification precedes all profile-dependent SPS syntax (7.3.2.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(requires old(r).wf(), ensures final(r).wf(),))]
+fn profile(r: &mut BitReader) -> Result<(u8, u8, u8), Error> {
+	let profile_idc = r.read_bits(8)? as u8;
+	let constraint_flags = r.read_bits(8)? as u8;
+	let level_idc = r.read_bits(8)? as u8;
+	Ok((profile_idc, constraint_flags, level_idc))
+}
+
 /// Fields before the VUI, prior to profile and level admission.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 struct Prefix {
-	profile_idc: u8,
-	constraint_flags: u8,
-	level_idc: u8,
 	id: u8,
 	scaling: Option<Matrix>,
 	log2_max_frame_num: u8,
@@ -772,10 +773,7 @@ impl Prefix {
 	#[cfg_attr(verus_keep_ghost, verus_spec(res => requires old(r).wf(), ensures
 		final(r).wf(), res matches Ok(s) ==> s.wf(),
 	))]
-	fn parse(r: &mut BitReader, decoder: bool) -> Result<Self, Error> {
-		let profile_idc = r.read_bits(8)? as u8;
-		let constraint_flags = r.read_bits(8)? as u8;
-		let level_idc = r.read_bits(8)? as u8;
+	fn parse(r: &mut BitReader, profile_idc: u8, decoder: bool) -> Result<Self, Error> {
 		let id = r.read_ue_max(31)? as u8;
 
 		let mut scaling = None;
@@ -916,9 +914,6 @@ impl Prefix {
 		};
 
 		Ok(Self {
-			profile_idc,
-			constraint_flags,
-			level_idc,
 			id,
 			scaling,
 			log2_max_frame_num,

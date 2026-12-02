@@ -22,7 +22,9 @@ exercise the progressive parser alongside them, import `kodecs_h264::syntax`.
 - SPS dimensions are in macroblocks (`width_mbs` and `height_mbs`).
   Multiply by 16 for coded luma samples. The four optional crop offsets are
   already in luma samples. VUI and HRD fields use `Option` for presence.
-- Slice headers give reference counts, logarithms, and QP as decoded values.
+- SPS, PPS and slice headers give reference counts, logarithms, and QP as
+  decoded values. For example, subtract 26 from `Pps::pic_init_qp` when
+  populating a hardware field named `pic_init_qp_minus26`.
   `header_bit_size` includes the one-byte NAL header and excludes emulation
   prevention bytes. The syntax header exposes the VA-API offset. The legacy
   header also reports separate POC and reference-marking bit sizes and an
