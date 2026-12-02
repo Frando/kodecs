@@ -254,7 +254,10 @@ mod tests {
 		parser.parse_vps(&Nalu::new(&hex(VPS)).unwrap()).unwrap();
 		assert!(parser.parse_vps(&Nalu::new(&hex(SPS)).unwrap()).is_err());
 		assert!(parser.get_vps(0).is_some());
-		assert!(parser.parse_sps(&Nalu::new(&hex(PPS)).unwrap()).is_err());
+		// The SPS's own payload under a PPS header, whose id an eviction would read.
+		let mut sps = hex(SPS);
+		sps[0] = 0x44;
+		assert!(parser.parse_sps(&Nalu::new(&sps).unwrap()).is_err());
 		assert!(parser.get_sps(0).is_some());
 	}
 }
