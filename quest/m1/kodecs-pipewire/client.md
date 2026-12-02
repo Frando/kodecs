@@ -2,7 +2,7 @@
 
 ## Goal
 
-`kodecs-pipewire` loads `libpipewire-0.3.so.0` at runtime via `dlopen` (checked-in allowlisted `pw_*` bindings, zero `pkg-config` or linker flags) and exposes the trimmed `pipewire-rs` 0.10 client API needed by `moq-video` (screen and camera capture) and Linux audio capture/playback. Binaries carry no `NEEDED libpipewire-0.3.so.0`, missing-library environments return clean `available()`/`LoadError` results, and Linux `just ci` verifies real `dlopen` connection, registry enumeration, and stream open against a private headless PipeWire daemon.
+`kodecs-pipewire` loads `libpipewire-0.3.so.0` at runtime via `dlopen` (checked-in allowlisted `pw_*` bindings, zero `pkg-config` or linker flags) and exposes the trimmed `pipewire-rs` 0.10 client API needed by `moq-video` (screen and camera capture) and Linux audio capture/playback. Binaries carry no `NEEDED libpipewire-0.3.so.0`, missing-library environments return a clean `LoadError` from `load()`, and Linux `just ci` verifies real `dlopen` connection, registry enumeration, and stream open against a private headless PipeWire daemon.
 
 ## Plan
 
@@ -10,12 +10,13 @@ Builds on [the pure-Rust SPA module](/quest/m1/kodecs-pipewire/spa.md) using the
 
 Implementation guidance:
 
-- **Checked-in `pw_*` bindings and `dlopen` loader:** Generate allowlisted `pw_*` types and function signatures via `bindgen.sh` (only the symbols the trimmed client uses, no `build.rs` link step). Load `libpipewire-0.3.so.0` lazily via `libloading` into a `OnceLock` table, exposing `available() -> bool` and a structured `LoadError`.
+- **Checked-in `pw_*` bindings and `dlopen` loader:** Generate allowlisted `pw_*` types and function signatures via `bindgen.sh` (only the symbols the trimmed client uses, no `build.rs` link step). Load `libpipewire-0.3.so.0` lazily via `libloading` into a `OnceLock` table, exposing `load() -> Result<(), LoadError>` with an injectable loader for tests (following `kodecs-nvenc`'s `Encoder::load` and `Loader`/`load_with`).
 - **Trimmed `pipewire-rs` 0.10 client surface (drop-in for `moq-video` and audio streaming):**
-  - `init()` (returning `Result<(), LoadError>` or checking the loader before calling `pw_init`), `MainLoop`, `ThreadLoop`, `Loop`, `Context`, `Core`, `Registry`, `Proxy`, `Node` (for binding camera/audio nodes and listening to params), `Stream` (connect, flags, listener, dequeue/queue buffers, DMA-BUF + MemFd/MemPtr data access, `update_params`, `trigger_process`, state transitions), `Properties` / `properties!` macro, `Channel` (cross-thread wake into `MainLoop`), and `types::ObjectType`.
+  - `init()` keeps upstream's infallible signature so `moq-video`'s call sites compile unchanged; callers run `load()` at setup to choose the PipeWire path, and when the library is absent `init()` is a no-op and constructors such as `MainLoop::new` return errors, never panics. Plus `MainLoop`, `ThreadLoop`, `Loop`, `Context`, `Core`, `Registry`, `Proxy`, `Node` (for binding camera/audio nodes and listening to params), `Stream` (connect, flags, listener, dequeue/queue buffers, DMA-BUF + MemFd/MemPtr data access, `update_params`, `trigger_process`, state transitions), `Properties` / `properties!` macro, `Channel` (cross-thread wake into `MainLoop`), and `types::ObjectType`.
   - Drop unused server, filter, link, metadata, client-node, and module-factory wrappers.
 - **Verification in Linux `just ci`:**
-  - Add `pipewire` to the Linux Nix dev shell (`flake.nix`) for runtime test execution only; verify `readelf -d` on the test binary lists no `libpipewire-0.3.so.0` under `NEEDED`.
+  - Add `pipewire` to the Linux Nix dev shell (`flake.nix`) so the private-daemon test can start the `pipewire` binary, and export `KODECS_LIBPIPEWIRE = "${pkgs.lib.getLib pkgs.pipewire}/lib/libpipewire-0.3.so.0"` beside the existing `KODECS_LIBOPUS_*` variables. A Nix shell sets no `LD_LIBRARY_PATH` and the NixOS merge-queue runners have no `/usr/lib`, so a bare `dlopen("libpipewire-0.3.so.0")` fails there. The real-library tests load that absolute path through the injectable loader and fail (never skip) when it is unset on Linux; the production loader keeps the soname.
+  - Verify `readelf -d` on the test binary lists no `libpipewire-0.3.so.0` under `NEEDED`.
   - Unit-test missing-library behavior via a non-existent library path / injected loader returning `LoadError`.
   - Spawn a private headless `pipewire` daemon in a temporary `XDG_RUNTIME_DIR` (with a minimal test config using the dummy/support driver and no hardware or D-Bus dependency), connect via `kodecs-pipewire`, enumerate the registry, and open/negotiate a loopback/dummy audio or video stream to prove real `libpipewire-0.3.so.0` ABI compatibility on every PR.
   - Ensure child daemon cleanup uses the spawned child's PID/process group (never `pkill`).
