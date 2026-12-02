@@ -146,7 +146,6 @@ impl Target {
 		let mut build = cc::Build::new();
 		build
 			.out_dir(out)
-			.cargo_metadata(false)
 			// The release flags configure uses, whatever the profile: unoptimized, the C
 			// references would take most of the tests' time.
 			.opt_level(2)
@@ -165,7 +164,8 @@ impl Target {
 	/// Build release `version`'s tarball, unpacked at `src`, into a shared library under `out`,
 	/// with `extra` defines on top of those both releases take.
 	fn libopus(&self, src: &Path, out: &Path, version: &str, extra: &[(&str, &str)]) -> PathBuf {
-		let mut build = self.build(&out.join("obj"));
+		let obj = out.join("obj");
+		let mut build = self.build(&obj);
 		for dir in ["include", "celt", "silk", "silk/float"] {
 			build.include(src.join(dir));
 		}
@@ -214,16 +214,22 @@ impl Target {
 		};
 		let mut link = self.linker(&build);
 		if self.msvc {
-			link.args(["/NOLOGO", "/DLL"])
-				.arg(format!("/OUT:{}", library.display()));
-		} else if self.apple {
-			link.arg("-dynamiclib").arg("-o").arg(&library);
+			// Repeating the checkout path for every object can exceed Windows' command-line limit.
+			let relative_objects = objects
+				.iter()
+				.map(|path| path.strip_prefix(&obj).expect("cc object under obj"));
+			link.current_dir(&obj)
+				.args(["/NOLOGO", "/DLL"])
+				.arg(format!("/OUT:{}", library.display()))
+				.args(relative_objects);
 		} else {
-			link.arg("-shared").arg("-o").arg(&library);
-		}
-		link.args(&objects);
-		if !self.msvc && !self.apple {
-			link.arg("-lm");
+			link.arg(if self.apple { "-dynamiclib" } else { "-shared" })
+				.arg("-o")
+				.arg(&library)
+				.args(objects);
+			if !self.apple {
+				link.arg("-lm");
+			}
 		}
 		run(link);
 		library

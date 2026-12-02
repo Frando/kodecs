@@ -88,7 +88,7 @@ verify:
 ci: check test verify
 
 # Fix what the checks can fix themselves.
-fix:
+fix: fetch
 	cargo clippy --fix --allow-staged --allow-dirty --workspace --all-targets --all-features
 	cargo shear --fix
 	cargo sort --workspace
