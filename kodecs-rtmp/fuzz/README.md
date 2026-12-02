@@ -2,11 +2,9 @@
 
 Coverage-guided fuzzing of the AMF0 decoder for RTMP commands and script data.
 
-With `rustup` available, run these commands from the workspace root.
+Run from the workspace root.
 
 ```bash
-rustup toolchain install nightly
-cargo install --locked cargo-fuzz
 nix develop --command just fuzz amf0
 ```
 
