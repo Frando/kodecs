@@ -178,39 +178,72 @@ impl Error for EncodeError {
 	}
 }
 
-impl From<NVENCSTATUS> for ErrorKind {
-	fn from(status: NVENCSTATUS) -> Self {
-		match status {
-			NVENCSTATUS::NV_ENC_SUCCESS => {
-				unreachable!("Success should not be converted to an error.")
+macro_rules! statuses {
+	($($code:ident => $kind:ident),+ $(,)?) => {
+		impl From<NVENCSTATUS> for ErrorKind {
+			fn from(status: NVENCSTATUS) -> Self {
+				match status {
+					NVENCSTATUS::NV_ENC_SUCCESS => unreachable!("Success should not be converted to an error."),
+					$(NVENCSTATUS::$code => Self::$kind,)+
+				}
 			}
-			NVENCSTATUS::NV_ENC_ERR_NO_ENCODE_DEVICE => Self::NoEncodeDevice,
-			NVENCSTATUS::NV_ENC_ERR_UNSUPPORTED_DEVICE => Self::UnsupportedDevice,
-			NVENCSTATUS::NV_ENC_ERR_INVALID_ENCODERDEVICE => Self::InvalidEncoderDevice,
-			NVENCSTATUS::NV_ENC_ERR_INVALID_DEVICE => Self::InvalidDevice,
-			NVENCSTATUS::NV_ENC_ERR_DEVICE_NOT_EXIST => Self::DeviceNotExist,
-			NVENCSTATUS::NV_ENC_ERR_INVALID_PTR => Self::InvalidPtr,
-			NVENCSTATUS::NV_ENC_ERR_INVALID_EVENT => Self::InvalidEvent,
-			NVENCSTATUS::NV_ENC_ERR_INVALID_PARAM => Self::InvalidParam,
-			NVENCSTATUS::NV_ENC_ERR_INVALID_CALL => Self::InvalidCall,
-			NVENCSTATUS::NV_ENC_ERR_OUT_OF_MEMORY => Self::OutOfMemory,
-			NVENCSTATUS::NV_ENC_ERR_ENCODER_NOT_INITIALIZED => Self::EncoderNotInitialized,
-			NVENCSTATUS::NV_ENC_ERR_UNSUPPORTED_PARAM => Self::UnsupportedParam,
-			NVENCSTATUS::NV_ENC_ERR_LOCK_BUSY => Self::LockBusy,
-			NVENCSTATUS::NV_ENC_ERR_NOT_ENOUGH_BUFFER => Self::NotEnoughBuffer,
-			NVENCSTATUS::NV_ENC_ERR_INVALID_VERSION => Self::InvalidVersion,
-			NVENCSTATUS::NV_ENC_ERR_MAP_FAILED => Self::MapFailed,
-			NVENCSTATUS::NV_ENC_ERR_NEED_MORE_INPUT => Self::NeedMoreInput,
-			NVENCSTATUS::NV_ENC_ERR_ENCODER_BUSY => Self::EncoderBusy,
-			NVENCSTATUS::NV_ENC_ERR_EVENT_NOT_REGISTERD => Self::EventNotRegistered,
-			NVENCSTATUS::NV_ENC_ERR_GENERIC => Self::Generic,
-			NVENCSTATUS::NV_ENC_ERR_INCOMPATIBLE_CLIENT_KEY => Self::IncompatibleClientKey,
-			NVENCSTATUS::NV_ENC_ERR_UNIMPLEMENTED => Self::Unimplemented,
-			NVENCSTATUS::NV_ENC_ERR_RESOURCE_REGISTER_FAILED => Self::ResourceRegisterFailed,
-			NVENCSTATUS::NV_ENC_ERR_RESOURCE_NOT_REGISTERED => Self::ResourceNotRegistered,
-			NVENCSTATUS::NV_ENC_ERR_RESOURCE_NOT_MAPPED => Self::ResourceNotMapped,
-			NVENCSTATUS::NV_ENC_ERR_NEED_MORE_OUTPUT => Self::NeedMoreOutput,
 		}
+
+		impl NVENCSTATUS {
+			fn from_raw(raw: u32) -> Result<Self, EncodeError> {
+				const NV_ENC_SUCCESS: u32 = NVENCSTATUS::NV_ENC_SUCCESS as u32;
+				$(const $code: u32 = NVENCSTATUS::$code as u32;)+
+				match raw {
+					NV_ENC_SUCCESS => Ok(Self::NV_ENC_SUCCESS),
+					$($code => Ok(Self::$code),)+
+					_ => Err(EncodeError::new(ErrorKind::Generic, Some(format!("unknown NVENC status {raw}")))),
+				}
+			}
+		}
+	};
+}
+
+statuses!(
+	NV_ENC_ERR_NO_ENCODE_DEVICE => NoEncodeDevice,
+	NV_ENC_ERR_UNSUPPORTED_DEVICE => UnsupportedDevice,
+	NV_ENC_ERR_INVALID_ENCODERDEVICE => InvalidEncoderDevice,
+	NV_ENC_ERR_INVALID_DEVICE => InvalidDevice,
+	NV_ENC_ERR_DEVICE_NOT_EXIST => DeviceNotExist,
+	NV_ENC_ERR_INVALID_PTR => InvalidPtr,
+	NV_ENC_ERR_INVALID_EVENT => InvalidEvent,
+	NV_ENC_ERR_INVALID_PARAM => InvalidParam,
+	NV_ENC_ERR_INVALID_CALL => InvalidCall,
+	NV_ENC_ERR_OUT_OF_MEMORY => OutOfMemory,
+	NV_ENC_ERR_ENCODER_NOT_INITIALIZED => EncoderNotInitialized,
+	NV_ENC_ERR_UNSUPPORTED_PARAM => UnsupportedParam,
+	NV_ENC_ERR_LOCK_BUSY => LockBusy,
+	NV_ENC_ERR_NOT_ENOUGH_BUFFER => NotEnoughBuffer,
+	NV_ENC_ERR_INVALID_VERSION => InvalidVersion,
+	NV_ENC_ERR_MAP_FAILED => MapFailed,
+	NV_ENC_ERR_NEED_MORE_INPUT => NeedMoreInput,
+	NV_ENC_ERR_ENCODER_BUSY => EncoderBusy,
+	NV_ENC_ERR_EVENT_NOT_REGISTERD => EventNotRegistered,
+	NV_ENC_ERR_GENERIC => Generic,
+	NV_ENC_ERR_INCOMPATIBLE_CLIENT_KEY => IncompatibleClientKey,
+	NV_ENC_ERR_UNIMPLEMENTED => Unimplemented,
+	NV_ENC_ERR_RESOURCE_REGISTER_FAILED => ResourceRegisterFailed,
+	NV_ENC_ERR_RESOURCE_NOT_REGISTERED => ResourceNotRegistered,
+	NV_ENC_ERR_RESOURCE_NOT_MAPPED => ResourceNotMapped,
+	NV_ENC_ERR_NEED_MORE_OUTPUT => NeedMoreOutput,
+);
+
+pub(super) trait StatusExt {
+	fn result(self, encoder: &Encoder) -> Result<(), EncodeError>;
+	fn result_without_string(self) -> Result<(), EncodeError>;
+}
+
+impl StatusExt for u32 {
+	fn result(self, encoder: &Encoder) -> Result<(), EncodeError> {
+		NVENCSTATUS::from_raw(self)?.result(encoder)
+	}
+
+	fn result_without_string(self) -> Result<(), EncodeError> {
+		NVENCSTATUS::from_raw(self)?.result_without_string()
 	}
 }
 

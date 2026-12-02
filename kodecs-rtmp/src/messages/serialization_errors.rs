@@ -9,7 +9,7 @@ use std::io;
 #[derive(Debug, Error)]
 pub enum MessageSerializationError {
 	/// An invalid chunk size value was provided
-	#[error("Cannot serialize a SetChunkSize message with a size of 2147483648 or greater")]
+	#[error("Cannot serialize a SetChunkSize message with a size outside 1..=2147483647")]
 	InvalidChunkSize,
 
 	/// The values provided could not be serialized into valid AMF0 encoded data
