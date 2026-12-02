@@ -45,8 +45,10 @@ impl Sender {
 		self.send_buffer.is_flushed()
 	}
 
-	pub fn has_packets_to_send(&self) -> bool {
-		self.send_buffer.has_packets_to_send()
+	/// Whether the pacing timer has work, given the sender's drain `deadline` once closing.
+	pub fn has_packets_to_send(&self, deadline: Option<Instant>) -> bool {
+		self.send_buffer
+			.has_packets_to_send(deadline.map(|deadline| self.time_base.timestamp_from(deadline)))
 	}
 
 	pub fn tx_buffered_time(&self) -> Duration {
@@ -136,7 +138,9 @@ impl<'a> SenderContext<'a> {
 				send_ack2,
 			}) => {
 				if let Some(stats) = ack.statistics() {
-					self.sender.send_buffer.apply_credit(stats.buffer_available);
+					self.sender
+						.send_buffer
+						.apply_credit(ack.ack_number(), stats.buffer_available);
 				}
 				if let Some(full_ack) = send_ack2 {
 					self.output.send_control(now, ControlTypes::Ack2(full_ack))
@@ -185,10 +189,14 @@ impl<'a> SenderContext<'a> {
 	pub fn on_snd_event(&mut self, now: Instant, elapsed_periods: u32) {
 		use SenderAction::*;
 		let ts_now = self.sender.time_base.timestamp_from(now);
-		let actions =
-			self.sender
-				.send_buffer
-				.next_snd_actions(ts_now, elapsed_periods, self.status.is_sender_closing());
+		let deadline = self
+			.status
+			.sender_deadline()
+			.map(|deadline| self.sender.time_base.timestamp_from(deadline));
+		let actions = self
+			.sender
+			.send_buffer
+			.next_snd_actions(ts_now, elapsed_periods, deadline);
 		for action in actions {
 			match action {
 				Close => {

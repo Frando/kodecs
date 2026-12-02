@@ -51,10 +51,11 @@ pub struct MultiplexListener {
 	/// The key SYN cookies are hashed with, random per listener.
 	cookie_key: RandomState,
 	sessions: HashMap<SocketAddr, Session>,
-	/// The callers of each address's ended sessions, each while its cookie is still valid, so a
-	/// late copy of a conclusion can't open its session again or displace a newer one. A
-	/// caller gets an entry only by completing a handshake, and keeps it two cookie buckets.
-	retired: HashMap<SocketAddr, Vec<Retired>>,
+	/// The callers of ended or replaced sessions, each until its cookie expires, so a late copy
+	/// of a conclusion can't open its session again or displace a newer one. An entry costs a
+	/// conclusion echoing a cookie from its address, as a session does, and lasts at most two
+	/// cookie buckets.
+	retired: HashMap<(SocketAddr, Caller), Instant>,
 	next_generation: u64,
 	stats: ListenerStatistics,
 	stats_timer: Timer,
@@ -62,12 +63,6 @@ pub struct MultiplexListener {
 
 /// A caller's handshake identity: its socket id and initial sequence number.
 type Caller = (SocketId, SeqNumber);
-
-#[derive(Debug)]
-struct Retired {
-	caller: Caller,
-	until: Instant,
-}
 
 #[derive(Debug)]
 struct Session {
@@ -182,10 +177,7 @@ impl MultiplexListener {
 				// The caller of the current or an ended session at this address, concluding
 				// again, is a copy of a handshake already answered.
 				if self.sessions.get(&from).is_some_and(|session| session.caller == caller)
-					|| self
-						.retired
-						.get(&from)
-						.is_some_and(|retired| retired.iter().any(|r| r.caller == caller && now < r.until))
+					|| self.retired.get(&(from, caller)).is_some_and(|until| now < *until)
 				{
 					self.stats.rx_unsolicited += 1;
 					return Action::WaitForInput;
@@ -259,12 +251,7 @@ impl MultiplexListener {
 	/// Remember an ended session's caller while its cookie is still accepted.
 	fn retire(&mut self, from: SocketAddr, session: Session, now: Instant) {
 		if now < session.cookie_expiry {
-			let retired = self.retired.entry(from).or_default();
-			retired.retain(|retired| now < retired.until);
-			retired.push(Retired {
-				caller: session.caller,
-				until: session.cookie_expiry,
-			});
+			self.retired.insert((from, session.caller), session.cookie_expiry);
 		}
 	}
 
@@ -336,10 +323,7 @@ impl MultiplexListener {
 		for from in expired {
 			self.remove_session(from, now);
 		}
-		self.retired.retain(|_, retired| {
-			retired.retain(|retired| now < retired.until);
-			!retired.is_empty()
-		});
+		self.retired.retain(|_, until| now < *until);
 
 		if self.stats_timer.check_expired(now).is_some() {
 			Action::UpdateStatistics(&self.stats)

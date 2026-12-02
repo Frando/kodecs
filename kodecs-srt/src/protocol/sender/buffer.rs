@@ -23,9 +23,10 @@ pub struct SendBuffer {
 	pub(super) encryption: Encryption,
 	next_ordinal: u64,
 	latency_window: Option<Duration>,
-	/// The handshake's flow window, which bounds what the peer's ACKs can grant.
-	max_flow_size: usize,
+	/// The handshake's flow window: the most packets in flight.
 	flow_window_size: usize,
+	/// The first sequence number the peer's last advertised receive space doesn't cover.
+	credit_limit: Option<SeqNumber>,
 	buffer: VecDeque<SendBufferEntry>,
 	max_buffer_size: usize,
 	buffer_len_bytes: usize, // Invariant: buffer_len_bytes = sum of wire sizes of buffer
@@ -62,8 +63,8 @@ impl SendBuffer {
 			next_send: settings.init_seq_num,
 			next_full_ack: FullAckSeqNumber::INITIAL,
 			lost_list: BTreeSet::new(),
-			max_flow_size: settings.max_flow_size.0 as usize,
 			flow_window_size: settings.max_flow_size.0 as usize,
+			credit_limit: None,
 			max_buffer_size: settings.send_buffer_size.0 as usize,
 			latency_window: settings.peer_too_late_packet_drop.then(|| {
 				max(
@@ -101,11 +102,14 @@ impl SendBuffer {
 		self.lost_list.is_empty() && self.buffer.is_empty()
 	}
 
-	/// Whether the pacing timer has work: a lost packet, or a new one the flow window lets out.
-	/// Behind a full window only an ACK or a retransmission timeout changes anything, and the
-	/// connection's other timers wake for those.
-	pub fn has_packets_to_send(&self) -> bool {
-		!self.lost_list.is_empty() || (self.get(self.next_send).is_some() && !self.flow_window_exceeded())
+	/// Whether the pacing timer has work: a lost packet, a new one the flow window lets out, or
+	/// the closing retry of the last packet before the sender's drain `deadline`. Behind a full
+	/// window only an ACK or a retransmission timeout changes anything, and the connection's
+	/// other timers wake for those.
+	pub fn has_packets_to_send(&self, deadline: Option<TimeStamp>) -> bool {
+		!self.lost_list.is_empty()
+			|| (self.get(self.next_send).is_some() && !self.flow_window_exceeded())
+			|| deadline.is_some_and(|deadline| self.tail_retry(deadline).is_some())
 	}
 
 	pub fn duration(&self) -> Duration {
@@ -125,12 +129,13 @@ impl SendBuffer {
 		self.buffer_len_bytes
 	}
 
-	/// Take the receive space an accepted ACK advertises as the flow window, within the
-	/// handshake's. At least one packet stays allowed, so a peer that acknowledged everything
-	/// while full hears from us again once playout frees space, as it never ACKs unprompted.
-	pub fn apply_credit(&mut self, buffer_available: u32) {
-		let credit = usize::try_from(buffer_available).unwrap_or(usize::MAX);
-		self.flow_window_size = credit.clamp(1, self.max_flow_size);
+	/// Limit new packets to the receive space an accepted ACK of `ack_number` advertises,
+	/// counted from that ACK, so a later Lite ACK can't spend it again. At least one packet
+	/// stays allowed, so a peer that acknowledged everything while full hears from us again
+	/// once playout frees space, as it never ACKs unprompted.
+	pub fn apply_credit(&mut self, ack_number: SeqNumber, buffer_available: u32) {
+		let credit = buffer_available.clamp(1, SeqNumber::MAX_DIFF);
+		self.credit_limit = Some(ack_number + credit);
 	}
 
 	pub fn update_largest_acked_seq_number(
@@ -257,7 +262,7 @@ impl SendBuffer {
 		&mut self,
 		ts_now: TimeStamp,
 		packets_to_send: u32,
-		closing: bool,
+		closing: Option<TimeStamp>,
 	) -> impl Iterator<Item = SenderAction> + '_ {
 		SenderAlgorithmIterator::new(self, ts_now, packets_to_send, closing)
 	}
@@ -358,21 +363,29 @@ impl SendBuffer {
 		Some((drop_range, ByteCount(bytes)))
 	}
 
-	/// Resend the last packet once, early, if it was sent only once and isn't acknowledged: with
-	/// nothing after it, the peer can't NAK it, and its retransmission timeout may fall past the
-	/// sender's drain deadline. It stays buffered until acknowledged or dropped.
-	fn retry_tail(&mut self, ts_now: TimeStamp) -> Option<DataPacket> {
-		let last = self
+	/// The last packet, if the data stream ended with it sent once and unacknowledged and its
+	/// retransmission timeout falls past the sender's drain `deadline`: with nothing after it,
+	/// the peer can't NAK it, so it is resent once, early. It stays buffered until acknowledged
+	/// or dropped.
+	fn tail_retry(&self, deadline: TimeStamp) -> Option<SeqNumber> {
+		let seq = self
 			.buffer
 			.back()
 			.filter(|entry| entry.transmit_count == 1)?
 			.packet
 			.seq_number;
-		self.send_packet(ts_now, last)
+		let Reverse((rto, _)) = self.rto_queue.get_priority(&seq)?;
+		(*rto > deadline).then_some(seq)
+	}
+
+	fn retry_tail(&mut self, ts_now: TimeStamp, deadline: TimeStamp) -> Option<DataPacket> {
+		let seq = self.tail_retry(deadline)?;
+		self.send_packet(ts_now, seq)
 	}
 
 	fn flow_window_exceeded(&self) -> bool {
 		self.number_of_unacked_packets() >= self.flow_window_size
+			|| self.credit_limit.is_some_and(|limit| self.next_send >= limit)
 	}
 
 	fn number_of_unacked_packets(&self) -> usize {
@@ -460,14 +473,20 @@ pub enum SenderAction {
 pub struct SenderAlgorithmIterator<'a> {
 	buffer: &'a mut SendBuffer,
 	ts_now: TimeStamp,
-	/// The data stream ended, so no later packet will reveal a lost last one to the peer.
-	closing: bool,
+	/// The sender's drain deadline, once the data stream ended: no later packet will reveal a
+	/// lost last one to the peer.
+	closing: Option<TimeStamp>,
 	packets_to_send: u32,
 	attempt_16n_packet: bool,
 }
 
 impl<'a> SenderAlgorithmIterator<'a> {
-	pub fn new(buffer: &'a mut SendBuffer, ts_now: TimeStamp, packets_to_send: u32, closing: bool) -> Self {
+	pub fn new(
+		buffer: &'a mut SendBuffer,
+		ts_now: TimeStamp,
+		packets_to_send: u32,
+		closing: Option<TimeStamp>,
+	) -> Self {
 		Self {
 			buffer,
 			ts_now,
@@ -538,6 +557,11 @@ impl<'a> Iterator for SenderAlgorithmIterator<'a> {
 			self.retransmit_nak(p)
 		} else if let Some(p) = self.buffer.send_next_rto_packet(self.ts_now) {
 			self.retransmit_rto(p)
+		} else if let Some(p) = self
+			.closing
+			.and_then(|deadline| self.buffer.retry_tail(self.ts_now, deadline))
+		{
+			self.retransmit_rto(p)
 		}
 		//   4)
 		//        a. If the number of unacknowledged packets exceeds the
@@ -557,8 +581,6 @@ impl<'a> Iterator for SenderAlgorithmIterator<'a> {
 
 			self.packets_to_send -= 1;
 			Some(p)
-		} else if let Some(p) = self.closing.then(|| self.buffer.retry_tail(self.ts_now)).flatten() {
-			self.retransmit_rto(p)
 		} else {
 			// NOTE: we wait the same amount regardless if we are waiting for packets or data
 			//
@@ -694,9 +716,8 @@ mod test {
 			}
 			assert_eq!(km.is_some(), n == 2 || n == 10);
 			if let Some(km) = km {
-				let sent = ts + n * MILLIS;
-				announced.push((sent, km.clone()));
-				let echo = receiver.refresh_key_material(sent, km).unwrap();
+				announced.push(km.clone());
+				let echo = receiver.refresh_key_material(km).unwrap();
 				buffer.encryption.handle_key_refresh_response(echo).unwrap();
 			}
 			assert_eq!(
@@ -713,8 +734,8 @@ mod test {
 		}
 
 		// A late copy of the first refresh is acknowledged, but keeps the newer keys.
-		let (sent, km) = announced.swap_remove(0);
-		assert_eq!(receiver.refresh_key_material(sent, km.clone()), Ok(km));
+		let km = announced.swap_remove(0);
+		assert_eq!(receiver.refresh_key_material(km.clone()), Ok(km));
 		let mut last = last.unwrap();
 		receiver.decrypt(&mut last).unwrap();
 		assert_eq!(last.payload, payload);
@@ -753,21 +774,21 @@ mod test {
 		}
 
 		assert_eq!(
-			buffer.next_snd_actions(start, 1, false).collect::<Vec<_>>(),
+			buffer.next_snd_actions(start, 1, None).collect::<Vec<_>>(),
 			vec![send_data_packet(0), send_data_packet(1)]
 		);
 		for n in 2..=16 {
 			assert_eq!(
-				buffer.next_snd_actions(start, 1, false).collect::<Vec<_>>(),
+				buffer.next_snd_actions(start, 1, None).collect::<Vec<_>>(),
 				vec![send_data_packet(n)]
 			);
 		}
 		assert_eq!(
-			buffer.next_snd_actions(start, 1, false).collect::<Vec<_>>(),
+			buffer.next_snd_actions(start, 1, None).collect::<Vec<_>>(),
 			vec![WaitForInput]
 		);
 
-		assert!(!buffer.has_packets_to_send());
+		assert!(!buffer.has_packets_to_send(None));
 		assert!(!buffer.is_flushed());
 	}
 
@@ -782,11 +803,11 @@ mod test {
 		}
 
 		let actions = buffer
-			.next_snd_actions(start, 14, false)
+			.next_snd_actions(start, 14, None)
 			.filter(|a| !matches!(a, &Send(..)))
 			.collect::<Vec<_>>();
 		assert_eq!(actions, vec![]);
-		assert!(!buffer.has_packets_to_send());
+		assert!(!buffer.has_packets_to_send(None));
 
 		// simulate NAKs with overlapping nad out of order sequence numbers
 		let _ = buffer
@@ -795,21 +816,21 @@ mod test {
 		let _ = buffer
 			.add_to_loss_list([SeqNumber(7), SeqNumber(12)].iter().collect())
 			.count();
-		assert!(buffer.has_packets_to_send());
+		assert!(buffer.has_packets_to_send(None));
 
 		// retransmit lost packets
 		// prioritize the oldest packets: retransmit in order of ascending sequence number
-		let actions = buffer.next_snd_actions(start, 2, false).collect::<Vec<_>>();
+		let actions = buffer.next_snd_actions(start, 2, None).collect::<Vec<_>>();
 		assert_eq!(actions, vec![nak_retransmit_packet(7), nak_retransmit_packet(11),]);
-		assert!(buffer.has_packets_to_send());
+		assert!(buffer.has_packets_to_send(None));
 
 		// when there are no packets left to retransmit, wait for more data
-		let actions = buffer.next_snd_actions(start, 3, false).collect::<Vec<_>>();
+		let actions = buffer.next_snd_actions(start, 3, None).collect::<Vec<_>>();
 		assert_eq!(
 			actions,
 			vec![nak_retransmit_packet(12), nak_retransmit_packet(13), WaitForInput,]
 		);
-		assert!(!buffer.has_packets_to_send());
+		assert!(!buffer.has_packets_to_send(None));
 	}
 
 	#[test]
@@ -822,16 +843,16 @@ mod test {
 			let _ = buffer.push_data(test_data_packet(n, false));
 		}
 
-		assert_eq!(buffer.next_snd_actions(start, 3, false).count(), 3);
+		assert_eq!(buffer.next_snd_actions(start, 3, None).count(), 3);
 
 		assert_eq!(
-			buffer.next_snd_actions(start, 3, false).collect::<Vec<_>>(),
+			buffer.next_snd_actions(start, 3, None).collect::<Vec<_>>(),
 			vec![WaitForInput]
 		);
 
 		let now = start + TimeSpan::from_millis(1_000);
 
-		let actions = buffer.next_snd_actions(now, 3, false).collect::<Vec<_>>();
+		let actions = buffer.next_snd_actions(now, 3, None).collect::<Vec<_>>();
 		assert_eq!(
 			actions,
 			vec![
@@ -852,7 +873,7 @@ mod test {
 			let _ = buffer.push_data(test_data_packet(n, false));
 		}
 
-		let _ = buffer.next_snd_actions(now, 5, false).count();
+		let _ = buffer.next_snd_actions(now, 5, None).count();
 		assert_eq!(
 			buffer.update_largest_acked_seq_number(SeqNumber(2), None, None),
 			Ok(AckAction {
@@ -911,8 +932,8 @@ mod test {
 			let _ = buffer.push_data(test_data_packet(n, false));
 		}
 
-		let _ = buffer.next_snd_actions(now, 3, false).count();
-		assert!(!buffer.has_packets_to_send());
+		let _ = buffer.next_snd_actions(now, 3, None).count();
+		assert!(!buffer.has_packets_to_send(None));
 
 		let _ = buffer.update_largest_acked_seq_number(SeqNumber(1), None, None);
 
@@ -931,7 +952,7 @@ mod test {
 				(Ignored, SeqNumber(3)..SeqNumber(4)),
 			]
 		);
-		assert!(buffer.has_packets_to_send());
+		assert!(buffer.has_packets_to_send(None));
 
 		// handle duplicate NAKs gracefully
 		let loss = buffer
@@ -949,7 +970,7 @@ mod test {
 			let _ = buffer.push_data(test_data_packet(n, false));
 		}
 
-		let _ = buffer.next_snd_actions(now, 3, false).count();
+		let _ = buffer.next_snd_actions(now, 3, None).count();
 		let _ = buffer.add_to_loss_list([SeqNumber(1)].iter().collect()).count();
 
 		// three packets received, one of them was lost but recovered
@@ -961,7 +982,7 @@ mod test {
 				send_ack2: None
 			})
 		);
-		assert!(!buffer.has_packets_to_send());
+		assert!(!buffer.has_packets_to_send(None));
 	}
 
 	#[test]
@@ -971,7 +992,7 @@ mod test {
 		for n in 0..=4 {
 			let _ = buffer.push_data(test_data_packet(n, false));
 		}
-		let _ = buffer.next_snd_actions(TimeStamp::MIN, 5, false).count();
+		let _ = buffer.next_snd_actions(TimeStamp::MIN, 5, None).count();
 
 		let half = SeqNumber::MAX_DIFF;
 		// From inside the buffer to the edge of never sent.
@@ -1018,21 +1039,21 @@ mod test {
 		// drop queued packets when they are too late
 		// send the reset or leave them queued
 		let ts_now = start + TSBPD + TSBPD / 4 + 2 * MILLIS;
-		let actions = buffer.next_snd_actions(ts_now, 1, false).collect::<Vec<_>>();
+		let actions = buffer.next_snd_actions(ts_now, 1, None).collect::<Vec<_>>();
 		assert_eq!(
 			actions,
 			vec![Drop(SeqNumber(0)..SeqNumber(2), wire(2)), send_data_packet(2)]
 		);
-		assert!(buffer.has_packets_to_send());
+		assert!(buffer.has_packets_to_send(None));
 
 		// drop sent packets too
 		let ts_now = ts_now + 2 * MILLIS;
-		let actions = buffer.next_snd_actions(ts_now, 1, false).collect::<Vec<_>>();
+		let actions = buffer.next_snd_actions(ts_now, 1, None).collect::<Vec<_>>();
 		assert_eq!(
 			actions,
 			vec![Drop(SeqNumber(2)..SeqNumber(4), wire(2)), send_data_packet(4)]
 		);
-		assert!(!buffer.has_packets_to_send());
+		assert!(!buffer.has_packets_to_send(None));
 
 		// drop lost packets too
 		assert_eq!(
@@ -1041,11 +1062,11 @@ mod test {
 				.collect::<Vec<_>>(),
 			vec![(Added, SeqNumber(4)..SeqNumber(5))]
 		);
-		assert!(buffer.has_packets_to_send());
+		assert!(buffer.has_packets_to_send(None));
 		let ts_now = ts_now + 4 * MILLIS;
-		let actions = buffer.next_snd_actions(ts_now, 1, false).collect::<Vec<_>>();
+		let actions = buffer.next_snd_actions(ts_now, 1, None).collect::<Vec<_>>();
 		assert_eq!(actions, vec![Drop(SeqNumber(4)..SeqNumber(5), wire(1)), WaitForInput]);
-		assert!(!buffer.has_packets_to_send());
+		assert!(!buffer.has_packets_to_send(None));
 		assert!(buffer.lost_list.is_empty());
 	}
 
@@ -1067,7 +1088,7 @@ mod test {
 
 		for n in 0..9 {
 			let actions = buffer
-				.next_snd_actions(TimeStamp::MIN + n * MILLIS, 1, false)
+				.next_snd_actions(TimeStamp::MIN + n * MILLIS, 1, None)
 				.collect::<Vec<_>>();
 			assert_eq!(actions.len(), if n == 0 { 2 } else { 1 });
 			assert!(actions.iter().all(|action| matches!(action, Send(..))));
@@ -1101,39 +1122,43 @@ mod test {
 		assert!(!buffer.flow_window_exceeded());
 
 		// if the buffer is full of too many packets sent and un-ACKed packets, it will exceed the flow window
-		let actions = buffer.next_snd_actions(TimeStamp::MIN, max_flow_size, false);
+		let actions = buffer.next_snd_actions(TimeStamp::MIN, max_flow_size, None);
 		assert_eq!(actions.count(), max_flow_size as usize);
 		assert!(buffer.flow_window_exceeded());
 		// The unsent packet behind the full window gives the pacing timer nothing to do.
 		assert!(buffer.get(buffer.next_send).is_some());
-		assert!(!buffer.has_packets_to_send());
+		assert!(!buffer.has_packets_to_send(None));
 
 		// if the sent packets in the buffer are then dropped before they are ACKed, it will no longer exceed the flow window
 		let latency = Duration::from_secs(10);
-		let action = buffer.next_snd_actions(TimeStamp::MIN + latency, max_flow_size, false);
+		let action = buffer.next_snd_actions(TimeStamp::MIN + latency, max_flow_size, None);
 		assert!(action.count() > 1);
 		assert!(!buffer.flow_window_exceeded());
 	}
 
-	/// On close, the unacknowledged last packet is resent once, early, and stays buffered.
+	/// On close, an unacknowledged last packet whose retransmission timeout would miss the
+	/// drain deadline is resent once, early, even through a full flow window, and stays buffered.
 	#[test]
 	fn closing_retries_the_tail_once() {
 		let mut buffer = SendBuffer::new(&new_settings());
 		for n in 0..2 {
 			assert_eq!(buffer.push_data(test_data_packet(n, false)), Ok(()));
 		}
-		assert_eq!(buffer.next_snd_actions(TimeStamp::MIN, 2, false).count(), 2);
-		let actions: Vec<_> = buffer.next_snd_actions(TimeStamp::MIN, 2, true).collect();
-		assert_eq!(
-			actions,
-			vec![
-				SenderAction::RetransmitRto(test_data_packet(1, true)),
-				SenderAction::WaitForInput
-			]
-		);
+		assert_eq!(buffer.next_snd_actions(TimeStamp::MIN, 2, None).count(), 2);
+		// The tail fills the window the peer granted.
+		buffer.apply_credit(SeqNumber(0), 1);
+		assert!(buffer.flow_window_exceeded());
+
+		// Its timeout falls before a generous deadline, so the normal path retries it.
+		let generous = Some(TimeStamp::MIN + TimeSpan::from_millis(500));
+		assert!(!buffer.has_packets_to_send(generous));
+
+		let tight = Some(TimeStamp::MIN + TimeSpan::from_millis(20));
+		assert!(buffer.has_packets_to_send(tight));
+		let actions: Vec<_> = buffer.next_snd_actions(TimeStamp::MIN, 2, tight).collect();
+		assert_eq!(actions[0], SenderAction::RetransmitRto(test_data_packet(1, true)));
 		assert_eq!(buffer.len(), 2);
-		let actions: Vec<_> = buffer.next_snd_actions(TimeStamp::MIN, 2, true).collect();
-		assert_eq!(actions, vec![SenderAction::WaitForInput]);
+		assert!(!buffer.has_packets_to_send(tight), "once");
 	}
 
 	/// An ACK's advertised space bounds new sends, never below one packet nor above the
@@ -1144,17 +1169,23 @@ mod test {
 		for n in 0..4 {
 			assert_eq!(buffer.push_data(test_data_packet(n, false)), Ok(()));
 		}
-		buffer.apply_credit(2);
+		buffer.apply_credit(SeqNumber(0), 2);
 		let sent = buffer
-			.next_snd_actions(TimeStamp::MIN, 4, false)
+			.next_snd_actions(TimeStamp::MIN, 4, None)
 			.filter(|action| matches!(action, SenderAction::Send(..)))
 			.count();
 		assert_eq!(sent, 2);
-		assert!(!buffer.has_packets_to_send());
-		buffer.apply_credit(0);
-		assert_eq!(buffer.flow_window_size, 1);
-		buffer.apply_credit(u32::MAX);
-		assert_eq!(buffer.flow_window_size, new_settings().max_flow_size.0 as usize);
+		assert!(!buffer.has_packets_to_send(None));
+		// A Lite ACK of what was sent grants nothing more.
+		buffer
+			.update_largest_acked_seq_number(SeqNumber(2), None, None)
+			.unwrap();
+		assert!(!buffer.has_packets_to_send(None));
+		// No space still lets one packet probe for more.
+		buffer.apply_credit(SeqNumber(2), 0);
+		assert!(buffer.has_packets_to_send(None));
+		buffer.apply_credit(SeqNumber(2), u32::MAX);
+		assert_eq!(buffer.credit_limit, Some(SeqNumber(2) + SeqNumber::MAX_DIFF));
 	}
 
 	#[test]
@@ -1183,7 +1214,7 @@ mod test {
 			assert_matches!(buffer.push_data(test_data_packet(n, false)), Ok(_));
 		}
 
-		let _ = buffer.next_snd_actions(now, 3, false).count();
+		let _ = buffer.next_snd_actions(now, 3, None).count();
 		let _ = buffer.add_to_loss_list([SeqNumber(1)].iter().collect()).count();
 
 		for n in 3..=8195 {

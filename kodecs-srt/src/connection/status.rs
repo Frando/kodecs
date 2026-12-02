@@ -42,9 +42,12 @@ impl ConnectionStatus {
 		matches!(self.connection, Status::Closed)
 	}
 
-	/// Whether the data stream ended and the sender is flushing what it holds.
-	pub fn is_sender_closing(&self) -> bool {
-		matches!(self.sender, Status::Shutdown(_) | Status::Drain(_))
+	/// The deadline for flushing what the sender holds, once the data stream ended.
+	pub fn sender_deadline(&self) -> Option<Instant> {
+		match self.sender {
+			Status::Shutdown(deadline) | Status::Drain(deadline) => Some(deadline),
+			_ => None,
+		}
 	}
 
 	pub fn on_data_stream_closed(&mut self, now: Instant) {

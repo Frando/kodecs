@@ -39,6 +39,10 @@ pub struct StreamEncryptionKeys {
 	kek: KeyEncryptionKey,
 	even_key: Option<EncryptionKey>,
 	odd_key: Option<EncryptionKey>,
+	/// The keys a refresh replaced in each slot, which a late copy of an older refresh can't
+	/// put back.
+	replaced_even: Option<EncryptionKey>,
+	replaced_odd: Option<EncryptionKey>,
 }
 
 impl StreamEncryptionKeys {
@@ -49,6 +53,8 @@ impl StreamEncryptionKeys {
 			salt,
 			even_key: Some(EncryptionKey::new_random(key_size)),
 			odd_key: Some(EncryptionKey::new_random(key_size)),
+			replaced_even: None,
+			replaced_odd: None,
 		}
 	}
 
@@ -94,6 +100,8 @@ impl StreamEncryptionKeys {
 			kek,
 			even_key,
 			odd_key,
+			replaced_even: None,
+			replaced_odd: None,
 		})
 	}
 
@@ -105,13 +113,18 @@ impl StreamEncryptionKeys {
 			return Err(KeyMaterialError::Rekeyed);
 		}
 		let (even, odd) = Self::unwrap_keys(&self.kek, key_material)?;
-		if even.is_some() {
-			self.even_key = even;
-		}
-		if odd.is_some() {
-			self.odd_key = odd;
-		}
+		Self::install(&mut self.even_key, &mut self.replaced_even, even);
+		Self::install(&mut self.odd_key, &mut self.replaced_odd, odd);
 		Ok(())
+	}
+
+	/// Put a refreshed `key` in `slot`, unless it is the key a refresh already replaced there,
+	/// which only a late copy of an older refresh carries.
+	fn install(slot: &mut Option<EncryptionKey>, replaced: &mut Option<EncryptionKey>, key: Option<EncryptionKey>) {
+		let Some(key) = key else { return };
+		if slot.as_ref() != Some(&key) && replaced.as_ref() != Some(&key) {
+			*replaced = slot.replace(key);
+		}
 	}
 
 	/// The salt and key size of key material that agrees with itself.
@@ -238,6 +251,8 @@ mod test {
 			salt: salt_,
 			odd_key: None,
 			even_key: key(b"\r\xab\xc8n/2\xb4\xa7\xb9\xbb\xa2\xf31*\xe4\""),
+			replaced_even: None,
+			replaced_odd: None,
 		};
 
 		let expected_wrapped_keys = b"31ea\x11\xe8\xb0P\xfe\x99\x9f\xd5h\xc2b\xfb\x1a3\xcc\xc8\x9cNw\xca";
@@ -355,7 +370,7 @@ mod test {
 
 		let km = sender.commission_next_key(DataEncryption::Even).unwrap();
 		assert_eq!(receiver.refresh(&km), Ok(()));
-		assert_eq!(receiver, sender);
+		assert_eq!(receiver.wrap(), sender.wrap());
 
 		let other_salt = StreamEncryptionKeys::new_random(&pass, KeySize::AES128).wrap().unwrap();
 		assert_eq!(receiver.refresh(&other_salt), Err(KeyMaterialError::Rekeyed));
@@ -365,6 +380,6 @@ mod test {
 			..StreamEncryptionKeys::new_random(&pass, KeySize::AES256).wrap().unwrap()
 		};
 		assert_eq!(receiver.refresh(&other_size), Err(KeyMaterialError::Rekeyed));
-		assert_eq!(receiver, sender);
+		assert_eq!(receiver.wrap(), sender.wrap());
 	}
 }

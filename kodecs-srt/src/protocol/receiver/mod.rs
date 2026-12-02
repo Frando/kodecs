@@ -218,13 +218,8 @@ impl<'a> ReceiverContext<'a> {
 
 	/// Takes the peer's new keys and acknowledges them. Keys that fail to unwrap go
 	/// unacknowledged, so the peer keeps announcing them.
-	pub fn handle_key_refresh_request(
-		&mut self,
-		now: Instant,
-		sent: TimeStamp,
-		keying_material: KeyingMaterialMessage,
-	) {
-		if let Ok(response) = self.receiver.decryption.refresh_key_material(sent, keying_material) {
+	pub fn handle_key_refresh_request(&mut self, now: Instant, keying_material: KeyingMaterialMessage) {
+		if let Ok(response) = self.receiver.decryption.refresh_key_material(keying_material) {
 			self.output.send_control(
 				now,
 				ControlTypes::Srt(SrtControlPacket::KeyRefreshResponse(Box::new(response))),

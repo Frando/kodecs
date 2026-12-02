@@ -22,16 +22,11 @@ pub enum DecryptionError {
 #[derive(Debug)]
 pub struct Decryption {
 	cipher: Option<CipherSettings>,
-	/// When the newest key refresh installed was sent, by the peer's clock.
-	last_refresh: Option<TimeStamp>,
 }
 
 impl Decryption {
 	pub fn new(cipher: Option<CipherSettings>) -> Self {
-		Self {
-			cipher,
-			last_refresh: None,
-		}
+		Self { cipher }
 	}
 
 	/// Decrypts `packet` in place, returning the bytes it decrypted.
@@ -54,20 +49,14 @@ impl Decryption {
 		}
 	}
 
-	/// Takes the keys a peer's key refresh request, sent at `sent`, carries, returning the
-	/// response that acknowledges them. A request sent before the newest one installed is a
-	/// late copy: it is acknowledged, but can't put back the keys the newer one replaced.
+	/// Takes the keys a peer's key refresh request carries, returning the response that
+	/// acknowledges them.
 	pub fn refresh_key_material(
 		&mut self,
-		sent: TimeStamp,
 		keying_material: KeyingMaterialMessage,
 	) -> Result<KeyingMaterialMessage, KeyMaterialError> {
 		let cipher = self.cipher.as_mut().ok_or(KeyMaterialError::NoKeys)?;
-		if self.last_refresh.is_some_and(|last| sent < last) {
-			return Ok(keying_material);
-		}
 		cipher.stream_keys.refresh(&keying_material)?;
-		self.last_refresh = Some(sent);
 		Ok(keying_material)
 	}
 }

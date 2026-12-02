@@ -271,7 +271,7 @@ impl DuplexConnection {
 	/// When the connection next needs a turn. A driver with no room for released data passes
 	/// `releasing: false`, so a message waiting for that room doesn't wake it until then.
 	pub fn next_timer(&self, now: Instant, releasing: bool) -> Instant {
-		let has_packets_to_send = self.sender.has_packets_to_send();
+		let has_packets_to_send = self.sender.has_packets_to_send(self.status.sender_deadline());
 		let next_message = releasing
 			.then(|| self.receiver.arq.next_message_release_time())
 			.flatten();
@@ -488,7 +488,7 @@ impl DuplexConnection {
 			// error only when a file transfer fails, so live mode has nothing to do for either.
 			CongestionWarning | PeerError(_) => self.warn(now, "ignored control", &control),
 			// TODO: case UMSG_EXT: // 0x7FFF - reserved and user defined messages
-			Srt(s) => self.handle_srt_control_packet(now, control.timestamp, s),
+			Srt(s) => self.handle_srt_control_packet(now, s),
 		}
 	}
 
@@ -498,7 +498,7 @@ impl DuplexConnection {
 		}
 	}
 
-	fn handle_srt_control_packet(&mut self, now: Instant, sent: TimeStamp, pack: SrtControlPacket) {
+	fn handle_srt_control_packet(&mut self, now: Instant, pack: SrtControlPacket) {
 		use self::SrtControlPacket::*;
 		match pack {
 			HandshakeRequest(_) | HandshakeResponse(_) => self.warn(now, "handshake", &pack),
@@ -508,9 +508,7 @@ impl DuplexConnection {
 					.cipher
 					.as_ref()
 					.is_some_and(|c| c.direction == MediaDirection::Send) => {}
-			KeyRefreshRequest(keying_material) => {
-				self.receiver().handle_key_refresh_request(now, sent, *keying_material)
-			}
+			KeyRefreshRequest(keying_material) => self.receiver().handle_key_refresh_request(now, *keying_material),
 			KeyRefreshResponse(keying_material) => self.sender().handle_key_refresh_response(*keying_material),
 			Reject | StreamId(_) => self.warn(now, "unexpected SRT control", &pack),
 		}
