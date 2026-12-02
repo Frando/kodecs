@@ -20,8 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was `error`; an error level wins over any code, a start code included.
 - Sessions read no clock and drop the `kio` dependency: `ServerSession::new` and every
   session method that may originate a message take the caller's `now: RtmpTimestamp`
-  first, which stamps those messages and pings. Pass milliseconds from any epoch, wrapped
-  modulo 2^32.
+  first, which stamps those messages and pings. Pass monotonic milliseconds from an epoch
+  of your choosing (such as the session's start), wrapped modulo 2^32.
 - A repeated `NetStream.Publish.Start` while publishing is a no-op instead of a session
   error.
 

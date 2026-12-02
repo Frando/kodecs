@@ -94,9 +94,7 @@ impl ServerSession {
 
 		let mut results = Vec::with_capacity(4);
 
-		let chunk_size_packet = session
-			.serializer
-			.set_max_chunk_size(config.chunk_size, RtmpTimestamp::new(0))?;
+		let chunk_size_packet = session.serializer.set_max_chunk_size(config.chunk_size, now)?;
 		results.push(ServerSessionResult::OutboundResponse(chunk_size_packet));
 
 		let window_ack_message = RtmpMessage::WindowAcknowledgement {
@@ -1351,10 +1349,12 @@ mod now_tests {
 		}
 	}
 
-	/// The messages a new session originates after its chunk size carry the caller's time.
+	/// Every message a new session originates carries the caller's time.
 	#[test]
 	fn startup_messages_stamp_the_callers_time() {
-		let (_, results) = ServerSession::new(RtmpTimestamp::new(12_345), ServerSessionConfig::new()).unwrap();
+		let config = ServerSessionConfig::new();
+		let chunk_size = config.chunk_size;
+		let (_, results) = ServerSession::new(RtmpTimestamp::new(12_345), config).unwrap();
 		let mut deserializer = ChunkDeserializer::new();
 		let mut stamps = Vec::new();
 		for result in results {
@@ -1364,8 +1364,7 @@ mod now_tests {
 			let payload = deserializer.get_next_message(&packet.bytes).unwrap().unwrap();
 			if payload.type_id == 1 {
 				// SetChunkSize: the deserializer must follow it to read what comes after.
-				deserializer.set_max_chunk_size(4096).unwrap();
-				continue;
+				deserializer.set_max_chunk_size(chunk_size as usize).unwrap();
 			}
 			stamps.push(payload.timestamp);
 		}

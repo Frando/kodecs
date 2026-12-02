@@ -663,9 +663,7 @@ impl ClientSession {
 				let packet = self.serializer.serialize(&payload, false, false)?;
 				let event = ClientSessionEvent::ConnectionRequestAccepted;
 
-				let chunk_size_packet = self
-					.serializer
-					.set_max_chunk_size(self.config.chunk_size, RtmpTimestamp::new(0))?;
+				let chunk_size_packet = self.serializer.set_max_chunk_size(self.config.chunk_size, self.now)?;
 
 				Ok(vec![
 					ClientSessionResult::OutboundResponse(packet),
