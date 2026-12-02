@@ -1,13 +1,13 @@
-# Sessions read time only through kio's ambient clock, so a simulated clock drives them in tests.
+# The crate reads no clock: sessions stamp what they originate with the time their caller passes in.
 disallowed-methods = [
-    { path = "std::time::Instant::now", reason = "read the ambient clock: kio::clock::now()" },
-    { path = "std::time::Instant::elapsed", reason = "read the ambient clock: kio::clock::Instant::elapsed()" },
-    { path = "std::time::SystemTime::now", reason = "read the ambient clock: kio::clock::wall()" },
-    { path = "std::time::SystemTime::elapsed", reason = "wall time never measures elapsed time" },
-    { path = "std::thread::sleep", reason = "sleep on the ambient clock: kio::clock::sleep()" },
+    { path = "std::time::Instant::now", reason = "take the caller's time as a parameter" },
+    { path = "std::time::Instant::elapsed", reason = "take the caller's time as a parameter" },
+    { path = "std::time::SystemTime::now", reason = "take the caller's time as a parameter" },
+    { path = "std::time::SystemTime::elapsed", reason = "take the caller's time as a parameter" },
+    { path = "std::thread::sleep", reason = "the crate is sans-io and never blocks" },
 ]
 
 disallowed-types = [
-    { path = "std::time::SystemTime", reason = "use kio::clock::Wall" },
-    { path = "std::time::Instant", reason = "use kio::clock::Instant" },
+    { path = "std::time::SystemTime", reason = "take the caller's time as a parameter" },
+    { path = "std::time::Instant", reason = "take the caller's time as a parameter" },
 ]

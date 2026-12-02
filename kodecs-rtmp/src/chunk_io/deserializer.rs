@@ -810,7 +810,7 @@ mod tests {
 			ClientSession, ClientSessionConfig, ClientSessionResult, ServerSession, ServerSessionConfig,
 			ServerSessionResult,
 		};
-		let (mut server, _) = ServerSession::new(ServerSessionConfig::new()).unwrap();
+		let (mut server, _) = ServerSession::new(RtmpTimestamp::new(0), ServerSessionConfig::new()).unwrap();
 		let (mut client, _) = ClientSession::new(ClientSessionConfig::new()).unwrap();
 		let a = form_type_0_chunk(6, 100, 11, 99, &[0xa1; 200], 128);
 		let b = form_type_0_chunk(4, 200, 22, 99, &[0xb2; 200], 128);
@@ -832,8 +832,8 @@ mod tests {
 				data: bytes::Bytes::from(vec![0xb2; 200]),
 			},
 		];
-		let server_results = server.handle_input(&bytes).unwrap();
-		let client_results = client.handle_input(&bytes).unwrap();
+		let server_results = server.handle_input(RtmpTimestamp::new(0), &bytes).unwrap();
+		let client_results = client.handle_input(RtmpTimestamp::new(0), &bytes).unwrap();
 		let server_payloads: Vec<_> = server_results
 			.into_iter()
 			.map(|result| match result {
@@ -850,8 +850,8 @@ mod tests {
 			.collect();
 		assert_eq!(server_payloads, expected);
 		assert_eq!(client_payloads, expected);
-		assert!(server.handle_input(&[]).unwrap().is_empty());
-		assert!(client.handle_input(&[]).unwrap().is_empty());
+		assert!(server.handle_input(RtmpTimestamp::new(0), &[]).unwrap().is_empty());
+		assert!(client.handle_input(RtmpTimestamp::new(0), &[]).unwrap().is_empty());
 	}
 
 	#[test]

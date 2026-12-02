@@ -24,7 +24,6 @@ use crate::messages::{RtmpMessage, UserControlEventType};
 use crate::sessions::StreamMetadata;
 use crate::time::RtmpTimestamp;
 use bytes::Bytes;
-use kio::clock::Instant;
 use std::collections::HashMap;
 
 type ClientResult = Result<Vec<ClientSessionResult>, ClientSessionError>;
@@ -50,7 +49,8 @@ type ClientResult = Result<Vec<ClientSessionResult>, ClientSessionError>;
 /// Any violation of these points have a high probability of causing RTMP chunk parsing errors
 /// by either the `ClientSession` or the peer.
 pub struct ClientSession {
-	start_time: Instant,
+	// The caller's time, set by each public method that may stamp a message the session originates.
+	now: RtmpTimestamp,
 	serializer: ChunkSerializer,
 	deserializer: ChunkDeserializer,
 	config: ClientSessionConfig,
@@ -71,7 +71,7 @@ impl ClientSession {
 	/// server accepts the connection.
 	pub fn new(config: ClientSessionConfig) -> Result<(ClientSession, Vec<ClientSessionResult>), ClientSessionError> {
 		let session = ClientSession {
-			start_time: Instant::now(),
+			now: RtmpTimestamp::new(0),
 			serializer: ChunkSerializer::new(),
 			deserializer: ChunkDeserializer::new(),
 			next_transaction_id: 1,
@@ -92,7 +92,8 @@ impl ClientSession {
 
 	/// Takes in any number of bytes from the peer and processes them.  Any resulting responses or
 	/// events are returned.
-	pub fn handle_input(&mut self, bytes: &[u8]) -> ClientResult {
+	pub fn handle_input(&mut self, now: RtmpTimestamp, bytes: &[u8]) -> ClientResult {
+		self.now = now;
 		let mut results = Vec::new();
 		self.bytes_received += bytes.len() as u64;
 
@@ -162,7 +163,7 @@ impl ClientSession {
 				// The bytes received so far, which RTMP carries modulo 2^32.
 				sequence_number: self.bytes_received as u32,
 			};
-			let ack_payload = ack_message.into_message_payload(self.get_epoch(), 0)?;
+			let ack_payload = ack_message.into_message_payload(self.now, 0)?;
 			let ack_packet = self.serializer.serialize(&ack_payload, false, false)?;
 
 			self.bytes_received_at_last_ack = self.bytes_received;
@@ -184,7 +185,12 @@ impl ClientSession {
 
 	/// Forms an RTMP message requesting a connection to the specified application on the server.
 	/// An event will be raised when the request is accepted or rejected.
-	pub fn request_connection(&mut self, app_name: String) -> Result<ClientSessionResult, ClientSessionError> {
+	pub fn request_connection(
+		&mut self,
+		now: RtmpTimestamp,
+		app_name: String,
+	) -> Result<ClientSessionResult, ClientSessionError> {
+		self.now = now;
 		match self.current_state {
 			ClientState::Disconnected => (),
 			_ => {
@@ -221,7 +227,7 @@ impl ClientSession {
 			transaction_id: transaction_id as f64,
 		};
 
-		let payload = message.into_message_payload(self.get_epoch(), 0)?;
+		let payload = message.into_message_payload(self.now, 0)?;
 		let packet = self.serializer.serialize(&payload, false, false)?;
 
 		Ok(ClientSessionResult::OutboundResponse(packet))
@@ -230,7 +236,12 @@ impl ClientSession {
 	/// Starts the process of requesting playback on the server for the specified stream key.  An
 	/// event will be raised when the request is accepted or rejected.  Once accepted we will
 	/// receive audio, video, and metadata information via `ClientSessionEvent`s.
-	pub fn request_playback(&mut self, stream_key: String) -> Result<ClientSessionResult, ClientSessionError> {
+	pub fn request_playback(
+		&mut self,
+		now: RtmpTimestamp,
+		stream_key: String,
+	) -> Result<ClientSessionResult, ClientSessionError> {
+		self.now = now;
 		match self.current_state {
 			ClientState::Connected => (),
 			_ => {
@@ -254,7 +265,7 @@ impl ClientSession {
 			additional_arguments: Vec::new(),
 		};
 
-		let payload = message.into_message_payload(self.get_epoch(), 0)?;
+		let payload = message.into_message_payload(self.now, 0)?;
 		let packet = self.serializer.serialize(&payload, false, false)?;
 
 		Ok(ClientSessionResult::OutboundResponse(packet))
@@ -264,9 +275,11 @@ impl ClientSession {
 	/// event will be raised when the request is accepted or rejected.
 	pub fn request_publishing(
 		&mut self,
+		now: RtmpTimestamp,
 		stream_key: String,
 		publish_type: PublishRequestType,
 	) -> Result<ClientSessionResult, ClientSessionError> {
+		self.now = now;
 		match self.current_state {
 			ClientState::Connected => (),
 			_ => {
@@ -293,7 +306,7 @@ impl ClientSession {
 			additional_arguments: Vec::new(),
 		};
 
-		let payload = message.into_message_payload(self.get_epoch(), 0)?;
+		let payload = message.into_message_payload(self.now, 0)?;
 		let packet = self.serializer.serialize(&payload, false, false)?;
 
 		Ok(ClientSessionResult::OutboundResponse(packet))
@@ -301,7 +314,8 @@ impl ClientSession {
 
 	/// If currently playing on a stream key, this is used to tell the server we no longer want to
 	/// play video from the stream.
-	pub fn stop_playback(&mut self) -> ClientResult {
+	pub fn stop_playback(&mut self, now: RtmpTimestamp) -> ClientResult {
+		self.now = now;
 		// Validate we are in a state to do this
 		match self.current_state {
 			ClientState::Playing => (),
@@ -320,7 +334,7 @@ impl ClientSession {
 					additional_arguments: vec![Amf0Value::Number(stream_id as f64)],
 				};
 
-				let payload = message.into_message_payload(self.get_epoch(), stream_id)?;
+				let payload = message.into_message_payload(self.now, stream_id)?;
 				let packet = self.serializer.serialize(&payload, false, false)?;
 				Ok(vec![ClientSessionResult::OutboundResponse(packet)])
 			}
@@ -329,7 +343,8 @@ impl ClientSession {
 
 	/// If currently publishing on a stream key, this is used to tell the server we no longer want
 	/// to publish to that stream.
-	pub fn stop_publishing(&mut self) -> ClientResult {
+	pub fn stop_publishing(&mut self, now: RtmpTimestamp) -> ClientResult {
+		self.now = now;
 		// Validate we are in a state to do this
 		match self.current_state {
 			ClientState::Publishing => (),
@@ -348,7 +363,7 @@ impl ClientSession {
 					additional_arguments: vec![Amf0Value::Number(stream_id as f64)],
 				};
 
-				let payload = message.into_message_payload(self.get_epoch(), stream_id)?;
+				let payload = message.into_message_payload(self.now, stream_id)?;
 				let packet = self.serializer.serialize(&payload, false, false)?;
 				Ok(vec![ClientSessionResult::OutboundResponse(packet)])
 			}
@@ -356,8 +371,9 @@ impl ClientSession {
 	}
 
 	/// Sends a ping request to the server.  An event will be raised when we get a response back
-	pub fn send_ping_request(&mut self) -> Result<(Packet, RtmpTimestamp), ClientSessionError> {
-		let current_epoch = self.get_epoch();
+	pub fn send_ping_request(&mut self, now: RtmpTimestamp) -> Result<(Packet, RtmpTimestamp), ClientSessionError> {
+		self.now = now;
+		let current_epoch = self.now;
 		let message = RtmpMessage::UserControl {
 			event_type: UserControlEventType::PingRequest,
 			buffer_length: None,
@@ -365,14 +381,19 @@ impl ClientSession {
 			timestamp: Some(current_epoch),
 		};
 
-		let payload = message.into_message_payload(self.get_epoch(), 0)?;
+		let payload = message.into_message_payload(self.now, 0)?;
 		let packet = self.serializer.serialize(&payload, false, false)?;
 		Ok((packet, current_epoch))
 	}
 
 	/// If publishing, this allows us to send encoder metadata to the server to send to all
 	/// players.
-	pub fn publish_metadata(&mut self, metadata: &StreamMetadata) -> Result<ClientSessionResult, ClientSessionError> {
+	pub fn publish_metadata(
+		&mut self,
+		now: RtmpTimestamp,
+		metadata: &StreamMetadata,
+	) -> Result<ClientSessionResult, ClientSessionError> {
+		self.now = now;
 		match self.current_state {
 			ClientState::Publishing => (),
 			_ => {
@@ -442,7 +463,7 @@ impl ClientSession {
 			],
 		};
 
-		let payload = message.into_message_payload(self.get_epoch(), active_stream_id)?;
+		let payload = message.into_message_payload(self.now, active_stream_id)?;
 		let packet = self.serializer.serialize(&payload, false, false)?;
 
 		Ok(ClientSessionResult::OutboundResponse(packet))
@@ -634,7 +655,7 @@ impl ClientSession {
 				let message = RtmpMessage::WindowAcknowledgement {
 					size: self.config.window_ack_size,
 				};
-				let payload = message.into_message_payload(self.get_epoch(), 0)?;
+				let payload = message.into_message_payload(self.now, 0)?;
 				let packet = self.serializer.serialize(&payload, false, false)?;
 				let event = ClientSessionEvent::ConnectionRequestAccepted;
 
@@ -674,7 +695,7 @@ impl ClientSession {
 							timestamp: None,
 						};
 
-						let buffer_payload = buffer_message.into_message_payload(self.get_epoch(), 0)?;
+						let buffer_payload = buffer_message.into_message_payload(self.now, 0)?;
 						let buffer_packet = self.serializer.serialize(&buffer_payload, false, false)?;
 
 						let play_message = RtmpMessage::Amf0Command {
@@ -684,7 +705,7 @@ impl ClientSession {
 							additional_arguments: vec![Amf0Value::Utf8String(stream_key)],
 						};
 
-						let play_payload = play_message.into_message_payload(self.get_epoch(), stream_id)?;
+						let play_payload = play_message.into_message_payload(self.now, stream_id)?;
 						let play_packet = self.serializer.serialize(&play_payload, false, false)?;
 
 						Ok(vec![
@@ -715,7 +736,7 @@ impl ClientSession {
 							],
 						};
 
-						let publish_payload = publish_message.into_message_payload(self.get_epoch(), stream_id)?;
+						let publish_payload = publish_message.into_message_payload(self.now, stream_id)?;
 						let publish_packet = self.serializer.serialize(&publish_payload, false, false)?;
 						Ok(vec![ClientSessionResult::OutboundResponse(publish_packet)])
 					}
@@ -828,7 +849,7 @@ impl ClientSession {
 			timestamp,
 		};
 
-		let payload = message.into_message_payload(self.get_epoch(), 0)?;
+		let payload = message.into_message_payload(self.now, 0)?;
 		let packet = self.serializer.serialize(&payload, false, false)?;
 		Ok(vec![ClientSessionResult::OutboundResponse(packet)])
 	}
@@ -842,11 +863,6 @@ impl ClientSession {
 	fn handle_set_chunk_size(&mut self, size: u32) -> ClientResult {
 		self.deserializer.set_max_chunk_size(size as usize)?;
 		Ok(Vec::new())
-	}
-
-	fn get_epoch(&self) -> RtmpTimestamp {
-		// RTMP timestamps wrap every 2^32 milliseconds.
-		RtmpTimestamp::new(self.start_time.elapsed().as_millis() as u32)
 	}
 
 	fn get_next_transaction_id(&mut self) -> u32 {
@@ -872,15 +888,14 @@ fn status_code_and_description(mut arguments: Values<'_>) -> (String, String) {
 mod clock_tests {
 	use super::*;
 
-	#[kio::test]
-	async fn session_epoch_uses_the_timer_clock() {
-		let (session, _) = ClientSession::new(ClientSessionConfig::new()).unwrap();
-		kio::clock::sleep(std::time::Duration::from_millis(12_345)).await;
-		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
-		kio::clock::sim::step_wall(kio::clock::Wall::UNIX_EPOCH);
-		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
-		kio::clock::sleep(std::time::Duration::from_millis(1 << 32)).await;
-		assert_eq!(session.get_epoch(), RtmpTimestamp::new(12_345));
+	/// A ping carries the caller's time verbatim, including across a 2^32 ms wrap.
+	#[test]
+	fn ping_stamps_the_callers_time() {
+		let (mut session, _) = ClientSession::new(ClientSessionConfig::new()).unwrap();
+		for now in [12_345, u32::MAX, 7] {
+			let (_, stamp) = session.send_ping_request(RtmpTimestamp::new(now)).unwrap();
+			assert_eq!(stamp, RtmpTimestamp::new(now));
+		}
 	}
 }
 
@@ -897,7 +912,7 @@ mod ack_tests {
 		session.bytes_received = (1 << 32) + 5;
 		session.bytes_received_at_last_ack = 8;
 		// Two bytes of an incomplete chunk header: no message, only the ack.
-		let results = session.handle_input(&[0x03, 0x00]).unwrap();
+		let results = session.handle_input(RtmpTimestamp::new(0), &[0x03, 0x00]).unwrap();
 		let [ClientSessionResult::OutboundResponse(packet)] = results.as_slice() else {
 			panic!("expected only an ack, got {results:?}");
 		};
@@ -917,7 +932,7 @@ mod ack_tests {
 		let packet = crate::chunk_io::ChunkSerializer::new()
 			.serialize(&payload, false, false)
 			.unwrap();
-		let results = session.handle_input(&packet.bytes).unwrap();
+		let results = session.handle_input(RtmpTimestamp::new(0), &packet.bytes).unwrap();
 		let Some(ClientSessionResult::OutboundResponse(ack)) = results.last() else {
 			panic!("expected an ack, got {results:?}");
 		};

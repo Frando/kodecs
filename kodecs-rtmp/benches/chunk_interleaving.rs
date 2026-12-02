@@ -146,7 +146,9 @@ mod rtmp_connect_fourccs {
 		};
 		let payload = message.into_message_payload(RtmpTimestamp::new(0), 0).unwrap();
 		let packet = ChunkSerializer::new().serialize(&payload, false, false).unwrap();
-		let session = ServerSession::new(ServerSessionConfig::new()).unwrap().0;
+		let session = ServerSession::new(RtmpTimestamp::new(0), ServerSessionConfig::new())
+			.unwrap()
+			.0;
 		(session, packet.bytes)
 	}
 
@@ -176,7 +178,7 @@ mod rtmp_connect_fourccs {
 	/// Handles the command in a fresh session, which drops inside the measurement; the packet
 	/// is returned so its free does not count.
 	fn handle((mut session, packet): (ServerSession, Vec<u8>)) -> (Vec<ServerSessionResult>, Vec<u8>) {
-		(session.handle_input(&packet).unwrap(), packet)
+		(session.handle_input(RtmpTimestamp::new(0), &packet).unwrap(), packet)
 	}
 
 	#[bench(args = COUNTS, setup = array_input, items = |count| count)]

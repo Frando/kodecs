@@ -15,8 +15,9 @@
 //! - independent per-CSID message assembly with bounded connection state.
 //! - `sessions::ServerSession::set_connect_response_properties`, so a server
 //!   can advertise enhanced-RTMP capabilities in the connect `_result`.
-//! - sessions stamp the messages they originate from [`kio`]'s ambient clock rather
-//!   than the host clock, so a simulated clock drives them in tests.
+//! - sessions read no clock: each method that may originate a message takes the
+//!   caller's `now` as an [`time::RtmpTimestamp`], so any clock (simulated included)
+//!   drives them.
 //!
 //! # Upstream
 //!
