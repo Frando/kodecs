@@ -11,8 +11,9 @@ the code descended from cros-codecs is deleted, with its oracle module and diffe
 `parser.rs`, `write.rs`, `bits.rs`, and whatever else the history traces to
 moq-vaapi's cros copy. kodecs-h264 is MIT OR Apache-2.0 (the workspace license,
 `LICENSE-MIT`/`LICENSE-APACHE`), and its `authors`, README, crate docs, and
-`LICENSE` file no longer name cros-codecs. It publishes as its next breaking
-version with a CHANGELOG and `MIGRATE.md` entry. moq-dev/moq's users (moq-mux,
+`LICENSE` file no longer name cros-codecs. It publishes as its next
+breaking version (0.2.0 unless another breaking release ships first), with a CHANGELOG and `MIGRATE.md`
+entry. moq-dev/moq's users (moq-mux,
 moq-video's NVENC, VA-API, and OpenH264 paths, moq-vaapi) build and pass their
 tests against it before the bump PR there lands.
 
@@ -38,6 +39,10 @@ tests against it before the bump PR there lands.
   scaling-list parsing and writing, Table 7-2's default-list choice, emulation
   prevention (`NalWriter::push` and `escape`), and the L0/L1 copies in
   `ref_pic_list_modification` and `pred_weight_table`.
+- Migrate workspace dependent `kodecs-h265` (`kodecs-h265/src/bits.rs`,
+  `Error` mappings, and `kodecs-h265/Cargo.toml`'s `kodecs-h264` version
+  requirement) to the new `kodecs-h264` reader/error API in the same breaking
+  switch so the workspace continues to build and pass tests.
 - Check moq-dev/moq with a local `[patch.crates-io]` that never lands
   (kodecs's cross-repository rule). Then bump the version there in its own PR,
   with `cargo clippy` and `cargo nextest` on moq-mux, moq-video (with

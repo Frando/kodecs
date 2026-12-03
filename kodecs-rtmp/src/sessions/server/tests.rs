@@ -20,9 +20,9 @@ fn a_connection_request_cannot_be_replaced_while_authorization_is_pending() {
 	let (_, mut serializer, mut session) = common_basic_setup();
 	let payload = create_connect_message(TEST_APP_NAME.to_owned(), 0, 0, 0.0);
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	session.handle_input(&packet.bytes).unwrap();
+	session.handle_input(&packet.bytes, Duration::ZERO).unwrap();
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	assert!(session.handle_input(&packet.bytes).is_err());
+	assert!(session.handle_input(&packet.bytes, Duration::ZERO).is_err());
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn publish_and_play_require_the_connections_created_stream() {
 		};
 		let payload = message.into_message_payload(RtmpTimestamp::new(0), 1).unwrap();
 		let packet = serializer.serialize(&payload, true, false).unwrap();
-		let results = session.handle_input(&packet.bytes).unwrap();
+		let results = session.handle_input(&packet.bytes, Duration::ZERO).unwrap();
 		let (responses, events) = split_results(&mut deserializer, results);
 		assert!(events.is_empty(), "an invalid stream reached authorization");
 		assert!(matches!(&responses[0].1, RtmpMessage::Amf0Command { command_name, .. } if command_name == "_error"));
@@ -53,8 +53,7 @@ fn a_stream_has_one_authorization_and_cannot_be_replaced() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
 	create_active_stream(&mut session, &mut serializer, &mut deserializer);
-	let results = session.handle_command_create_stream(9.0).unwrap();
-	let (responses, events) = split_results(&mut deserializer, results);
+	let (responses, events) = send_command("createStream", 0, &mut session, &mut serializer, &mut deserializer);
 	assert!(events.is_empty());
 	assert!(matches!(&responses[0].1, RtmpMessage::Amf0Command { command_name, .. } if command_name == "_error"));
 	let message = RtmpMessage::Amf0Command {
@@ -68,7 +67,7 @@ fn a_stream_has_one_authorization_and_cannot_be_replaced() {
 	};
 	let payload = message.into_message_payload(RtmpTimestamp::new(0), 1).unwrap();
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	let first = session.handle_input(&packet.bytes).unwrap();
+	let first = session.handle_input(&packet.bytes, Duration::ZERO).unwrap();
 	let (_, events) = split_results(&mut deserializer, first);
 	assert!(matches!(
 		&events[0],
@@ -76,14 +75,14 @@ fn a_stream_has_one_authorization_and_cannot_be_replaced() {
 	));
 	for _ in 0..100 {
 		let packet = serializer.serialize(&payload, true, false).unwrap();
-		let results = session.handle_input(&packet.bytes).unwrap();
+		let results = session.handle_input(&packet.bytes, Duration::ZERO).unwrap();
 		let (responses, events) = split_results(&mut deserializer, results);
 		assert!(events.is_empty());
 		assert!(matches!(&responses[0].1, RtmpMessage::Amf0Command { command_name, .. } if command_name == "_error"));
 	}
-	assert!(session.accept_request(0).is_err());
-	session.accept_request(1).unwrap();
-	assert!(session.accept_request(1).is_err());
+	assert!(session.accept_request(0, Duration::ZERO).is_err());
+	session.accept_request(1, Duration::ZERO).unwrap();
+	assert!(session.accept_request(1, Duration::ZERO).is_err());
 }
 
 /// A rejected connection answers `_error` with the application's code and ends the session,
@@ -93,20 +92,24 @@ fn a_rejected_connection_authorizes_nothing_after() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	let payload = create_connect_message(TEST_APP_NAME.to_owned(), 0, 0, 0.0);
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	let results = session.handle_input(&packet.bytes).unwrap();
+	let results = session.handle_input(&packet.bytes, Duration::ZERO).unwrap();
 	let (_, events) = split_results(&mut deserializer, results);
 	let [ServerSessionEvent::ConnectionRequested { request_id, .. }] = events[..] else {
 		panic!("expected a connection request, got {events:?}");
 	};
 
 	let results = session
-		.reject_request(request_id, "NetConnection.Connect.Rejected", "bad key")
+		.reject_request(request_id, "NetConnection.Connect.Rejected", "bad key", Duration::ZERO)
 		.unwrap();
 	let (responses, events) = split_results(&mut deserializer, results);
 	assert!(events.is_empty());
 	verify_is_error(&responses, 1.0, 0, "NetConnection.Connect.Rejected", "bad key");
-	assert!(session.accept_request(request_id).is_err());
-	assert!(session.reject_request(request_id, "again", "again").is_err());
+	assert!(session.accept_request(request_id, Duration::ZERO).is_err());
+	assert!(
+		session
+			.reject_request(request_id, "again", "again", Duration::ZERO)
+			.is_err()
+	);
 
 	for (name, stream_id) in [("createStream", 0), ("publish", 1), ("play", 1)] {
 		let (responses, events) = send_command(name, stream_id, &mut session, &mut serializer, &mut deserializer);
@@ -139,10 +142,12 @@ fn a_rejected_stream_request_authorizes_no_retry() {
 			"publish" => "NetStream.Publish.BadName",
 			_ => "NetStream.Play.StreamNotFound",
 		};
-		let results = session.reject_request(request_id, code, "refused").unwrap();
+		let results = session
+			.reject_request(request_id, code, "refused", Duration::ZERO)
+			.unwrap();
 		let (responses, _) = split_results(&mut deserializer, results);
 		verify_is_error(&responses, 0.0, stream_id, code, "refused");
-		assert!(session.accept_request(request_id).is_err());
+		assert!(session.accept_request(request_id, Duration::ZERO).is_err());
 
 		let (_, events) = send_command(name, stream_id, &mut session, &mut serializer, &mut deserializer);
 		assert!(events.is_empty(), "a {name} retry after rejection raised {events:?}");
@@ -179,7 +184,7 @@ fn a_peer_chunk_size_applies_within_the_read() {
 	assert!(packet.bytes.len() < video.len() + 20);
 	input.extend_from_slice(&packet.bytes);
 
-	let results = session.handle_input(&input).unwrap();
+	let results = session.handle_input(&input, Duration::ZERO).unwrap();
 	let (_, events) = split_results(&mut deserializer, results);
 	assert!(
 		matches!(&events[..], [ServerSessionEvent::VideoDataReceived { data, .. }] if *data == video),
@@ -211,7 +216,7 @@ fn send_command(
 	};
 	let payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	let results = session.handle_input(&packet.bytes).unwrap();
+	let results = session.handle_input(&packet.bytes, Duration::ZERO).unwrap();
 	split_results(deserializer, results)
 }
 
@@ -332,7 +337,7 @@ fn can_accept_connection_request() {
 
 	let connect_payload = create_connect_message("some_app".to_string(), 15, 0, 0.0);
 	let connect_packet = serializer.serialize(&connect_payload, true, false).unwrap();
-	let connect_results = session.handle_input(&connect_packet.bytes[..]).unwrap();
+	let connect_results = session.handle_input(&connect_packet.bytes[..], Duration::ZERO).unwrap();
 	assert_eq!(
 		connect_results.len(),
 		1,
@@ -350,7 +355,7 @@ fn can_accept_connection_request() {
 		_ => panic!("First event was not as expected: {:?}", events[0]),
 	};
 
-	let accept_results = session.accept_request(request_id).unwrap();
+	let accept_results = session.accept_request(request_id, Duration::ZERO).unwrap();
 	assert_eq!(accept_results.len(), 1, "Unexpected number of results returned");
 
 	let (responses, _) = split_results(&mut deserializer, accept_results);
@@ -416,7 +421,7 @@ fn connect_request_strips_trailing_slash() {
 
 	let connect_payload = create_connect_message("some_app/".to_string(), 15, 0, 0.0);
 	let connect_packet = serializer.serialize(&connect_payload, true, false).unwrap();
-	let connect_results = session.handle_input(&connect_packet.bytes[..]).unwrap();
+	let connect_results = session.handle_input(&connect_packet.bytes[..], Duration::ZERO).unwrap();
 	assert_eq!(
 		connect_results.len(),
 		1,
@@ -440,7 +445,7 @@ fn accepted_connection_responds_with_same_object_encoding_value_as_connection_re
 
 	let connect_payload = create_connect_message("some_app".to_string(), 15, 0, 3.0);
 	let connect_packet = serializer.serialize(&connect_payload, true, false).unwrap();
-	let connect_results = session.handle_input(&connect_packet.bytes[..]).unwrap();
+	let connect_results = session.handle_input(&connect_packet.bytes[..], Duration::ZERO).unwrap();
 	assert_eq!(
 		connect_results.len(),
 		1,
@@ -458,13 +463,13 @@ fn accepted_connection_responds_with_same_object_encoding_value_as_connection_re
 		_ => panic!("First event was not as expected: {:?}", events[0]),
 	};
 
-	let accept_results = session.accept_request(request_id).unwrap();
+	let accept_results = session.accept_request(request_id, Duration::from_millis(2001)).unwrap();
 	assert_eq!(accept_results.len(), 1, "Unexpected number of results returned");
 
 	let (responses, _) = split_results(&mut deserializer, accept_results);
 	match responses[0] {
 		(
-			_,
+			ref payload,
 			RtmpMessage::Amf0Command {
 				ref command_name,
 				transaction_id: _,
@@ -472,6 +477,7 @@ fn accepted_connection_responds_with_same_object_encoding_value_as_connection_re
 				ref additional_arguments,
 			},
 		) if command_name == "_result" => {
+			assert_eq!(payload.timestamp.value, 2001);
 			assert_eq!(
 				properties.get("fmsVer"),
 				Some(&Amf0Value::Utf8String(config.fms_version)),
@@ -536,7 +542,7 @@ fn connect_request_reports_tc_url() {
 	.into_message_payload(RtmpTimestamp::new(15), 0)
 	.unwrap();
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 
 	let (_, events) = split_results(&mut deserializer, results);
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -551,7 +557,7 @@ fn connect_request_reports_tc_url() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	let payload = create_connect_message("some_app".to_string(), 15, 0, 0.0);
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, events) = split_results(&mut deserializer, results);
 	match &events[0] {
 		ServerSessionEvent::ConnectionRequested { tc_url, .. } => assert_eq!(*tc_url, None),
@@ -582,7 +588,7 @@ fn connect_request_reports_fourcc_list() {
 	.into_message_payload(RtmpTimestamp::new(15), 0)
 	.unwrap();
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 
 	let (_, events) = split_results(&mut deserializer, results);
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -626,7 +632,7 @@ fn connect_request_reports_decodable_fourcc_maps() {
 	.into_message_payload(RtmpTimestamp::new(15), 0)
 	.unwrap();
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 
 	let (_, events) = split_results(&mut deserializer, results);
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -686,7 +692,7 @@ fn connect_capabilities_use_final_object_values() {
 			data: data.into(),
 		};
 		let packet = serializer.serialize(&payload, true, false).unwrap();
-		let results = session.handle_input(&packet.bytes).unwrap();
+		let results = session.handle_input(&packet.bytes, Duration::ZERO).unwrap();
 		let (_, events) = split_results(&mut deserializer, results);
 		let ServerSessionEvent::ConnectionRequested {
 			video_fourccs,
@@ -725,7 +731,7 @@ fn can_create_stream_on_connected_session() {
 
 	let payload = message.into_message_payload(RtmpTimestamp::new(0), 0).unwrap();
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (responses, _) = split_results(&mut deserializer, results);
 
 	assert_eq!(responses.len(), 1, "Unexpected number of responses returned");
@@ -770,7 +776,7 @@ fn can_accept_live_publishing_to_requested_stream_key() {
 
 	let publish_payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
 	let publish_packet = serializer.serialize(&publish_payload, false, false).unwrap();
-	let publish_results = session.handle_input(&publish_packet.bytes[..]).unwrap();
+	let publish_results = session.handle_input(&publish_packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, events) = split_results(&mut deserializer, publish_results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -785,7 +791,7 @@ fn can_accept_live_publishing_to_requested_stream_key() {
 		_ => panic!("Unexpected first event found: {:?}", events[0]),
 	};
 
-	let accept_results = session.accept_request(request_id).unwrap();
+	let accept_results = session.accept_request(request_id, Duration::ZERO).unwrap();
 	let (mut responses, _) = split_results(&mut deserializer, accept_results);
 	assert_eq!(responses.len(), 2, "Unexpected number of responses received");
 
@@ -851,7 +857,9 @@ fn raises_publish_data_with_its_payload() {
 
 	let metadata_payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
 	let metadata_packet = serializer.serialize(&metadata_payload, false, false).unwrap();
-	let metadata_results = session.handle_input(&metadata_packet.bytes[..]).unwrap();
+	let metadata_results = session
+		.handle_input(&metadata_packet.bytes[..], Duration::ZERO)
+		.unwrap();
 	let (_, mut events) = split_results(&mut deserializer, metadata_results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of metadata events");
@@ -893,7 +901,7 @@ fn can_receive_audio_data_on_published_stream() {
 		.into_message_payload(RtmpTimestamp::new(1234), stream_id)
 		.unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -935,7 +943,7 @@ fn can_receive_video_data_on_published_stream() {
 		.into_message_payload(RtmpTimestamp::new(1234), stream_id)
 		.unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -981,7 +989,7 @@ fn publish_finished_event_raised_when_delete_stream_invoked_on_publishing_stream
 		.into_message_payload(RtmpTimestamp::new(1234), stream_id)
 		.unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -1020,7 +1028,7 @@ fn publish_finished_event_raised_when_close_stream_invoked_on_publishing_stream(
 		.into_message_payload(RtmpTimestamp::new(1234), stream_id)
 		.unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -1063,7 +1071,7 @@ fn a_closed_stream_cannot_publish_a_second_epoch() {
 		.into_message_payload(RtmpTimestamp::new(2000), stream_id)
 		.unwrap();
 	let publish_packet = serializer.serialize(&publish_payload, false, false).unwrap();
-	let publish_results = session.handle_input(&publish_packet.bytes[..]).unwrap();
+	let publish_results = session.handle_input(&publish_packet.bytes[..], Duration::ZERO).unwrap();
 	let (responses, events) = split_results(&mut deserializer, publish_results);
 	assert!(events.is_empty());
 	assert!(matches!(&responses[0].1, RtmpMessage::Amf0Command { command_name, .. } if command_name == "_error"));
@@ -1084,7 +1092,7 @@ fn can_accept_play_command_with_no_optional_parameters_to_requested_stream_key()
 
 	let play_payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
 	let play_packet = serializer.serialize(&play_payload, false, false).unwrap();
-	let play_results = session.handle_input(&play_packet.bytes[..]).unwrap();
+	let play_results = session.handle_input(&play_packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, play_results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -1110,7 +1118,7 @@ fn can_accept_play_command_with_no_optional_parameters_to_requested_stream_key()
 		x => panic!("Expected play event but instead received: {:?}", x),
 	};
 
-	let accept_results = session.accept_request(request_id).unwrap();
+	let accept_results = session.accept_request(request_id, Duration::ZERO).unwrap();
 	let (mut responses, _) = split_results(&mut deserializer, accept_results);
 	assert_eq!(responses.len(), 5, "Unexpected number of messages received");
 
@@ -1201,7 +1209,7 @@ fn can_accept_play_command_with_all_optional_parameters_to_requested_stream_key(
 
 	let play_payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
 	let play_packet = serializer.serialize(&play_payload, false, false).unwrap();
-	let play_results = session.handle_input(&play_packet.bytes[..]).unwrap();
+	let play_results = session.handle_input(&play_packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, play_results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -1227,7 +1235,7 @@ fn can_accept_play_command_with_all_optional_parameters_to_requested_stream_key(
 		x => panic!("Expected play event but instead received: {:?}", x),
 	};
 
-	let accept_results = session.accept_request(request_id).unwrap();
+	let accept_results = session.accept_request(request_id, Duration::ZERO).unwrap();
 	consume_results(&mut deserializer, accept_results);
 }
 
@@ -1256,7 +1264,7 @@ fn play_finished_event_when_close_stream_invoked() {
 		.into_message_payload(RtmpTimestamp::new(1234), stream_id)
 		.unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -1296,7 +1304,7 @@ fn play_finished_event_when_delete_stream_invoked_on_playing_stream() {
 		.into_message_payload(RtmpTimestamp::new(1234), stream_id)
 		.unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -1338,7 +1346,7 @@ fn can_send_metadata_to_playing_stream() {
 		video_width: Some(109),
 	};
 
-	let packet = session.send_metadata(stream_id, &metadata).unwrap();
+	let packet = session.send_metadata(stream_id, &metadata, Duration::ZERO).unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 	let message = payload.to_rtmp_message().unwrap();
 
@@ -1510,13 +1518,15 @@ fn automatically_responds_to_ping_requests() {
 
 	let payload = message.into_message_payload(RtmpTimestamp::new(6000), 0).unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session
+		.handle_input(&packet.bytes[..], Duration::from_millis(25_001))
+		.unwrap();
 	let (mut responses, _) = split_results(&mut deserializer, results);
 
 	assert_eq!(responses.len(), 1, "Expected one response for handling ping request");
 	match responses.remove(0) {
 		(
-			_,
+			payload,
 			RtmpMessage::UserControl {
 				event_type,
 				timestamp: Some(timestamp),
@@ -1524,6 +1534,7 @@ fn automatically_responds_to_ping_requests() {
 				buffer_length: None,
 			},
 		) => {
+			assert_eq!(payload.timestamp.value, 25_001);
 			assert_eq!(event_type, UserControlEventType::PingResponse, "Unexpected event type");
 			assert_eq!(timestamp, RtmpTimestamp::new(5230), "Unexpected timestamp");
 		}
@@ -1546,7 +1557,7 @@ fn event_raised_when_ping_response_received() {
 
 	let payload = message.into_message_payload(RtmpTimestamp::new(6000), 0).unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, results);
 
 	assert_eq!(events.len(), 1, "One event expected");
@@ -1564,7 +1575,7 @@ fn can_send_ping_request() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
 
-	let (packet, sent_timestamp) = session.send_ping_request().unwrap();
+	let (packet, sent_timestamp) = session.send_ping_request(Duration::ZERO).unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 	let message = payload.to_rtmp_message().unwrap();
 
@@ -1600,7 +1611,7 @@ fn can_finish_playing_stream() {
 		&mut deserializer,
 	);
 
-	let packet = session.finish_playing(stream_id).unwrap();
+	let packet = session.finish_playing(stream_id, Duration::ZERO).unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
 	let message = payload.to_rtmp_message().unwrap();
 
@@ -1617,7 +1628,9 @@ fn sends_ack_after_receiving_window_ack_bytes() {
 		.into_message_payload(RtmpTimestamp::new(0), 0)
 		.unwrap();
 	let window_ack_packet = serializer.serialize(&window_ack_payload, false, false).unwrap();
-	let results = session.handle_input(&window_ack_packet.bytes[..]).unwrap();
+	let results = session
+		.handle_input(&window_ack_packet.bytes[..], Duration::ZERO)
+		.unwrap();
 	consume_results(&mut deserializer, results);
 
 	let mut bytes = BytesMut::new();
@@ -1625,7 +1638,7 @@ fn sends_ack_after_receiving_window_ack_bytes() {
 	let video_message = RtmpMessage::VideoData { data: bytes.freeze() };
 	let video_payload = video_message.into_message_payload(RtmpTimestamp::new(0), 0).unwrap();
 	let video_packet = serializer.serialize(&video_payload, false, false).unwrap();
-	let results = session.handle_input(&video_packet.bytes[..]).unwrap();
+	let results = session.handle_input(&video_packet.bytes[..], Duration::ZERO).unwrap();
 	let (mut responses, _) = split_results(&mut deserializer, results);
 
 	assert_eq!(responses.len(), 1, "Unexpected number of responses");
@@ -1639,7 +1652,7 @@ fn sends_ack_after_receiving_window_ack_bytes() {
 	let video_message = RtmpMessage::VideoData { data: bytes.freeze() };
 	let video_payload = video_message.into_message_payload(RtmpTimestamp::new(0), 0).unwrap();
 	let video_packet = serializer.serialize(&video_payload, false, false).unwrap();
-	let results = session.handle_input(&video_packet.bytes[..]).unwrap();
+	let results = session.handle_input(&video_packet.bytes[..], Duration::ZERO).unwrap();
 	let (responses, _) = split_results(&mut deserializer, results);
 	assert_eq!(responses.len(), 0, "Expected no responses");
 
@@ -1648,7 +1661,7 @@ fn sends_ack_after_receiving_window_ack_bytes() {
 	let video_message = RtmpMessage::VideoData { data: bytes.freeze() };
 	let video_payload = video_message.into_message_payload(RtmpTimestamp::new(0), 0).unwrap();
 	let video_packet = serializer.serialize(&video_payload, false, false).unwrap();
-	let results = session.handle_input(&video_packet.bytes[..]).unwrap();
+	let results = session.handle_input(&video_packet.bytes[..], Duration::ZERO).unwrap();
 	let (mut responses, _) = split_results(&mut deserializer, results);
 	assert_eq!(responses.len(), 1, "Unexpected number of responses");
 	match responses.remove(0) {
@@ -1665,7 +1678,7 @@ fn event_raised_when_client_sends_an_acknowledgement() {
 	let message = RtmpMessage::Acknowledgement { sequence_number: 1234 };
 	let payload = message.into_message_payload(RtmpTimestamp::new(0), 0).unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events");
@@ -1762,7 +1775,7 @@ fn perform_connection(
 ) {
 	let connect_payload = create_connect_message(app_name.to_string(), 15, 0, 0.0);
 	let connect_packet = serializer.serialize(&connect_payload, true, false).unwrap();
-	let connect_results = session.handle_input(&connect_packet.bytes[..]).unwrap();
+	let connect_results = session.handle_input(&connect_packet.bytes[..], Duration::ZERO).unwrap();
 	assert_eq!(
 		connect_results.len(),
 		1,
@@ -1780,7 +1793,7 @@ fn perform_connection(
 		_ => panic!("First event was not as expected: {:?}", events[0]),
 	};
 
-	let results = session.accept_request(request_id).unwrap();
+	let results = session.accept_request(request_id, Duration::ZERO).unwrap();
 	consume_results(deserializer, results);
 
 	// Assume it was successful
@@ -1800,7 +1813,7 @@ fn create_active_stream(
 
 	let payload = message.into_message_payload(RtmpTimestamp::new(0), 0).unwrap();
 	let packet = serializer.serialize(&payload, true, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	let (responses, _) = split_results(deserializer, results);
 
 	assert_eq!(responses.len(), 1, "Unexpected number of responses returned");
@@ -1844,7 +1857,7 @@ fn close_stream(
 
 	let payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
-	let results = session.handle_input(&packet.bytes[..]).unwrap();
+	let results = session.handle_input(&packet.bytes[..], Duration::ZERO).unwrap();
 	consume_results(deserializer, results);
 }
 
@@ -1867,7 +1880,7 @@ fn start_publishing(
 
 	let publish_payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
 	let publish_packet = serializer.serialize(&publish_payload, false, false).unwrap();
-	let publish_results = session.handle_input(&publish_packet.bytes[..]).unwrap();
+	let publish_results = session.handle_input(&publish_packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, events) = split_results(deserializer, publish_results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -1882,7 +1895,7 @@ fn start_publishing(
 		_ => panic!("Unexpected first event found: {:?}", events[0]),
 	};
 
-	let accept_results = session.accept_request(request_id).unwrap();
+	let accept_results = session.accept_request(request_id, Duration::ZERO).unwrap();
 	consume_results(deserializer, accept_results);
 }
 
@@ -1907,7 +1920,7 @@ fn start_playing(
 
 	let play_payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
 	let play_packet = serializer.serialize(&play_payload, false, false).unwrap();
-	let play_results = session.handle_input(&play_packet.bytes[..]).unwrap();
+	let play_results = session.handle_input(&play_packet.bytes[..], Duration::ZERO).unwrap();
 	let (_, mut events) = split_results(deserializer, play_results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -1925,7 +1938,7 @@ fn start_playing(
 		x => panic!("Expected play event but instead received: {:?}", x),
 	};
 
-	let accept_results = session.accept_request(request_id).unwrap();
+	let accept_results = session.accept_request(request_id, Duration::ZERO).unwrap();
 	consume_results(deserializer, accept_results);
 }
 
@@ -1982,7 +1995,7 @@ fn amf0_nesting_limit() {
 					for type_id in [18, 20, 15, 17] {
 						let packet = nested_amf0_packet(marker, depth, type_id);
 						let (mut session, _) = ServerSession::new(ServerSessionConfig::new()).unwrap();
-						let result = session.handle_input(&packet);
+						let result = session.handle_input(&packet, Duration::ZERO);
 						let case = format!("marker {marker}, depth {depth}, type {type_id}");
 						if depth <= 64 {
 							assert!(result.is_ok(), "{case}: {result:?}");

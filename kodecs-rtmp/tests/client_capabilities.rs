@@ -4,6 +4,7 @@ use kodecs_rtmp::sessions::{
 	ServerSessionConfig, ServerSessionEvent, ServerSessionResult,
 };
 use std::collections::HashMap;
+use std::time::Duration;
 
 #[test]
 fn connect_result_reports_capabilities_from_a_server_session() {
@@ -11,7 +12,7 @@ fn connect_result_reports_capabilities_from_a_server_session() {
 	let (mut client, _) = ClientSession::new(ClientSessionConfig::new()).unwrap();
 	for result in initial {
 		if let ServerSessionResult::OutboundResponse(packet) = result {
-			client.handle_input(&packet.bytes).unwrap();
+			client.handle_input(&packet.bytes, Duration::ZERO).unwrap();
 		}
 	}
 	server.set_connect_response_properties(HashMap::from([
@@ -22,10 +23,13 @@ fn connect_result_reports_capabilities_from_a_server_session() {
 		),
 		("audioFourCcInfoMap".into(), fourcc_map([("*", 4.0)])),
 	]));
-	let ClientSessionResult::OutboundResponse(connect) = client.request_connection("live".into()).unwrap() else {
+	let ClientSessionResult::OutboundResponse(connect) = client
+		.request_connection("live".into(), Duration::from_millis(23))
+		.unwrap()
+	else {
 		panic!("expected a connect command");
 	};
-	let requests = server.handle_input(&connect.bytes).unwrap();
+	let requests = server.handle_input(&connect.bytes, Duration::from_millis(31)).unwrap();
 	let request_id = requests
 		.into_iter()
 		.find_map(|result| match result {
@@ -36,11 +40,13 @@ fn connect_result_reports_capabilities_from_a_server_session() {
 		})
 		.unwrap();
 	let events: Vec<_> = server
-		.accept_request(request_id)
+		.accept_request(request_id, Duration::from_millis(32))
 		.unwrap()
 		.into_iter()
 		.flat_map(|result| match result {
-			ServerSessionResult::OutboundResponse(packet) => client.handle_input(&packet.bytes).unwrap(),
+			ServerSessionResult::OutboundResponse(packet) => {
+				client.handle_input(&packet.bytes, Duration::from_millis(57)).unwrap()
+			}
 			_ => Vec::new(),
 		})
 		.filter_map(|result| match result {

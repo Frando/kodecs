@@ -22,14 +22,11 @@ fuzz = []
 [dependencies]
 byteorder = "1"
 bytes = "1"
-# Sessions stamp the messages they originate from kio's ambient clock, so a simulated clock drives them.
-kio = "0.7.0"
 rand = "0.10.1"
 rind = { version = "0.4.0", default-features = false }
 thiserror = "2"
 
 [dev-dependencies]
-kio = { version = "0.7.0", features = ["sim"] }
 swole = "0.1.0"
 
 # Writes the generated fuzzer corpus to disk. Needs the `fuzz` feature, so a default

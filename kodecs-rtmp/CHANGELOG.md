@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Client and server sessions take caller-supplied elapsed time on methods that
+  generate messages. The crate drops its normal and dev dependencies on `kio`.
+  See [MIGRATE.md](MIGRATE.md) for the new signatures.
 - `ServerSessionEvent::DataReceived { data, timestamp }` carries every data message on
   the publishing stream as received, replacing `StreamMetadataChanged`.
 - `ClientSessionEvent::UnhandleableOnStatusCode` gains `error`, whether the status level

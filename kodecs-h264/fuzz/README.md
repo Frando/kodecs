@@ -7,6 +7,7 @@ The differential run also reads the stream corpus when one is available.
 Keep fixed inputs under `fuzz/regressions/<target>/` for replay in `just test`.
 
 ```bash
+nix develop --command just fuzz stream -- -max_total_time=300
 nix develop --command just fuzz differential -- -max_total_time=300
 nix develop --command cargo run -p kodecs-h264 --example differential -- -v FILE
 ```

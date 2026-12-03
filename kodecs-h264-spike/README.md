@@ -6,6 +6,7 @@ The spike's remaining module, `mc`, implements luma 6-tap motion compensation
 
 ```bash
 nix develop --command just verify
+nix develop --command cargo test -p kodecs-h264-spike
 nix develop --command taskset -c 2 cargo run --release --example mc_bench -p kodecs-h264-spike
 ```
 
