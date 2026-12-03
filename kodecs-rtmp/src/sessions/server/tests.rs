@@ -50,34 +50,45 @@ fn invalid_stream_arguments_report_a_failure_code() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
 	let stream_id = create_active_stream(&mut session, &mut serializer, &mut deserializer);
-	for (name, arguments, code, description) in [
-		("play", vec![], "NetStream.Play.Failed", "Invalid play arguments"),
+	for (name, stream_id, arguments, code, description) in [
 		(
 			"play",
+			stream_id,
+			vec![],
+			"NetStream.Play.Failed",
+			"Invalid play arguments",
+		),
+		(
+			"play",
+			stream_id,
 			vec![Amf0Value::Null],
 			"NetStream.Play.Failed",
 			"Invalid play arguments",
 		),
 		(
 			"publish",
+			stream_id,
 			vec![],
 			"NetStream.Publish.BadName",
 			"Invalid publish arguments",
 		),
 		(
 			"publish",
+			stream_id,
 			vec![Amf0Value::Utf8String(TEST_STREAM_KEY.into())],
 			"NetStream.Publish.Failed",
 			"Invalid publish arguments",
 		),
 		(
 			"publish",
-			vec![Amf0Value::Null, Amf0Value::Null],
+			stream_id + 1,
+			vec![Amf0Value::Null, Amf0Value::Utf8String("live".into())],
 			"NetStream.Publish.BadName",
 			"Invalid publish arguments",
 		),
 		(
 			"publish",
+			stream_id,
 			vec![
 				Amf0Value::Utf8String(TEST_STREAM_KEY.into()),
 				Amf0Value::Utf8String("unknown".into()),

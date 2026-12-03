@@ -630,9 +630,9 @@ impl ServerSession {
 			let packet = session.create_error_packet(code, description, transaction_id, stream_id, timestamp)?;
 			Ok(vec![ServerSessionResult::OutboundResponse(packet)])
 		};
-		if arguments.is_empty() {
+		let Some(Value::Utf8String(stream_key)) = arguments.next() else {
 			return error(self, invalid_args);
-		}
+		};
 		let Some(app_name) = self.app_name() else {
 			return error(
 				self,
@@ -659,9 +659,6 @@ impl ServerSession {
 					"create one stream before requesting publish or play",
 				),
 			);
-		};
-		let Some(Value::Utf8String(stream_key)) = arguments.next() else {
-			return error(self, invalid_args);
 		};
 		let (request, event) = if publish {
 			let Some(Value::Utf8String(raw_mode)) = arguments.next() else {

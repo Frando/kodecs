@@ -7,6 +7,6 @@ pub enum PublishMode {
 	/// Record the stream in a new file, overwriting any existing recording.
 	Record,
 
-	/// Append the stream to an existing recording.
+	/// Append to the existing recording, or create a recording if none exists.
 	Append,
 }
