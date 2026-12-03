@@ -119,18 +119,18 @@ mod tests {
 			..Default::default()
 		};
 
-		assert_eq!(result.try_validate(), Err(ReceiveBufferMin(ByteCount(46591))));
+		assert_eq!(result.is_valid(), Err(ReceiveBufferMin(ByteCount(46591))));
 
 		let latency = MAX_LATENCY + Duration::from_millis(1);
 		let result = Receiver {
 			latency,
 			..Default::default()
 		};
-		assert_eq!(result.try_validate(), Err(LatencyOutOfRange(latency)));
+		assert_eq!(result.is_valid(), Err(LatencyOutOfRange(latency)));
 		let result = Receiver {
 			latency: MAX_LATENCY,
 			..Default::default()
 		};
-		assert!(result.try_validate().is_ok());
+		assert!(result.is_valid().is_ok());
 	}
 }

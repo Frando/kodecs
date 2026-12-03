@@ -15,7 +15,7 @@ struct AckHistoryEntry {
 }
 
 #[derive(Debug)]
-pub struct AckHistoryWindow {
+pub(super) struct AckHistoryWindow {
 	tsbpd_latency: Duration,
 	last_ack_dsn: SeqNumber,
 	largest_ack2_dsn: SeqNumber,
@@ -25,7 +25,7 @@ pub struct AckHistoryWindow {
 impl AckHistoryWindow {
 	const LIGHT_ACK_PACKET_INTERVAL: u32 = 64;
 
-	pub fn new(tsbpd_latency: Duration, initial_dsn: SeqNumber) -> Self {
+	pub(super) fn new(tsbpd_latency: Duration, initial_dsn: SeqNumber) -> Self {
 		Self {
 			tsbpd_latency,
 			last_ack_dsn: initial_dsn,
@@ -34,25 +34,25 @@ impl AckHistoryWindow {
 		}
 	}
 
-	pub fn unacked_packet_count(&self, lrsn: SeqNumber) -> u32 {
+	pub(super) fn unacked_packet_count(&self, lrsn: SeqNumber) -> u32 {
 		if lrsn < self.largest_ack2_dsn {
 			return 0;
 		}
 		lrsn - self.largest_ack2_dsn
 	}
 
-	pub fn is_finished(&self, lrsn: SeqNumber) -> bool {
+	pub(super) fn is_finished(&self, lrsn: SeqNumber) -> bool {
 		self.buffer.is_empty() || lrsn >= self.largest_ack2_dsn
 	}
 
-	pub fn reset(&mut self, lrsn: SeqNumber) {
+	pub(super) fn reset(&mut self, lrsn: SeqNumber) {
 		self.buffer.clear();
 		self.largest_ack2_dsn = lrsn;
 	}
 
 	/// The RTT an ACK2 measures, once per ACK: older ACKs leave the history, as in libsrt's ACK
 	/// window. A sample too old for a `TimeSpan` is dropped.
-	pub fn calculate_ack2_rtt(&mut self, now: Instant, ack_seq_num: FullAckSeqNumber) -> Option<TimeSpan> {
+	pub(super) fn calculate_ack2_rtt(&mut self, now: Instant, ack_seq_num: FullAckSeqNumber) -> Option<TimeSpan> {
 		let index = ack_seq_num - self.buffer.front()?.ack_sequence_number;
 		let ack = self.buffer.get_mut(index)?;
 		if std::mem::replace(&mut ack.sampled, true) {
@@ -65,7 +65,7 @@ impl AckHistoryWindow {
 		i32::try_from(age.as_micros()).ok().map(TimeSpan::from_micros)
 	}
 
-	pub fn next_full_ack(
+	pub(super) fn next_full_ack(
 		&mut self,
 		now: Instant,
 		rtt_mean: TimeSpan,
@@ -115,7 +115,7 @@ impl AckHistoryWindow {
 	}
 
 	#[must_use]
-	pub fn next_light_ack(&mut self, next_dsn: SeqNumber) -> Option<SeqNumber> {
+	pub(super) fn next_light_ack(&mut self, next_dsn: SeqNumber) -> Option<SeqNumber> {
 		if next_dsn >= self.last_ack_dsn + Self::LIGHT_ACK_PACKET_INTERVAL {
 			self.last_ack_dsn = next_dsn;
 			Some(next_dsn)

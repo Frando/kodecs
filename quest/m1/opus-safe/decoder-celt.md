@@ -24,9 +24,8 @@ single-stream CELT frames in the RFC 8251 test vectors.
   buffers so decoding does no per-frame heap allocation.
 - Preserve scalar C 1.6.1 floating-point evaluation order so output is
   bit-exact against scalar C 1.6.1 (`-ffp-contract=off`, no SIMD).
-- Expose a minimal single-stream CELT-only decoder shim (packet parse from
-  [decoder-core](/quest/m1/opus-safe/decoder-core.md) plus `CeltDecoder` and
-  CELT PLC) in the temporary `#[doc(hidden)]` staging module so
+- Expose a minimal single-stream CELT-only decoder shim using the shared
+  packet parser, `CeltDecoder`, and CELT PLC in the temporary `#[doc(hidden)]` staging module so
   `kodecs-opus-harness` compares it directly against C 1.6.1's public
   `opus_multistream_decode_float` (family 0, gain 0) on single-stream
   CELT-only streams and CELT RFC 8251 vectors. Gain, DTX, hybrid transitions,
@@ -36,7 +35,3 @@ single-stream CELT frames in the RFC 8251 test vectors.
 Public API: extends the temporary `#[doc(hidden)]` unstable staging module
 for `kodecs-opus-harness` (removed in
 [decoder](/quest/m1/opus-safe/decoder.md)). Wire: none.
-
-## Required
-
-- [Port libopus 1.6.1 range coder, packet parser, and shared core](/quest/m1/opus-safe/decoder-core.md) - shared range decoder, packet parser, and module layout

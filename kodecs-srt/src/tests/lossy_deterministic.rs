@@ -4,16 +4,14 @@ use std::cmp::min;
 use std::collections::VecDeque;
 use std::{str, time::Duration};
 
-use kodecs_srt::Instant;
+use crate::Instant;
 
-use kodecs_srt::{connection::Input, options::*};
-use log::{info, trace};
+use crate::{connection::Input, options::*};
 use rand::{SeedableRng, distr::Bernoulli, rngs::StdRng};
 use rand_distr::Normal;
+use tracing::{info, trace};
 
-pub mod simulator;
-
-use simulator::*;
+use super::simulator::*;
 
 #[test]
 fn lossy_deterministic() {

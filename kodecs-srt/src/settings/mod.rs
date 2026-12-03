@@ -1,7 +1,9 @@
 mod connection;
 mod encryption;
 
-pub use connection::*;
-pub use encryption::*;
+pub use connection::ConnInitSettings;
+pub use encryption::KeySettings;
 
-pub use crate::packet::SocketId;
+pub(crate) use encryption::*;
+
+pub(crate) use crate::packet::SocketId;

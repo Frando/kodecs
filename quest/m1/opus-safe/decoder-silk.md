@@ -29,9 +29,8 @@ RFC 8251 test vectors.
 - Preserve exact fixed-point integer arithmetic and scalar C 1.6.1 rounding
   (including signed 16-bit saturation in `PLC` and `CNG`) so output is
   bit-exact against scalar C 1.6.1.
-- Expose a minimal single-stream SILK-only decoder shim (packet parse from
-  [decoder-core](/quest/m1/opus-safe/decoder-core.md), `SilkDecoder`,
-  int16-to-float scaling, and soft-clipping) in the temporary `#[doc(hidden)]`
+- Expose a minimal single-stream SILK-only decoder shim using the shared
+  packet parser, `SilkDecoder`, int16-to-float scaling, and soft-clipping in the temporary `#[doc(hidden)]`
   staging module so `kodecs-opus-harness` compares it directly against C
   1.6.1's public `opus_multistream_decode_float` (family 0, gain 0) on
   single-stream non-DTX SILK streams and SILK RFC 8251 vectors. Top-level DTX
@@ -41,7 +40,3 @@ RFC 8251 test vectors.
 Public API: extends the temporary `#[doc(hidden)]` unstable staging module
 for `kodecs-opus-harness` (removed in
 [decoder](/quest/m1/opus-safe/decoder.md)). Wire: none.
-
-## Required
-
-- [Port libopus 1.6.1 range coder, packet parser, and shared core](/quest/m1/opus-safe/decoder-core.md) - shared range decoder, packet parser, and module layout

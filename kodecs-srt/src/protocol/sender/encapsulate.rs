@@ -3,7 +3,7 @@ use bytes::Bytes;
 use crate::{connection::ConnectionSettings, options::PacketSize, packet::*};
 
 #[derive(Debug)]
-pub struct Encapsulation {
+pub(super) struct Encapsulation {
 	remote_socket_id: SocketId,
 	max_packet_size: PacketSize,
 	next_message_number: MsgNumber,
@@ -11,7 +11,7 @@ pub struct Encapsulation {
 }
 
 impl Encapsulation {
-	pub fn new(settings: &ConnectionSettings) -> Self {
+	pub(super) fn new(settings: &ConnectionSettings) -> Self {
 		assert!(settings.max_payload_size.0 > 0, "negotiated payload must be nonzero");
 		Self {
 			remote_socket_id: settings.remote_sockid,
@@ -23,7 +23,7 @@ impl Encapsulation {
 
 	/// In the case of a message longer than the packet size,
 	/// It will be split into multiple packets
-	pub fn encapsulate(&mut self, timestamp: TimeStamp, data: Bytes) -> impl Iterator<Item = DataPacket> + '_ {
+	pub(super) fn encapsulate(&mut self, timestamp: TimeStamp, data: Bytes) -> impl Iterator<Item = DataPacket> + '_ {
 		MessageEncapsulationIterator {
 			timestamp,
 			message_number: self.next_message_number.increment(),

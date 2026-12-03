@@ -26,5 +26,4 @@ Public API: publishes the breaking `kodecs-rtmp` 0.2.0 release. Wire: none.
 
 ## Required
 
-- [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - dead API removal and shared connection plumbing
 - [kodecs-rtmp raw connect app](/quest/m1/kodecs-rtmp-raw-app.md) - stops trimming the app's trailing `/`

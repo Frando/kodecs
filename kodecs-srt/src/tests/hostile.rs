@@ -5,11 +5,11 @@
 
 use std::{net::SocketAddr, time::Duration};
 
+use crate::Instant;
 use bytes::Bytes;
-use kodecs_srt::Instant;
 use proptest::prelude::*;
 
-use kodecs_srt::{
+use crate::{
 	connection::{Connection, ConnectionSettings, DuplexConnection},
 	listener::{AccessControlResponse, Action, Input, MultiplexListener},
 	options::{PacketCount, PacketSize},
@@ -97,7 +97,7 @@ fn start() -> Instant {
 
 fn key_settings() -> KeySettings {
 	KeySettings {
-		direction: kodecs_srt::settings::MediaDirection::Send,
+		direction: crate::settings::MediaDirection::Send,
 		key_size: KeySize::AES128,
 		passphrase: Passphrase::try_from("a passphrase".to_string()).unwrap(),
 	}
