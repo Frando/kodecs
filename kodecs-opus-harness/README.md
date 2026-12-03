@@ -1,11 +1,10 @@
 # kodecs-opus-harness
 
-Checks Opus implementations against C libopus, bit for bit. Unpublished: it loads C libopus
-and depends on candidate crates, which no user of `kodecs-opus` should build.
+Checks Opus implementations against C libopus, bit for bit. This harness is unpublished.
 
 Every implementation sits behind one `Decode` and `Encode` trait pair: kodecs-opus, C libopus
-1.3.1 and 1.6.1, and [opus-pure](https://crates.io/crates/opus-pure). Each is held to the C
-release it ports. [CANDIDATES.md](CANDIDATES.md) compares them for the opus-safe epic.
+1.3.1 and C libopus 1.6.1. [CANDIDATES.md](CANDIDATES.md) records the comparison that led to
+the safe Rust port.
 
 ## What it checks
 
@@ -18,6 +17,8 @@ release it ports. [CANDIDATES.md](CANDIDATES.md) compares them for the opus-safe
   libopus 1.3.1.
 - `tests/vectors.rs`: kodecs-opus passes RFC 8251's test vectors under `opus_compare`, mono and
   stereo, and decodes them exactly as C libopus 1.3.1 does.
+- `libopus::packet_tests`: the staged safe parser matches libopus 1.6.1 on packet framing
+  and TOC metadata.
 - `fuzz::tests`: the committed fuzz regressions and seeds decode alike in both.
 
 The streams are generated speech and music (`src/stream.rs`), encoded by C libopus 1.3.1, so

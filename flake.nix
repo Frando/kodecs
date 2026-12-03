@@ -86,7 +86,7 @@
           version = "1.3.1";
           hash = "sha256-ZbWOHiWyoRQVcBRzaj2d/qrY1BvhyBeYZvFEovtE/50=";
         };
-        # The version opus-pure ports.
+        # The version the safe Rust core ports.
         libopus-1_6_1 = libopus-reference {
           version = "1.6.1";
           hash = "sha256-b/y1kyB76SWE3xWzJGbtZLvsmRCfAHyCIF8BlFckEaE=";
