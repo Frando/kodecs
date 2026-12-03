@@ -459,7 +459,7 @@ impl Sps {
 	/// [`Parser::parse_sps`] drops the SPS of this id when it refuses a base-layer SPS, so a
 	/// caller keeping its own copies of the parsed SPSes can drop the same one. It reads only
 	/// as far as the id, so it can succeed on a payload that fails to parse; it fails when the
-	/// payload ends before the id or the id is above 15.
+	/// payload ends or its `profile_tier_level` is invalid before the id, or the id is above 15.
 	///
 	/// [`Parser::parse_sps`]: crate::Parser::parse_sps
 	pub fn peek_id(payload: &[u8]) -> Result<u8> {

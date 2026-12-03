@@ -166,7 +166,7 @@ impl Pps {
 	/// [`Parser::parse_pps`] drops the PPS of this id when it refuses a base-layer PPS, so a
 	/// caller keeping its own copies of the parsed PPSes can drop the same one. It reads only
 	/// the id, so it can succeed on a payload that fails to parse; it fails when the payload
-	/// is empty or the id is above 63.
+	/// ends before the id or the id is above 63.
 	///
 	/// [`Parser::parse_pps`]: crate::Parser::parse_pps
 	pub fn peek_id(payload: &[u8]) -> Result<u8> {

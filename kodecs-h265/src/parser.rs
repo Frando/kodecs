@@ -43,7 +43,7 @@ impl Parser {
 	///
 	/// A base-layer SPS that fails to parse replaces any SPS of its id with none, so the PPSes
 	/// and slices that name it fail too, if [`Sps::peek_id`] reads the id. A unit of another
-	/// type or layer, or one too short to hold an id, changes no SPS.
+	/// type or layer, or one whose id `peek_id` cannot read, changes no SPS.
 	pub fn parse_sps(&mut self, nalu: &Nalu) -> Result<&Arc<Sps>> {
 		if nalu.header.type_ != NaluType::Sps {
 			return Err(Error::NalType(nalu.header.type_));
@@ -66,7 +66,7 @@ impl Parser {
 	///
 	/// A base-layer PPS that fails to parse, including one whose SPS is missing, replaces any
 	/// PPS of its id with none, if [`Pps::peek_id`] reads the id. A unit of another type or
-	/// layer, or one too short to hold an id, changes no PPS.
+	/// layer, or one whose id `peek_id` cannot read, changes no PPS.
 	pub fn parse_pps(&mut self, nalu: &Nalu) -> Result<&Arc<Pps>> {
 		if nalu.header.type_ != NaluType::Pps {
 			return Err(Error::NalType(nalu.header.type_));
