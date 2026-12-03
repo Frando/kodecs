@@ -2,9 +2,9 @@ mod base;
 mod rtt;
 mod timer;
 
-pub use base::*;
-pub use rtt::*;
-pub use timer::*;
+pub(crate) use base::*;
+pub(crate) use rtt::*;
+pub(crate) use timer::*;
 
 use std::{
 	cmp::{max, min},
@@ -19,7 +19,7 @@ use crate::Instant;
 //   received) to check if any of the ACK, NAK, or EXP event should be
 //   triggered. The timeout value of UDP receiving should be at least SYN.
 #[derive(Debug)]
-pub struct Timers {
+pub(crate) struct Timers {
 	snd: Timer,
 
 	//   ACK is used to trigger an acknowledgement (ACK). Its period is set by
@@ -41,9 +41,9 @@ pub struct Timers {
 }
 
 impl Timers {
-	pub const SYN: Duration = Duration::from_millis(10);
+	pub(crate) const SYN: Duration = Duration::from_millis(10);
 
-	pub fn new(now: Instant, statistics_interval: Duration, peer_idle_timeout: Duration) -> Self {
+	pub(crate) fn new(now: Instant, statistics_interval: Duration, peer_idle_timeout: Duration) -> Self {
 		let nak = Self::nak_period(&Rtt::default());
 		Self {
 			snd: Timer::new(now, Duration::from_millis(1)),
@@ -56,7 +56,7 @@ impl Timers {
 		}
 	}
 
-	pub fn next_timer(
+	pub(crate) fn next_timer(
 		&self,
 		now: Instant,
 		has_packets_to_send: bool,
@@ -79,35 +79,35 @@ impl Timers {
 		max(now, timer)
 	}
 
-	pub fn check_snd(&mut self, now: Instant) -> Option<u32> {
+	pub(crate) fn check_snd(&mut self, now: Instant) -> Option<u32> {
 		self.snd.check_expired(now)
 	}
 
-	pub fn check_full_ack(&mut self, now: Instant) -> Option<u32> {
+	pub(crate) fn check_full_ack(&mut self, now: Instant) -> Option<u32> {
 		self.full_ack.check_expired(now)
 	}
 
-	pub fn check_nak(&mut self, now: Instant) -> Option<u32> {
+	pub(crate) fn check_nak(&mut self, now: Instant) -> Option<u32> {
 		self.nak.check_expired(now)
 	}
 
-	pub fn peer_idle_expired(&self, now: Instant) -> bool {
+	pub(crate) fn peer_idle_expired(&self, now: Instant) -> bool {
 		now >= self.peer_idle.next_instant()
 	}
 
-	pub fn check_statistics(&mut self, now: Instant) -> Option<u32> {
+	pub(crate) fn check_statistics(&mut self, now: Instant) -> Option<u32> {
 		self.statistics.check_expired(now)
 	}
 
-	pub fn update_snd_period(&mut self, period: Duration) {
+	pub(crate) fn update_snd_period(&mut self, period: Duration) {
 		self.snd.set_period(period)
 	}
 
-	pub fn update_rtt(&mut self, rtt: &Rtt) {
+	pub(crate) fn update_rtt(&mut self, rtt: &Rtt) {
 		self.nak.set_period(Self::nak_period(rtt));
 	}
 
-	pub fn peer_received(&mut self, now: Instant) {
+	pub(crate) fn peer_received(&mut self, now: Instant) {
 		self.peer_idle.reset(now);
 	}
 

@@ -18,7 +18,7 @@ use crate::chunk_io::{ChunkDeserializer, Packet};
 use crate::handshake::{Handshake, HandshakeProcessResult, PeerType};
 use crate::messages::{MessagePayload, RtmpMessage};
 use crate::sessions::{
-	ClientSession, ClientSessionConfig, ClientSessionEvent, ClientSessionResult, PublishRequestType, ServerSession,
+	ClientSession, ClientSessionConfig, ClientSessionEvent, ClientSessionResult, PublishMode, ServerSession,
 	ServerSessionConfig, ServerSessionEvent, ServerSessionResult,
 };
 use std::collections::VecDeque;
@@ -108,8 +108,7 @@ fn run(data: &[u8]) -> Option<bool> {
 			Side::Server(session)
 		}
 		mode => {
-			let (mut session, results) = ClientSession::new(ClientSessionConfig::new()).expect("the client starts");
-			assert!(results.is_empty(), "starting returned {results:?}");
+			let mut session = ClientSession::new(ClientSessionConfig::new());
 			match session.request_connection("live".into(), elapsed) {
 				Ok(ClientSessionResult::OutboundResponse(packet)) => peer.receive(&packet),
 				result => panic!("connecting returned {result:?}"),
@@ -208,7 +207,7 @@ impl Side {
 						ClientSessionResult::OutboundResponse(packet) => peer.receive(&packet),
 						ClientSessionResult::RaisedEvent(ClientSessionEvent::ConnectionRequestAccepted { .. }) => {
 							let request = match publish {
-								true => session.request_publishing("stream".into(), PublishRequestType::Live, elapsed),
+								true => session.request_publishing("stream".into(), PublishMode::Live, elapsed),
 								false => session.request_playback("stream".into(), elapsed),
 							};
 							results.push_back(request.ok()?);

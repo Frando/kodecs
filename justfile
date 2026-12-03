@@ -6,8 +6,37 @@ export RUST_BACKTRACE := "1"
 default:
 	just --list
 
+# Download and unpack the hash-pinned inputs inputs.txt lists into the shared cache, skipping
+# any already there. Builds and tests read them offline, and fail without them.
+[positional-arguments]
+fetch manifest="inputs.txt":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	# build.rs's cache_dir() computes the same path; on Windows it reads USERPROFILE.
+	home=$HOME
+	if command -v cygpath > /dev/null; then
+		home=$(cygpath -u "$USERPROFILE")
+	fi
+	cache=${XDG_CACHE_HOME:-$home/.cache}/kodecs
+	mkdir -p "$cache"
+	tmp=
+	trap '[[ -z $tmp ]] || rm -rf "$tmp"' EXIT
+	while read -r name sha256 url; do
+		[[ -z $name || $name == \#* || -d $cache/$sha256 ]] && continue
+		echo "fetching $name from $url" >&2
+		tmp=$(mktemp -d "$cache/.$sha256.XXXXXX")
+		curl -fsSL -o "$tmp/archive" "$url"
+		echo "$sha256  $tmp/archive" | sha256sum -c --quiet
+		mkdir "$tmp/tree"
+		tar -xzf "$tmp/archive" -C "$tmp/tree" --strip-components=1
+		# A concurrent fetch may win the rename; its tree is the same.
+		mv -T "$tmp/tree" "$cache/$sha256" 2> /dev/null || [[ -d $cache/$sha256 ]]
+		rm -rf "$tmp"
+		tmp=
+	done < "$1"
+
 # Lint, format-check, and compile every crate.
-check:
+check: fetch
 	#!/usr/bin/env bash
 	set -euo pipefail
 	quest check
@@ -26,7 +55,7 @@ check:
 	cargo sort --workspace --check
 
 # Run every crate's tests, doctests included.
-test:
+test: fetch
 	#!/usr/bin/env bash
 	set -euo pipefail
 	cargo test --workspace --all-targets --all-features --locked
@@ -71,8 +100,22 @@ nvidia:
 # beside that commit's, printing each change. Pass swole's options after the commit, and
 # Cargo's after `--`, such as `just bench main -- -p kodecs-rtmp`.
 [positional-arguments]
-bench *args:
-	nix develop .#bench --command swole bench "$@"
+bench *args: fetch
+	#!/usr/bin/env bash
+	set -euo pipefail
+	if [[ -n ${1:-} && $1 != -* ]]; then
+		base=$(git rev-parse --verify --end-of-options "$1^{commit}")
+		if git cat-file -e "$base:inputs.txt" 2>/dev/null; then
+			git show "$base:inputs.txt" | just fetch /dev/stdin
+		elif git cat-file -e "$base:kodecs-opus-harness" 2>/dev/null; then
+			# Before inputs.txt the baseline loaded libopus from its Nix shell.
+			libraries=$(nix develop "git+file:.?rev=$base&shallow=1" --command \
+				printenv KODECS_LIBOPUS_1_3_1 KODECS_LIBOPUS_1_6_1)
+			mapfile -t paths <<< "$libraries"
+			export KODECS_LIBOPUS_1_3_1="${paths[0]}" KODECS_LIBOPUS_1_6_1="${paths[1]}"
+		fi
+	fi
+	exec nix develop .#bench --command swole bench "$@"
 
 # Prove kodecs-h264's parsers and the spike's kernel contracts with Verus, in the flake's .#verus
 # shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
@@ -93,7 +136,7 @@ verify:
 ci: check test verify
 
 # Fix what the checks can fix themselves.
-fix:
+fix: fetch
 	cargo clippy --fix --allow-staged --allow-dirty --workspace --all-targets --all-features
 	cargo shear --fix
 	cargo sort --workspace
@@ -108,7 +151,7 @@ release:
 # `just fuzz --minimize amf0` shrinks its corpus. The .#fuzz shell supplies nightly Rust
 # and cargo-fuzz (install both on Windows). `just test` replays regressions on stable.
 [positional-arguments]
-fuzz *args:
+fuzz *args: fetch
 	#!/usr/bin/env bash
 	set -euo pipefail
 	action=run
@@ -171,8 +214,5 @@ fuzz *args:
 	# A crate's checked-in test streams seed it too, so a cold cache starts from valid input.
 	if [[ "$action" == run && -d $crate/tests/data ]]; then
 		corpora+=("$crate"/tests/data)
-	fi
-	if [[ "$action" == run && "$target" == differential && -d $dir/corpus/stream ]]; then
-		corpora+=("$dir"/corpus/stream)
 	fi
 	exec "${fuzz_command[@]}" "$action" --fuzz-dir "$dir" "$target" "${corpora[@]}" "$@"

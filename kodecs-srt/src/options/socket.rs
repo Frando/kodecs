@@ -9,12 +9,6 @@ pub struct SocketOptions {
 	pub receiver: Receiver,
 }
 
-impl SocketOptions {
-	pub fn new() -> Valid<Self> {
-		Self::default().try_validate().unwrap()
-	}
-}
-
 impl Validation for SocketOptions {
 	type Error = OptionsError;
 
@@ -28,8 +22,8 @@ impl Validation for SocketOptions {
 	}
 }
 
-impl CompositeValidation for SocketOptions {
-	fn is_valid_composite(&self) -> Result<(), <Self as Validation>::Error> {
+impl SocketOptions {
+	fn is_valid_composite(&self) -> Result<(), OptionsError> {
 		// There is a restriction that the receiver buffer size (SRTO_RCVBUF) must not be greater than
 		// SRTO_FC (#700). Therefore, it is recommended to set the value of SRTO_FC first, and then the
 		// value of SRTO_RCVBUF.
@@ -67,136 +61,46 @@ impl CompositeValidation for SocketOptions {
 	}
 }
 
-impl OptionsOf<Connect> for SocketOptions {
-	fn set_options(&mut self, value: Connect) {
-		self.connect = value;
-	}
-}
-
-impl OptionsOf<Session> for SocketOptions {
-	fn set_options(&mut self, value: Session) {
-		self.session = value;
-	}
-}
-
-impl OptionsOf<Encryption> for SocketOptions {
-	fn set_options(&mut self, value: Encryption) {
-		self.encryption = value;
-	}
-}
-
-impl OptionsOf<Sender> for SocketOptions {
-	fn set_options(&mut self, value: Sender) {
-		self.sender = value;
-	}
-}
-
-impl OptionsOf<Receiver> for SocketOptions {
-	fn set_options(&mut self, value: Receiver) {
-		self.receiver = value;
-	}
-}
-
 #[cfg(test)]
 mod test {
-	use std::time::Duration;
-
 	use super::*;
 
-	use assert_matches::assert_matches;
+	/// Options with these buffers and a 1500-byte MSS over a 10,000-packet flow window.
+	fn buffers(udp_recv: u64, udp_send: u64) -> SocketOptions {
+		let mut options = SocketOptions::default();
+		options.connect.udp_recv_buffer_size = ByteCount(udp_recv);
+		options.connect.udp_send_buffer_size = ByteCount(udp_send);
+		options.session.max_segment_size = PacketSize(1500);
+		options.sender.flow_control_window_size = PacketCount(10_000);
+		options
+	}
 
 	#[test]
-	fn test() -> Result<(), OptionsError> {
-		let _ = SocketOptions::new()
-			.with(Connect {
-				timeout: Duration::from_secs(1),
-				..Default::default()
-			})?
-			.with(Session {
-				peer_idle_timeout: Duration::from_secs(20),
-				..Default::default()
-			})?
-			.with(Encryption {
-				key_size: KeySize::AES192,
-				passphrase: Some(Passphrase::try_from("this is a passphrase".to_string())?),
-				..Default::default()
-			})?
-			.with(Sender {
-				buffer_size: ByteCount(1000000),
-				..Default::default()
-			})?
-			.with(Receiver {
-				buffer_size: ByteCount(1000000),
-				..Default::default()
-			})?;
-
-		let _ = SocketOptions {
-			connect: Connect {
-				timeout: Duration::from_secs(1),
-				..Default::default()
-			},
-			session: Session {
-				peer_idle_timeout: Duration::from_secs(20),
-				..Default::default()
-			},
-			encryption: Encryption {
-				key_size: KeySize::AES192,
-				passphrase: Some(Passphrase::try_from("this is a passphrase".to_string())?),
-				..Default::default()
-			},
-			sender: Sender {
-				buffer_size: ByteCount(1000000),
-				..Default::default()
-			},
-			receiver: Receiver {
-				buffer_size: ByteCount(1000000),
-				..Default::default()
-			},
-		}
-		.try_validate()?;
-
+	fn udp_buffers_fit_the_flow_window() {
+		let window = 1500 * 10_000;
+		assert_eq!(buffers(window, window).is_valid(), Ok(()));
 		assert_eq!(
-			SocketOptions::new().set(|op| {
-				op.connect.udp_recv_buffer_size = ByteCount(1500 * 10_000 + 1);
-				op.session.max_segment_size = PacketSize(1500);
-				op.sender.flow_control_window_size = PacketCount(10_000);
-			}),
+			buffers(window + 1, window).is_valid(),
 			Err(OptionsError::UdpReceiveBufferTooLarge {
-				udp_buffer: ByteCount(1500 * 10_000 + 1),
+				udp_buffer: ByteCount(window + 1),
 				max_segment: PacketSize(1500),
 				flow_control_window: PacketCount(10_000),
 			})
 		);
-		assert_matches!(
-			SocketOptions::new().set(|op| {
-				op.connect.udp_recv_buffer_size = ByteCount(1500 * 10_000);
-				op.session.max_segment_size = PacketSize(1500);
-				op.sender.flow_control_window_size = PacketCount(10_000);
-			}),
-			Ok(_)
-		);
-
 		assert_eq!(
-			SocketOptions::new().set(|op| {
-				op.connect.udp_send_buffer_size = ByteCount(1500 * 10_000 + 1);
-				op.session.max_segment_size = PacketSize(1500);
-				op.sender.flow_control_window_size = PacketCount(10_000);
-			}),
+			buffers(window, window + 1).is_valid(),
 			Err(OptionsError::UdpSenderBufferTooLarge {
-				udp_buffer: ByteCount(1500 * 10_000 + 1),
+				udp_buffer: ByteCount(window + 1),
 				max_segment: PacketSize(1500),
 				flow_control_window: PacketCount(10_000),
 			})
 		);
-		assert_matches!(
-			SocketOptions::new().set(|op| {
-				op.connect.udp_send_buffer_size = ByteCount(1500 * 10_000);
-				op.session.max_segment_size = PacketSize(1500);
-				op.sender.flow_control_window_size = PacketCount(10_000);
-			}),
-			Ok(_)
-		);
+	}
 
-		Ok(())
+	/// libsrt's default sender buffer, which holds a keyframe rather than wedging behind it.
+	#[test]
+	fn default_send_buffer_is_libsrts() {
+		let settings = crate::settings::ConnInitSettings::try_from(SocketOptions::default()).unwrap();
+		assert_eq!(settings.send_buffer_size, PacketCount(8192));
 	}
 }

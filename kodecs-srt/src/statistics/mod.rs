@@ -29,6 +29,12 @@ pub struct SocketStatistics {
 
 	pub rx_ack2_errors: i64,
 
+	/// Datagrams that did not parse as SRT packets.
+	pub rx_parse_errors: u64,
+	/// Packets from another address or for another socket id, and control packets a live
+	/// connection has no use for, all ignored.
+	pub rx_unsolicited: u64,
+
 	/// The total number of sent DATA packets, including retransmissions ([tx_retransmit_data](#tx_retransmit_data)).
 	//
 	//  TODO: Should we do this too?

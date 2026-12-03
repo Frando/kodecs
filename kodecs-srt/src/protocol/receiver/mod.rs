@@ -21,7 +21,7 @@ use crate::{
 };
 
 #[derive(Debug, Eq, PartialEq)]
-pub enum DataPacketError {
+pub(crate) enum DataPacketError {
 	SequenceDiscrepancy,
 	// "Dropping packet {}, receive buffer full"
 	BufferFull {
@@ -47,21 +47,21 @@ pub enum DataPacketError {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub enum DataPacketAction {
+pub(crate) enum DataPacketAction {
 	Received { lrsn: SeqNumber, recovered: bool },
 	ReceivedWithLoss(CompressedLossList),
 	ReceivedWithLightAck { light_ack: SeqNumber, recovered: bool },
 }
 
 #[derive(Debug)]
-pub struct Receiver {
+pub(crate) struct Receiver {
 	pub arq: AutomaticRepeatRequestAlgorithm,
 	pub decryption: Decryption,
 	max_payload_size: usize,
 }
 
 impl Receiver {
-	pub fn new(settings: ConnectionSettings) -> Self {
+	pub(crate) fn new(settings: ConnectionSettings) -> Self {
 		Self {
 			arq: AutomaticRepeatRequestAlgorithm::new(
 				settings.socket_start_time,
@@ -75,16 +75,16 @@ impl Receiver {
 		}
 	}
 
-	pub fn is_flushed(&self) -> bool {
+	pub(crate) fn is_flushed(&self) -> bool {
 		self.arq.is_flushed()
 	}
 
-	pub fn rx_acknowledged_time(&self) -> Duration {
+	pub(crate) fn rx_acknowledged_time(&self) -> Duration {
 		self.arq.rx_acknowledged_time()
 	}
 }
 
-pub struct ReceiverContext<'a> {
+pub(crate) struct ReceiverContext<'a> {
 	timers: &'a mut Timers,
 	output: &'a mut Output,
 	stats: &'a mut SocketStatistics,
@@ -92,7 +92,7 @@ pub struct ReceiverContext<'a> {
 }
 
 impl<'a> ReceiverContext<'a> {
-	pub fn new(
+	pub(crate) fn new(
 		timers: &'a mut Timers,
 		output: &'a mut Output,
 		stats: &'a mut SocketStatistics,
@@ -106,14 +106,14 @@ impl<'a> ReceiverContext<'a> {
 		}
 	}
 
-	pub fn synchronize_clock(&mut self, now: Instant, ts: TimeStamp) {
+	pub(crate) fn synchronize_clock(&mut self, now: Instant, ts: TimeStamp) {
 		if let Some(_adjustment) = self.receiver.arq.synchronize_clock(now, ts) {
 			//self.debug("clock sync", now, &adjustment);
 			self.stats.rx_clock_adjustments += 1;
 		}
 	}
 
-	pub fn handle_data_packet(&mut self, now: Instant, data: DataPacket) -> Result<(), DataPacketError> {
+	pub(crate) fn handle_data_packet(&mut self, now: Instant, data: DataPacket) -> Result<(), DataPacketError> {
 		use Acknowledgement::*;
 		use ControlTypes::*;
 		let bytes = data.wire_size() as u64;
@@ -186,7 +186,7 @@ impl<'a> ReceiverContext<'a> {
 		Ok(())
 	}
 
-	pub fn handle_ack2_packet(&mut self, now: Instant, seq_num: FullAckSeqNumber) {
+	pub(crate) fn handle_ack2_packet(&mut self, now: Instant, seq_num: FullAckSeqNumber) {
 		self.stats.rx_ack2 += 1;
 		let rtt = self.receiver.arq.handle_ack2_packet(now, seq_num);
 		if let Some(rtt) = rtt {
@@ -196,13 +196,13 @@ impl<'a> ReceiverContext<'a> {
 		}
 	}
 
-	pub fn handle_drop_request(&mut self, now: Instant, drop: RangeInclusive<SeqNumber>) {
+	pub(crate) fn handle_drop_request(&mut self, now: Instant, drop: RangeInclusive<SeqNumber>) {
 		let range = *drop.start()..*drop.end() + 1;
 		self.receiver.arq.handle_drop_request(now, range);
 		self.stats.record_receiver_drops(self.receiver.arq.permanent_drops());
 	}
 
-	pub fn on_full_ack_event(&mut self, now: Instant) {
+	pub(crate) fn on_full_ack_event(&mut self, now: Instant) {
 		if let Some(ack) = self.receiver.arq.on_full_ack_event(now) {
 			// Pack the ACK packet with RTT, RTT Variance, and flow window size (available
 			// receiver buffer size).
@@ -210,7 +210,7 @@ impl<'a> ReceiverContext<'a> {
 		}
 	}
 
-	pub fn on_nak_event(&mut self, now: Instant) {
+	pub(crate) fn on_nak_event(&mut self, now: Instant) {
 		if let Some(loss_list) = self.receiver.arq.on_nak_event(now) {
 			self.output.send_control(now, ControlTypes::Nak(loss_list));
 		}
@@ -218,7 +218,7 @@ impl<'a> ReceiverContext<'a> {
 
 	/// Takes the peer's new keys and acknowledges them. Keys that fail to unwrap go
 	/// unacknowledged, so the peer keeps announcing them.
-	pub fn handle_key_refresh_request(&mut self, now: Instant, keying_material: KeyingMaterialMessage) {
+	pub(crate) fn handle_key_refresh_request(&mut self, now: Instant, keying_material: KeyingMaterialMessage) {
 		if let Ok(response) = self.receiver.decryption.refresh_key_material(keying_material) {
 			self.output.send_control(
 				now,
@@ -227,18 +227,8 @@ impl<'a> ReceiverContext<'a> {
 		}
 	}
 
-	pub fn on_close_timeout(&mut self, _now: Instant) {
+	pub(crate) fn on_close_timeout(&mut self, _now: Instant) {
 		//self.debug("timed out", now, &self.receiver.arq);
 		self.receiver.arq.clear()
-	}
-}
-
-impl DataPacketAction {
-	pub fn is_recovered(&self) -> bool {
-		use DataPacketAction::*;
-		match self {
-			Received { recovered, .. } | ReceivedWithLightAck { recovered, .. } => *recovered,
-			ReceivedWithLoss(_) => false,
-		}
 	}
 }

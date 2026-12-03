@@ -3,7 +3,7 @@ use std::{convert::TryInto, time::Duration};
 use crate::packet::TimeSpan;
 
 #[derive(Debug, Eq, PartialEq, Clone, Copy)]
-pub struct Rtt {
+pub(crate) struct Rtt {
 	mean: TimeSpan,
 	variance: TimeSpan,
 }
@@ -18,11 +18,11 @@ impl Default for Rtt {
 }
 
 impl Rtt {
-	pub fn new(mean: TimeSpan, variance: TimeSpan) -> Self {
+	pub(crate) fn new(mean: TimeSpan, variance: TimeSpan) -> Self {
 		Self { mean, variance }
 	}
 
-	pub fn update(&mut self, rtt: TimeSpan) {
+	pub(crate) fn update(&mut self, rtt: TimeSpan) {
 		self.mean = TimeSpan::from_micros(((self.mean.as_micros() as i64 * 7 + rtt.as_micros() as i64) / 8) as i32);
 		self.variance = TimeSpan::from_micros(
 			((self.variance.as_micros() as i64 * 3 + (self.mean.as_micros() as i64 - rtt.as_micros() as i64).abs()) / 4)
@@ -30,19 +30,19 @@ impl Rtt {
 		);
 	}
 
-	pub fn mean(&self) -> TimeSpan {
+	pub(crate) fn mean(&self) -> TimeSpan {
 		self.mean
 	}
 
-	pub fn variance(&self) -> TimeSpan {
+	pub(crate) fn variance(&self) -> TimeSpan {
 		self.variance
 	}
 
-	pub fn mean_as_duration(&self) -> Duration {
+	pub(crate) fn mean_as_duration(&self) -> Duration {
 		Duration::from_micros(self.mean.as_micros().try_into().unwrap())
 	}
 
-	pub fn variance_as_duration(&self) -> Duration {
+	pub(crate) fn variance_as_duration(&self) -> Duration {
 		Duration::from_micros(self.variance.as_micros().try_into().unwrap())
 	}
 }

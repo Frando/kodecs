@@ -5,7 +5,7 @@ use std::{
 	str::FromStr,
 };
 
-pub use crate::packet::{RejectReason, ServerRejectReason};
+pub use crate::packet::control::{CoreRejectReason, RejectReason, ServerRejectReason};
 
 // See https://datatracker.ietf.org/doc/html/draft-sharabayko-srt-00#appendix-B
 #[derive(Debug, PartialEq, Eq)]

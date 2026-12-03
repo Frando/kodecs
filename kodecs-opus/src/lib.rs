@@ -12,11 +12,17 @@ mod encoder;
 mod error;
 mod multistream;
 pub mod packet;
-#[cfg(test)]
-mod spike;
+mod safe;
 
 pub use encoder::{Application, Encoder, Signal};
-pub use error::Error;
+pub use safe::Error;
+
+/// Temporary access to the staged packet parser for the C reference harness.
+#[cfg(feature = "unstable")]
+#[doc(hidden)]
+pub mod unstable {
+	pub use crate::safe::packet;
+}
 pub use multistream::{Decoder, Mapping};
 
 // The transpiled C below is unlinted, so it stays as upstream wrote it.

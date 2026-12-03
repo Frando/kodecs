@@ -20,10 +20,9 @@ pub enum PlayStartValue {
 /// An event that a server session can raise
 #[derive(Debug, PartialEq, Clone)]
 pub enum ServerSessionEvent {
-	/// The client is changing the maximum size of the RTMP chunks they will be sending
-	ClientChunkSizeChanged { new_chunk_size: u32 },
-
-	/// The client is requesting a connection on the specified RTMP application name.
+	/// The client is requesting a connection on the specified RTMP application name,
+	/// exactly as the `connect` command sent it. A trailing `/` is kept, so
+	/// `rtmp://host/demo//cam` (app `demo/`) differs from `rtmp://host/demo/cam` (app `demo`).
 	/// `tc_url` is the URL the client dialed as it reported it in `tcUrl`, when it
 	/// sent one. `caps_ex` is the enhanced-RTMP `capsEx` capability bitmask the
 	/// client advertised in its `connect` command object (0 if absent). The FourCC
@@ -36,13 +35,6 @@ pub enum ServerSessionEvent {
 		caps_ex: u32,
 		video_fourccs: FourCcSupport,
 		audio_fourccs: FourCcSupport,
-	},
-
-	/// The client is requesting a stream key be released for use.
-	ReleaseStreamRequested {
-		request_id: u32,
-		app_name: String,
-		stream_key: String,
 	},
 
 	/// The client is requesting the ability to publish on the specified stream key,

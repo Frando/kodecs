@@ -9,26 +9,26 @@ use super::*;
 
 #[derive(Debug, Clone)]
 pub struct ConnInitSettings {
-	pub local_sockid: SocketId,
-	pub send_latency: Duration,
-	pub recv_latency: Duration,
-	pub peer_idle_timeout: Duration,
-	pub bandwidth: options::LiveBandwidthMode,
-	pub statistics_interval: Duration,
-	pub too_late_packet_drop: bool,
+	pub(crate) local_sockid: SocketId,
+	pub(crate) send_latency: Duration,
+	pub(crate) recv_latency: Duration,
+	pub(crate) peer_idle_timeout: Duration,
+	pub(crate) bandwidth: options::LiveBandwidthMode,
+	pub(crate) statistics_interval: Duration,
+	pub(crate) too_late_packet_drop: bool,
 	/// Receive buffer size in packets
-	pub recv_buffer_size: options::PacketCount,
+	pub(crate) recv_buffer_size: options::PacketCount,
 	/// Size of the send buffer, in packets
-	pub send_buffer_size: options::PacketCount,
+	pub(crate) send_buffer_size: options::PacketCount,
 	/// The MSS the handshake advertises: the largest IP packet, headers included, as libsrt's
 	/// `SRTO_MSS`. The connection uses the smaller of its own and the peer's.
-	pub max_segment_size: options::PacketSize,
+	pub(crate) max_segment_size: options::PacketSize,
 	/// The largest payload this side puts in a data packet, if the MSS leaves room for it.
-	pub max_payload_size: options::PacketSize,
-	pub max_flow_size: options::PacketCount,
+	pub(crate) max_payload_size: options::PacketSize,
+	pub(crate) max_flow_size: options::PacketCount,
 	/// The passphrase, if connections are encrypted.
-	pub key_settings: Option<KeySettings>,
-	pub key_refresh: KeyMaterialRefreshSettings,
+	pub(crate) key_settings: Option<KeySettings>,
+	pub(crate) key_refresh: KeyMaterialRefreshSettings,
 }
 
 impl Default for ConnInitSettings {
@@ -38,7 +38,7 @@ impl Default for ConnInitSettings {
 }
 
 impl ConnInitSettings {
-	pub fn copy_randomize(&self) -> ConnInitSettings {
+	pub(crate) fn copy_randomize(&self) -> ConnInitSettings {
 		ConnInitSettings {
 			local_sockid: random(),
 			..self.clone()

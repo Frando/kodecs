@@ -1,4 +1,4 @@
-use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
+use byteorder::{BigEndian, ReadBytesExt};
 use bytes::Bytes;
 use std::io::Cursor;
 
@@ -12,11 +12,7 @@ pub fn serialize(size: u32) -> Result<Bytes, MessageSerializationError> {
 		return Err(MessageSerializationError::InvalidChunkSize);
 	}
 
-	let mut cursor = Cursor::new(Vec::new());
-	cursor.write_u32::<BigEndian>(size)?;
-
-	let bytes = Bytes::from(cursor.into_inner());
-	Ok(bytes)
+	Ok(Bytes::copy_from_slice(&size.to_be_bytes()))
 }
 
 pub fn deserialize(data: Bytes) -> Result<RtmpMessage, MessageDeserializationError> {

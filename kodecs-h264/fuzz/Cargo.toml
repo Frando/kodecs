@@ -12,13 +12,6 @@ kodecs-h264 = { path = ".." }
 libfuzzer-sys = "0.4"
 
 [[bin]]
-name = "differential"
-path = "fuzz_targets/differential.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "stream"
 path = "fuzz_targets/stream.rs"
 test = false

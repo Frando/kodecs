@@ -4,7 +4,7 @@
 use vstd::prelude::*;
 
 use super::bits::{Error, unescape};
-use super::nal::Nalu;
+use super::nal::{Nalu, NaluType};
 use super::pps::Pps;
 use super::slice::SliceHeader;
 use super::sps::Sps;
@@ -20,7 +20,7 @@ pub enum Unit {
 	/// A slice, whose header parsed against the parameter sets it names.
 	Slice(SliceHeader),
 	/// Another NAL unit type, unparsed.
-	Other(u8),
+	Other(NaluType),
 }
 
 /// The parameter sets a stream has sent, by id.
@@ -116,8 +116,8 @@ impl Parser {
 	fn parse_unit(&mut self, nal: Nalu, raw_bytes: usize) -> Result<Unit, Error> {
 		let header = nal.header;
 		let rbsp = unescape(nal.payload, self.max_bytes)?;
-		match header.unit_type {
-			7 => {
+		match header.type_ {
+			NaluType::Sps => {
 				let sps = Sps::from_rbsp(rbsp.as_slice())?;
 				let id = sps.id;
 				self.reparse_pps(&sps);
@@ -125,7 +125,7 @@ impl Parser {
 				self.max_bytes = self.framing_budget();
 				Ok(Unit::Sps(id))
 			}
-			8 => {
+			NaluType::Pps => {
 				let (id, sps_id) = Pps::ids(rbsp.as_slice())?;
 				let pps = match &self.sps[sps_id as usize] {
 					Some(sps) if raw_bytes > sps.limits.max_nal_bytes => return Err(Error::Budget),
@@ -137,8 +137,12 @@ impl Parser {
 			}
 			// Data partitioning (Extended profile) and the MVC and SVC extensions, whose
 			// headers start differently: refused before reading a PPS id they don't hold there.
-			2 | 3 | 4 | 20 | 21 => Err(Error::Unsupported),
-			1 | 5 => {
+			NaluType::SliceDpa
+			| NaluType::SliceDpb
+			| NaluType::SliceDpc
+			| NaluType::SliceExt
+			| NaluType::SliceDepth => Err(Error::Unsupported),
+			NaluType::Slice | NaluType::SliceIdr => {
 				let pps_id = SliceHeader::pps_id(rbsp.as_slice())?;
 				let pps = match &self.pps[pps_id as usize] {
 					Some((_, pps)) => pps,

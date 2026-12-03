@@ -1,0 +1,245 @@
+//! The parsers on inputs chosen to hit each budget, scope, and boundary rule.
+
+/// A length-prefixed sample can keep padding that the Annex B delimiter would consume.
+#[test]
+fn transport_padding() {
+	use kodecs_h264::{Error, Nalu, NaluType, Parser, Sps, Unit};
+
+	let stream = include_bytes!("data/seq_64x64_pattern_5f.h264");
+	let mut remaining = stream.as_slice();
+	let mut parser = Parser::new(stream.len());
+	while let Some(nal) = Nalu::next(&mut remaining, parser.max_nal_bytes()).unwrap() {
+		if nal.header.type_ == NaluType::Sps {
+			let mut padded = vec![(nal.header.ref_idc << 5) | 7];
+			padded.extend_from_slice(nal.payload);
+			let plain = Sps::parse(&padded, stream.len()).unwrap();
+			padded.extend_from_slice(&[0; 8]);
+			assert_eq!(Sps::parse(&padded, stream.len()), Ok(plain.clone()));
+			assert_eq!(parser.parse(&padded), Ok(Unit::Sps(plain.id)));
+			assert_eq!(parser.sps(plain.id), Some(&plain));
+			assert_eq!(parser.parse(&[0; 8]), Err(Error::Range));
+			return;
+		}
+	}
+	panic!("fixture must contain an SPS");
+}
+
+/// Recovery-point SEI payloads have an explicit byte length and can end at their last bit.
+#[test]
+fn sei_payload_boundary() {
+	use kodecs_h264::{BitReader, Error};
+
+	let mut reader = BitReader::new(&[0b0010_0000]).unwrap();
+	assert_eq!(reader.read_ue(), Ok(3));
+	assert_eq!(reader.skip_bits(4), Err(Error::Eof));
+	assert_eq!(reader.read_bits(3), Ok(0));
+	assert_eq!(reader.read_bit(), Err(Error::Eof));
+}
+
+/// moq-mux's field-coded 320x240 SPS and short-VUI 1280x720 SPS, both complete NALs.
+#[test]
+fn catalog_and_decoder_admission() {
+	use kodecs_h264::{Error, Level, Parser, Profile, SpsMetadata, Timing};
+	let field = [
+		0x67, 0xf4, 0x00, 0x15, 0x91, 0x9d, 0x02, 0x82, 0x1f, 0x89, 0xc0, 0x44, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00,
+		0x00, 0x03, 0x00, 0xca, 0x7c, 0x50, 0xaa, 0x80,
+	];
+	let short = [
+		0x67, 0x42, 0xc0, 0x1f, 0xda, 0x01, 0x40, 0x16, 0xe9, 0xb8, 0x08, 0x08, 0x0a, 0x00, 0x00, 0x07, 0xd0, 0x00,
+		0x01, 0xd4, 0xc0, 0x80,
+	];
+	let mut parser = Parser::new(field.len());
+	let meta = SpsMetadata::parse(&field, field.len()).unwrap();
+	assert_eq!((meta.width, meta.height, meta.frame_mbs_only), (320, 240, false));
+	let vui = meta.vui.unwrap().unwrap();
+	assert_eq!(
+		vui.timing,
+		Some(Timing {
+			num_units_in_tick: 1,
+			time_scale: 50,
+			fixed_frame_rate: true
+		})
+	);
+	assert_eq!(parser.parse(&field), Err(Error::Unsupported));
+	let meta = SpsMetadata::parse(&short, short.len()).unwrap();
+	assert_eq!(
+		(meta.profile, meta.constraint_flags, meta.level),
+		(Profile::Baseline, 0xc0, Level::L3_1)
+	);
+	assert_eq!((meta.width, meta.height, meta.frame_mbs_only), (1280, 720, true));
+	assert!(meta.vui.is_err());
+	assert!(parser.parse(&short).is_err());
+	assert!(parser.sps(meta.id).is_none());
+	assert_eq!(parser.max_nal_bytes(), field.len());
+
+	let mut missing_flag = short[..9].to_vec();
+	missing_flag[8] &= !7;
+	let meta = SpsMetadata::parse(&missing_flag, short.len()).unwrap();
+	assert_eq!((meta.width, meta.height, meta.vui), (1280, 720, Err(Error::Eof)));
+
+	for level in [Level::Unknown(0), Level::L1] {
+		let mut mislabeled = field;
+		mislabeled[3] = level.value();
+		let meta = SpsMetadata::parse(&mislabeled, mislabeled.len()).unwrap();
+		assert_eq!((meta.width, meta.height, meta.level), (320, 240, level));
+		assert!(meta.vui.unwrap().unwrap().timing.is_some());
+	}
+
+	// An invalid escape after the valid prefix also leaves its catalog fields intact.
+	let mut damaged = short[..12].to_vec();
+	damaged.extend([0, 0, 3, 4]);
+	let meta = SpsMetadata::parse(&damaged, damaged.len()).unwrap();
+	assert_eq!((meta.width, meta.height), (1280, 720));
+	assert_eq!(meta.vui, Err(Error::Range));
+	damaged.pop(); // A terminal escape leaves an SPS RBSP ending in zero.
+	let meta = SpsMetadata::parse(&damaged, damaged.len()).unwrap();
+	assert_eq!((meta.width, meta.height), (1280, 720));
+	assert!(meta.vui.is_err());
+	// No VUI was signalled in this 16x16 SPS, but its trailing data is damaged.
+	let absent = [0x67, 66, 0, 10, 0xda, 0x79, 0, 0, 3, 4];
+	let meta = SpsMetadata::parse(&absent, absent.len()).unwrap();
+	assert_eq!((meta.width, meta.height, meta.vui), (16, 16, Err(Error::Range)));
+	assert!(SpsMetadata::parse(&short[..4], short.len()).is_err());
+}
+
+#[test]
+fn raw_budget_counts_padding_and_excludes_delimiters() {
+	use kodecs_h264::{Error, Nalu, NaluType, Parser, Sps, SpsMetadata, Unit, unescape};
+	let nal = [6, 0x80, 0, 0];
+	assert_eq!(Parser::new(4).parse(&nal), Ok(Unit::Other(NaluType::Sei)));
+	assert_eq!(Parser::new(3).parse(&nal), Err(Error::Budget));
+	assert_eq!(Sps::parse(&nal, 3), Err(Error::Budget));
+	assert_eq!(SpsMetadata::parse(&nal, 3), Err(Error::Budget));
+	assert_eq!(unescape(&nal, 3), Err(Error::Budget));
+
+	// Include the leading zero and the two padding bytes, even with a second delimiter.
+	let stream = [0, 0, 0, 1, 6, 0x80, 0, 0, 0, 0, 1, 10];
+	let mut remaining = stream.as_slice();
+	let mut parser = Parser::new(5);
+	assert_eq!(parser.next(&mut remaining), Ok(Some(Unit::Other(NaluType::Sei))));
+	assert_eq!(parser.next(&mut remaining), Ok(Some(Unit::Other(NaluType::SeqEnd))));
+	assert_eq!(parser.next(&mut remaining), Ok(None));
+	for input in [&stream[..], &stream[..8], &[0; 20][..]] {
+		let mut remaining = input;
+		assert_eq!(Nalu::next(&mut remaining, 4), Err(Error::Budget));
+		assert!(remaining.is_empty());
+	}
+}
+
+#[test]
+fn sps_sets_the_budget_for_both_transports() {
+	use kodecs_h264::{Error, NaluType, Parser, Unit};
+	// High profile, level 1: MaxCPB 175 * cpbBrNalFactor 1500 / 8.
+	let sps = [
+		0x67, 0x64, 0x00, 0x0a, 0xac, 0xd9, 0x44, 0x26, 0xc0, 0x44, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x00, 0x03,
+		0x00, 0xca, 0x3c, 0x48, 0x96, 0x58,
+	];
+	let mut parser = Parser::new(100_000);
+	assert_eq!(parser.parse(&sps), Ok(Unit::Sps(0)));
+	assert_eq!(parser.max_nal_bytes(), 32_812);
+	let mut nal = vec![6];
+	nal.resize(parser.max_nal_bytes(), 0);
+	assert_eq!(parser.parse(&nal), Ok(Unit::Other(NaluType::Sei)));
+	nal.push(0);
+	assert_eq!(parser.parse(&nal), Err(Error::Budget));
+	let mut stream = vec![0, 0, 1];
+	stream.extend_from_slice(&nal);
+	assert_eq!(parser.next(&mut stream.as_slice()), Err(Error::Budget));
+	let mut small = Parser::new(sps.len());
+	assert_eq!(small.parse(&sps), Ok(Unit::Sps(0)));
+	assert_eq!(small.max_nal_bytes(), sps.len());
+}
+
+#[test]
+fn referenced_sps_selects_the_nal_limit() {
+	use kodecs_h264::{Error, Parser, Unit};
+	let mut parser = Parser::new(200_000);
+	// Two one-macroblock Baseline sequences, with matching SPS and PPS ids.
+	let high = [0x67, 66, 0, 40, 0xda, 0x79];
+	let low = [0x67, 66, 0, 10, 0x56, 0x9e, 0x40];
+	assert_eq!(parser.parse(&high), Ok(Unit::Sps(0)));
+	assert_eq!(parser.parse(&low), Ok(Unit::Sps(1)));
+	assert_eq!(parser.parse(&[0x68, 0xce, 0x38, 0x80]), Ok(Unit::Pps(0)));
+	assert_eq!(parser.parse(&[0x68, 0x48, 0xe3, 0x88]), Ok(Unit::Pps(1)));
+	for (id, header) in [(0, &[0x65, 0xb8, 0x4e][..]), (1, &[0x65, 0xb4, 0x13, 0x80][..])] {
+		let mut nal = header.to_vec();
+		nal.resize(100_000, 0);
+		let mut framed = vec![0, 0, 1];
+		framed.extend(&nal);
+		for unit in [
+			parser.parse(&nal),
+			parser.next(&mut framed.as_slice()).map(Option::unwrap),
+		] {
+			if id == 0 {
+				assert!(matches!(unit, Ok(Unit::Slice(s)) if s.pps_id == id));
+			} else {
+				assert_eq!(unit, Err(Error::Budget));
+			}
+		}
+	}
+	let mut replaced = high;
+	replaced[3] = 10;
+	assert_eq!(parser.parse(&replaced), Ok(Unit::Sps(0)));
+	assert_eq!(parser.max_nal_bytes(), 26_250);
+}
+
+#[test]
+fn escape_preserves_final_cabac_words() {
+	use kodecs_h264::{Nalu, escape, unescape};
+	let rbsp = [0x80, 0, 0, 0, 0];
+	let mut stream = vec![0, 0, 1, 0x65];
+	escape(&rbsp, &mut stream);
+	assert_eq!(&stream[4..], &[0x80, 0, 0, 3, 0, 0, 3]);
+	let nal = Nalu::next(&mut stream.as_slice(), stream.len()).unwrap().unwrap();
+	assert_eq!(unescape(nal.payload, stream.len()).unwrap(), rbsp);
+}
+
+#[test]
+fn parameter_set_headers() {
+	use kodecs_h264::{Error, Nalu};
+	for header in [7, 8] {
+		assert_eq!(Nalu::new(&[header], 1), Err(Error::Range));
+		for reference in 1..=3 {
+			assert!(Nalu::new(&[header | reference << 5], 1).is_ok());
+		}
+	}
+}
+
+/// Every value has a variant, and each reads back as the value it came from.
+#[test]
+fn enums_keep_every_value() {
+	use kodecs_h264::{Level, NaluType, Profile};
+	for value in 0..=u8::MAX {
+		assert_eq!(NaluType::new(value).value(), value & 0x1f);
+		assert_eq!(Profile::new(value).value(), value);
+		assert_eq!(Level::new(value).value(), value);
+	}
+}
+
+#[test]
+fn level_1b_signaling() {
+	use kodecs_h264::{Error, Level, Limits, Profile};
+	for profile in [Profile::Baseline, Profile::Main, Profile::Extended] {
+		assert_eq!(Limits::new(profile, false, Level::L1B), Err(Error::Range));
+		assert_eq!(Limits::new(profile, true, Level::L1_1).unwrap().max_nal_bytes, 52_500);
+	}
+	assert_eq!(
+		Limits::new(Profile::High, false, Level::L1B).unwrap().max_nal_bytes,
+		65_625
+	);
+}
+
+#[test]
+fn vui_motion_vector_bounds() {
+	use kodecs_h264::{Error, Sps};
+	// One Baseline macroblock with both VUI denominators set to 16.
+	// Horizontal 16, vertical 16.
+	let nal = [0x67, 0x42, 0x0, 0xa, 0xfb, 0xd0, 0xc, 0x22, 0x11, 0x8, 0x84, 0x78];
+	assert!(Sps::parse(&nal, nal.len()).is_ok());
+	// Horizontal 17, vertical 16.
+	let nal = [0x67, 0x42, 0x0, 0xa, 0xfb, 0xd0, 0xc, 0x22, 0x11, 0x9, 0x04, 0x78];
+	assert_eq!(Sps::parse(&nal, nal.len()), Err(Error::Range));
+	// Horizontal 16, vertical 17.
+	let nal = [0x67, 0x42, 0x0, 0xa, 0xfb, 0xd0, 0xc, 0x22, 0x11, 0x8, 0x84, 0xb8];
+	assert_eq!(Sps::parse(&nal, nal.len()), Err(Error::Range));
+}

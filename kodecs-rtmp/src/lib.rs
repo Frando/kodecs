@@ -30,8 +30,8 @@
 //! - [`ec5935a9`](https://github.com/KallDrexx/rust-media-libs/commit/ec5935a97005c7f8a4e75590b95445758a57cccd)
 //!   changes connection IDs only in an example we do not vendor.
 //! - [`4508e466`](https://github.com/KallDrexx/rust-media-libs/commit/4508e4663798a470fcb9f087983c72199c8ca475)
-//!   fixes short reads/writes. `chunk_io::serializer::add_message_payload`
-//!   already uses `write_all`; AMF0's borrowed decoder requires the entire
+//!   fixes short reads/writes. The chunk serializer appends whole slices.
+//!   AMF0's borrowed decoder requires the entire
 //!   string/property name via checked slice splitting, with truncation tests.
 //!   Its remaining changes are reference cleanup or unvendored examples/tools.
 //! - [`bac6a385`](https://github.com/KallDrexx/rust-media-libs/commit/bac6a3857f056671113169bcb4db0aeff4177951)
@@ -44,19 +44,12 @@
 //! published advisories for rml_rtmp or rml_amf0 on that date. Upstream has had
 //! no commits since the checked head.
 #![deny(clippy::disallowed_methods, clippy::disallowed_types)]
-#![expect(
-	clippy::new_without_default,
-	clippy::len_without_is_empty,
-	reason = "adding `Default` or `is_empty` grows the published API; quest/m1/kodecs-rtmp-trim.md decides it"
-)]
 
 pub mod amf0;
 
 #[cfg(test)]
 #[macro_use]
 mod test_utils {
-	#[macro_use]
-	pub mod assert_vec_match_macro;
 	#[macro_use]
 	pub mod assert_vec_contains_macro;
 }
