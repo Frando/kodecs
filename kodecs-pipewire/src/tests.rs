@@ -353,7 +353,7 @@ fn video_stream_negotiates_and_flows() {
 		.unwrap();
 	let _sink = listen(&sink, "sink")
 		.process({
-			let (received, mainloop) = (received.clone(), mainloop.downgrade());
+			let received = received.clone();
 			move |stream, _| {
 				let Some(mut buffer) = stream.dequeue_buffer() else {
 					return;
@@ -362,7 +362,6 @@ fn video_stream_negotiates_and_flows() {
 				let size = data.chunk().size() as usize;
 				let bytes = &data.data().expect("mapped buffer")[..size];
 				received.set(Some((size, bytes[0], bytes.iter().all(|&b| b == bytes[0]))));
-				mainloop.upgrade().unwrap().quit();
 			}
 		})
 		.register()
@@ -404,12 +403,18 @@ fn video_stream_negotiates_and_flows() {
 
 	// With no session manager, link the streams once both expose their ports, and bind
 	// the source node to enumerate its formats as moq-video's camera path does. Then act
-	// as the source's frame clock, triggering a cycle every frame interval.
+	// as the source's frame clock, triggering a cycle every frame interval until a frame
+	// arrives and the enumerated formats are back.
 	let offers = Rc::new(RefCell::new(Vec::new()));
 	let linked = RefCell::new(None);
 	let clock = mainloop.loop_().add_timer({
 		let (source, sink, offers) = (source.downgrade(), sink.downgrade(), offers.clone());
+		let (received, mainloop) = (received.clone(), mainloop.downgrade());
 		move |_| {
+			if received.get().is_some() && !offers.borrow().is_empty() {
+				mainloop.upgrade().unwrap().quit();
+				return;
+			}
 			let (source, sink) = (source.upgrade().unwrap(), sink.upgrade().unwrap());
 			let paused = |stream: &StreamRc| matches!(stream.state(), StreamState::Paused | StreamState::Streaming);
 			if linked.borrow().is_none() && paused(&source) && paused(&sink) {

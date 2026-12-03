@@ -330,8 +330,9 @@ impl<'a> ProxyListenerLocalBuilder<'a> {
 		unsafe extern "C" fn proxy_error(data: *mut c_void, seq: i32, res: i32, message: *const c_char) {
 			unsafe {
 				let callbacks = (data as *mut ListenerLocalCallbacks).as_ref().unwrap();
-				let message = CStr::from_ptr(message).to_str().unwrap();
-				callbacks.error.as_ref().unwrap()(seq, res, message);
+				// The daemon sends this text, so it need not be UTF-8.
+				let message = CStr::from_ptr(message).to_string_lossy();
+				callbacks.error.as_ref().unwrap()(seq, res, &message);
 			}
 		}
 

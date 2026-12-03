@@ -116,10 +116,14 @@ impl<T: 'static> Receiver<T> {
 
 impl<T: 'static> Drop for Receiver<T> {
 	fn drop(&mut self) {
-		if let Ok(mut channel) = self.channel.lock() {
-			channel.closed = true;
-			channel.queue.clear();
-		}
+		// Drop undelivered messages after unlocking, since their destructors may send.
+		let _undelivered = match self.channel.lock() {
+			Ok(mut channel) => {
+				channel.closed = true;
+				std::mem::take(&mut channel.queue)
+			}
+			Err(_) => return,
+		};
 	}
 }
 

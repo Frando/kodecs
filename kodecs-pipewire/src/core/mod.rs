@@ -143,23 +143,6 @@ impl Core {
 
 		Proxy::new(ptr).downcast().map_err(|(_, e)| e)
 	}
-
-	/// Destroy the object on the remote server represented by the provided proxy.
-	///
-	/// The proxy will be destroyed alongside the server side resource, as it is no longer needed.
-	pub fn destroy_object<P: ProxyT>(&self, proxy: P) -> Result<AsyncSeq, Error> {
-		let res = unsafe {
-			spa_interface_call_method!(
-				self.as_raw_ptr(),
-				crate::sys::pw_core_methods,
-				destroy,
-				proxy.upcast_ref().as_ptr() as *mut c_void
-			)
-		};
-
-		let res = SpaResult::from_c(res).into_async_result()?;
-		Ok(res)
-	}
 }
 
 #[derive(Default)]
@@ -328,8 +311,9 @@ impl<'a> ListenerLocalBuilder<'a> {
 		unsafe extern "C" fn core_events_error(data: *mut c_void, id: u32, seq: i32, res: i32, message: *const c_char) {
 			unsafe {
 				let callbacks = (data as *mut ListenerLocalCallbacks).as_ref().unwrap();
-				let message = CStr::from_ptr(message).to_str().unwrap();
-				callbacks.error.as_ref().unwrap()(id, seq, res, message);
+				// The daemon sends this text, so it need not be UTF-8.
+				let message = CStr::from_ptr(message).to_string_lossy();
+				callbacks.error.as_ref().unwrap()(id, seq, res, &message);
 			}
 		}
 

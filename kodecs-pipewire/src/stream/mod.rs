@@ -298,12 +298,15 @@ impl Stream {
 	}
 
 	pub fn set_control(&self, id: u32, values: &[f32]) -> Result<(), Error> {
+		// PipeWire's debug log reads `values[0]` even when resetting with no values.
+		let reset = [0.0];
+		let storage = if values.is_empty() { &reset[..] } else { values };
 		let r = unsafe {
 			(crate::loaded().pw_stream_set_control)(
 				self.as_raw_ptr(),
 				id,
 				values.len() as u32,
-				values.as_ptr() as *mut f32,
+				storage.as_ptr() as *mut f32,
 				// Further `id, n_values, values` triples follow until a zero id.
 				0 as std::ffi::c_uint,
 			)
