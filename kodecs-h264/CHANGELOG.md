@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.2.1](https://github.com/moq-dev/kodecs/compare/kodecs-h264-v0.2.0...kodecs-h264-v0.2.1) - 2026-12-03
+
+### Other
+
+- document parameter set eviction in MIGRATE
+- note parameter set eviction under Unreleased
+- evict a parameter set whose replacement fails to parse
+
+### Fixed
+
+- `Parser` drops the stored SPS or PPS whose id a refused replacement names, so its
+  slices fail with `Error::Missing` instead of using a stale set. A PPS survives its SPS
+  being dropped and re-parses when the SPS returns.
+
 ## [0.2.0]
 
 ### Changed
