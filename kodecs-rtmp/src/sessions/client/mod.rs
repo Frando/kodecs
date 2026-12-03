@@ -18,7 +18,7 @@ use self::outstanding_transaction::{OutstandingTransaction, TransactionPurpose};
 use super::PublishMode;
 use super::connection::{Connection, Session};
 use crate::amf0::{Amf0Value, Value, Values};
-#[cfg(test)]
+#[cfg(any(test, feature = "fuzz"))]
 use crate::chunk_io::ChunkDeserializer;
 use crate::chunk_io::Packet;
 use crate::messages::{Amf0Message, MessagePayload};
@@ -137,7 +137,7 @@ impl ClientSession {
 	/// The chunk decoder fed by `handle_input`, for the fuzz target's bounds check.
 	#[cfg(any(test, feature = "fuzz"))]
 	pub(crate) fn deserializer(&self) -> &ChunkDeserializer {
-		&self.deserializer
+		&self.connection.deserializer
 	}
 
 	/// Takes in any number of bytes from the peer and processes them.  Any resulting responses or

@@ -15,9 +15,11 @@ use self::outstanding_requests::OutstandingRequest;
 use self::session_state::SessionState;
 use super::connection::{Connection, Session};
 use crate::amf0::{Amf0Value, Value, Values};
-use crate::chunk_io::Packet;
+#[cfg(any(test, feature = "fuzz"))]
+use crate::chunk_io::ChunkDeserializer;
 #[cfg(test)]
-use crate::chunk_io::{ChunkDeserializer, ChunkSerializer};
+use crate::chunk_io::ChunkSerializer;
+use crate::chunk_io::Packet;
 use crate::messages::{Amf0Message, MessagePayload};
 use crate::messages::{PeerBandwidthLimitType, RtmpMessage, UserControlEvent};
 use crate::sessions::StreamMetadata;
@@ -220,7 +222,7 @@ impl ServerSession {
 	/// The chunk decoder fed by `handle_input`, for the fuzz target's bounds check.
 	#[cfg(any(test, feature = "fuzz"))]
 	pub(crate) fn deserializer(&self) -> &ChunkDeserializer {
-		&self.deserializer
+		&self.connection.deserializer
 	}
 
 	/// Takes in bytes that are encoding RTMP chunks and returns any responses or events that can
