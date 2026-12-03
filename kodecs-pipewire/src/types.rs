@@ -47,23 +47,23 @@ macro_rules! object_type {
 }
 
 object_type![
-    // Id, API version
-    (Client, PW_VERSION_CLIENT),
-    (ClientEndpoint, PW_VERSION_CLIENT_ENDPOINT),
-    (ClientNode, PW_VERSION_CLIENT_NODE),
-    (ClientSession, PW_VERSION_CLIENT_SESSION),
-    (Core, PW_VERSION_CORE),
-    (Device, PW_VERSION_DEVICE),
-    (Endpoint, PW_VERSION_ENDPOINT),
-    (EndpointLink, PW_VERSION_ENDPOINT_LINK),
-    (EndpointStream, PW_VERSION_ENDPOINT_STREAM),
-    (Factory, PW_VERSION_FACTORY),
-    (Link, PW_VERSION_LINK),
-    (Metadata, PW_VERSION_METADATA),
-    (Module, PW_VERSION_MODULE),
-    (Node, PW_VERSION_NODE),
-    (Port, PW_VERSION_PORT),
-    (Profiler, PW_VERSION_PROFILER),
-    (Registry, PW_VERSION_REGISTRY),
-    (Session, PW_VERSION_SESSION)
+	// Id, API version
+	(Client, PW_VERSION_CLIENT),
+	(ClientEndpoint, PW_VERSION_CLIENT_ENDPOINT),
+	(ClientNode, PW_VERSION_CLIENT_NODE),
+	(ClientSession, PW_VERSION_CLIENT_SESSION),
+	(Core, PW_VERSION_CORE),
+	(Device, PW_VERSION_DEVICE),
+	(Endpoint, PW_VERSION_ENDPOINT),
+	(EndpointLink, PW_VERSION_ENDPOINT_LINK),
+	(EndpointStream, PW_VERSION_ENDPOINT_STREAM),
+	(Factory, PW_VERSION_FACTORY),
+	(Link, PW_VERSION_LINK),
+	(Metadata, PW_VERSION_METADATA),
+	(Module, PW_VERSION_MODULE),
+	(Node, PW_VERSION_NODE),
+	(Port, PW_VERSION_PORT),
+	(Profiler, PW_VERSION_PROFILER),
+	(Registry, PW_VERSION_REGISTRY),
+	(Session, PW_VERSION_SESSION)
 ];

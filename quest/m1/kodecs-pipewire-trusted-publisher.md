@@ -18,7 +18,3 @@ The crate lands with a `[[package]]` entry for `kodecs-pipewire` setting
   publisher (repository `moq-dev/kodecs`, workflow `release.yml`, environment
   `publish`) and verify it on the crate's Settings page. Then remove the
   `release = false` entry so the workflow can publish subsequent versions.
-
-## Required
-
-- [Runtime-loaded PipeWire crate (kodecs-pipewire)](/quest/m1/kodecs-pipewire/README.md) - complete crate must land first

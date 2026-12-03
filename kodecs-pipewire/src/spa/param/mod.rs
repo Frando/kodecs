@@ -59,3 +59,43 @@ impl ParamType {
 		self.0
 	}
 }
+
+bitflags::bitflags! {
+	/// Access to a parameter an object advertises.
+	#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+	pub struct ParamInfoFlags: u32 {
+		/// The serial changes whenever the parameter does.
+		const SERIAL = 1 << 0;
+		/// The parameter can be enumerated.
+		const READ = 1 << 1;
+		/// The parameter can be set.
+		const WRITE = 1 << 2;
+		/// The parameter can be enumerated and set.
+		const READWRITE = Self::READ.bits() | Self::WRITE.bits();
+	}
+}
+
+/// A parameter an object advertises.
+#[repr(transparent)]
+pub struct ParamInfo(crate::spa::sys::spa_param_info);
+
+impl ParamInfo {
+	/// The parameter's type.
+	pub fn id(&self) -> ParamType {
+		ParamType::from_raw(self.0.id)
+	}
+
+	/// The access the object grants.
+	pub fn flags(&self) -> ParamInfoFlags {
+		ParamInfoFlags::from_bits_truncate(self.0.flags)
+	}
+}
+
+impl std::fmt::Debug for ParamInfo {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("ParamInfo")
+			.field("id", &self.id())
+			.field("flags", &self.flags())
+			.finish()
+	}
+}

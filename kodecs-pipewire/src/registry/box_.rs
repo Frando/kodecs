@@ -14,47 +14,44 @@ use super::Registry;
 /// For an explanation of these, see [Smart pointers to PipeWire objects](crate#smart-pointers-to-pipewire-objects).
 #[derive(Debug)]
 pub struct RegistryBox<'c> {
-    ptr: ptr::NonNull<pw_sys::pw_registry>,
-    core: PhantomData<&'c Core>,
+	ptr: ptr::NonNull<crate::sys::pw_registry>,
+	core: PhantomData<&'c Core>,
 }
 
 impl<'c> RegistryBox<'c> {
-    /// Create a `RegistryBox` by taking ownership of a raw `pw_registry`.
-    ///
-    /// # Safety
-    /// The provided pointer must point to a valid, well aligned [`pw_registry`](`pw_sys::pw_registry`).
-    ///
-    /// The raw registry must not be manually destroyed or moved, as the new [`RegistryBox`] takes
-    /// ownership of it.
-    ///
-    /// The lifetime of the returned box is unbounded. The caller is responsible to make sure
-    /// that the core used with this registry outlives the registry.
-    pub unsafe fn from_raw(ptr: ptr::NonNull<pw_sys::pw_registry>) -> Self {
-        Self {
-            ptr,
-            core: PhantomData,
-        }
-    }
+	/// Create a `RegistryBox` by taking ownership of a raw `pw_registry`.
+	///
+	/// # Safety
+	/// The provided pointer must point to a valid, well aligned [`pw_registry`](`crate::sys::pw_registry`).
+	///
+	/// The raw registry must not be manually destroyed or moved, as the new [`RegistryBox`] takes
+	/// ownership of it.
+	///
+	/// The lifetime of the returned box is unbounded. The caller is responsible to make sure
+	/// that the core used with this registry outlives the registry.
+	pub unsafe fn from_raw(ptr: ptr::NonNull<crate::sys::pw_registry>) -> Self {
+		Self { ptr, core: PhantomData }
+	}
 }
 
 impl<'c> std::ops::Deref for RegistryBox<'c> {
-    type Target = Registry;
+	type Target = Registry;
 
-    fn deref(&self) -> &Self::Target {
-        unsafe { self.ptr.cast::<Registry>().as_ref() }
-    }
+	fn deref(&self) -> &Self::Target {
+		unsafe { self.ptr.cast::<Registry>().as_ref() }
+	}
 }
 
 impl<'c> AsRef<Registry> for RegistryBox<'c> {
-    fn as_ref(&self) -> &Registry {
-        self.deref()
-    }
+	fn as_ref(&self) -> &Registry {
+		self.deref()
+	}
 }
 
 impl<'c> Drop for RegistryBox<'c> {
-    fn drop(&mut self) {
-        unsafe {
-            pw_sys::pw_proxy_destroy(self.as_raw_ptr().cast());
-        }
-    }
+	fn drop(&mut self) {
+		unsafe {
+			crate::loaded().pw_proxy_destroy(self.as_raw_ptr().cast());
+		}
+	}
 }

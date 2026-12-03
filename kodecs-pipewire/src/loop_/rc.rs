@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 use std::{
-    ops::Deref,
-    ptr,
-    rc::{Rc, Weak},
+	ops::Deref,
+	ptr,
+	rc::{Rc, Weak},
 };
 
 use super::{Loop, LoopBox};
@@ -20,7 +20,7 @@ pub unsafe trait IsLoopRc: Clone + AsRef<Loop> + 'static {}
 
 #[derive(Debug)]
 struct LoopRcInner {
-    loop_: LoopBox,
+	loop_: LoopBox,
 }
 
 /// Reference counting smart pointer providing shared ownership of a PipeWire [loop](super).
@@ -31,37 +31,39 @@ struct LoopRcInner {
 /// For an explanation of these, see [Smart pointers to PipeWire objects](crate#smart-pointers-to-pipewire-objects).
 #[derive(Clone, Debug)]
 pub struct LoopRc {
-    inner: Rc<LoopRcInner>,
+	inner: Rc<LoopRcInner>,
 }
 
 impl LoopRc {
-    /// Create a new [`LoopRc`].
-    pub fn new(properties: Option<&spa::utils::dict::DictRef>) -> Result<Self, Error> {
-        let loop_ = LoopBox::new(properties)?;
+	/// Create a new [`LoopRc`].
+	pub fn new(properties: Option<&crate::spa::utils::dict::DictRef>) -> Result<Self, Error> {
+		let loop_ = LoopBox::new(properties)?;
 
-        Ok(Self {
-            inner: Rc::new(LoopRcInner { loop_ }),
-        })
-    }
+		Ok(Self {
+			inner: Rc::new(LoopRcInner { loop_ }),
+		})
+	}
 
-    /// Create a new [`LoopRc`] from a raw [`pw_loop`](`pw_sys::pw_loop`), taking ownership of it.
-    ///
-    /// # Safety
-    /// The provided pointer must point to a valid, well aligned [`pw_loop`](`pw_sys::pw_loop`).
-    ///
-    /// The raw loop should not be manually destroyed or moved, as the new [`LoopRc`] takes ownership of it.
-    pub unsafe fn from_raw(ptr: ptr::NonNull<pw_sys::pw_loop>) -> Self {
-        let loop_ = LoopBox::from_raw(ptr);
+	/// Create a new [`LoopRc`] from a raw [`pw_loop`](`crate::sys::pw_loop`), taking ownership of it.
+	///
+	/// # Safety
+	/// The provided pointer must point to a valid, well aligned [`pw_loop`](`crate::sys::pw_loop`).
+	///
+	/// The raw loop should not be manually destroyed or moved, as the new [`LoopRc`] takes ownership of it.
+	pub unsafe fn from_raw(ptr: ptr::NonNull<crate::sys::pw_loop>) -> Self {
+		unsafe {
+			let loop_ = LoopBox::from_raw(ptr);
 
-        Self {
-            inner: Rc::new(LoopRcInner { loop_ }),
-        }
-    }
+			Self {
+				inner: Rc::new(LoopRcInner { loop_ }),
+			}
+		}
+	}
 
-    pub fn downgrade(&self) -> LoopWeak {
-        let weak = Rc::downgrade(&self.inner);
-        LoopWeak { weak }
-    }
+	pub fn downgrade(&self) -> LoopWeak {
+		let weak = Rc::downgrade(&self.inner);
+		LoopWeak { weak }
+	}
 }
 
 // Safety: The inner pw_loop is guaranteed to remain valid while any clone of the `LoopRc` is held,
@@ -69,28 +71,28 @@ impl LoopRc {
 unsafe impl IsLoopRc for LoopRc {}
 
 impl Deref for LoopRc {
-    type Target = Loop;
+	type Target = Loop;
 
-    fn deref(&self) -> &Self::Target {
-        self.inner.loop_.deref()
-    }
+	fn deref(&self) -> &Self::Target {
+		self.inner.loop_.deref()
+	}
 }
 
 impl std::convert::AsRef<Loop> for LoopRc {
-    fn as_ref(&self) -> &Loop {
-        self.deref()
-    }
+	fn as_ref(&self) -> &Loop {
+		self.deref()
+	}
 }
 
 /// Non-owning reference to a [loop](super) managed by [`LoopRc`].
 ///
 /// The loop can be accessed by calling [`upgrade`](Self::upgrade).
 pub struct LoopWeak {
-    weak: Weak<LoopRcInner>,
+	weak: Weak<LoopRcInner>,
 }
 
 impl LoopWeak {
-    pub fn upgrade(&self) -> Option<LoopRc> {
-        self.weak.upgrade().map(|inner| LoopRc { inner })
-    }
+	pub fn upgrade(&self) -> Option<LoopRc> {
+		self.weak.upgrade().map(|inner| LoopRc { inner })
+	}
 }
