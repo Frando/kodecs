@@ -49,8 +49,7 @@ updating the 2026-11-24 safety bar:
   the published safe API).
 - ✅ Landed [kodecs-opus-harness](/kodecs-opus-harness/README.md) as-is
   ([moq-dev/kodecs#19](https://github.com/moq-dev/kodecs/pull/19)), and drop
-  its losing spikes and `opus-pure` dependency in
-  [decoder-core](/quest/m1/opus-safe/decoder-core.md), marking
+  its losing spikes and `opus-pure` dependency when porting the shared core, marking
   [CANDIDATES.md](/kodecs-opus-harness/CANDIDATES.md) as historical with the
   chosen path (c) rollout (rejected: reworking PR #19 to trim them before
   merging).

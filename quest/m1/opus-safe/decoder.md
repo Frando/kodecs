@@ -32,8 +32,8 @@ still needs until [encoder](/quest/m1/opus-safe/encoder.md) finishes.
   and swole benchmark comparison against C 1.6.1 in the PR body.
 - Delete c2rust decoder-only files no longer referenced by the c2rust 1.3.1
   encoder, and delete the entire temporary `#[doc(hidden)]` staging module
-  added by [decoder-core](/quest/m1/opus-safe/decoder-core.md),
-  [decoder-celt](/quest/m1/opus-safe/decoder-celt.md), and
+  introduced with the shared core and extended by
+  [decoder-celt](/quest/m1/opus-safe/decoder-celt.md) and
   [decoder-silk](/quest/m1/opus-safe/decoder-silk.md).
 - Update user-facing docs (`kodecs-opus/src/lib.rs`, `kodecs-opus/README.md`,
   and `kodecs-opus/Cargo.toml`'s description) to accurately state that

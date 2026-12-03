@@ -7,10 +7,9 @@
 use kodecs_opus_harness::stream::SPECS;
 use kodecs_opus_harness::{Diff, Implementation, Pattern, Version, decode, vectors};
 
-/// Each candidate against the release it ports, plus libopus 1.6.1 against 1.3.1 for scale.
-const PAIRS: [(Implementation, Version); 3] = [
-	(Implementation::KodecsOpus, Implementation::KodecsOpus.reference()),
-	(Implementation::OpusPure, Implementation::OpusPure.reference()),
+/// Kodecs Opus against its reference, and a comparison of the two C releases.
+const PAIRS: [(Implementation, Version); 2] = [
+	(Implementation::KodecsOpus, Version::V1_3_1),
 	(Implementation::Libopus(Version::V1_6_1), Version::V1_3_1),
 ];
 
