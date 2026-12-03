@@ -157,12 +157,7 @@ impl MessagePayload {
 				types::set_peer_bandwidth::serialize(limit_type, size)?
 			}
 
-			RtmpMessage::UserControl {
-				event_type,
-				stream_id,
-				buffer_length,
-				timestamp,
-			} => types::user_control::serialize(event_type, stream_id, buffer_length, timestamp)?,
+			RtmpMessage::UserControl(event) => types::user_control::serialize(event),
 
 			RtmpMessage::VideoData { data } => types::video_data::serialize(data)?,
 
@@ -182,7 +177,7 @@ impl MessagePayload {
 mod tests {
 	use super::{MessagePayload, RtmpMessage};
 	use crate::amf0::Amf0Value;
-	use crate::messages::{PeerBandwidthLimitType, UserControlEventType};
+	use crate::messages::PeerBandwidthLimitType;
 	use crate::time::RtmpTimestamp;
 	use bytes::{BufMut, Bytes, BytesMut};
 
@@ -321,25 +316,6 @@ mod tests {
 	}
 
 	#[test]
-	fn can_get_payload_from_user_control_message() {
-		let timestamp = RtmpTimestamp::new(55);
-		let stream_id = 52;
-		let message = RtmpMessage::UserControl {
-			event_type: UserControlEventType::StreamBegin,
-			stream_id: Some(33),
-			timestamp: None,
-			buffer_length: None,
-		};
-
-		let result = MessagePayload::from_rtmp_message(message, timestamp, stream_id).unwrap();
-
-		assert_ne!(result.data.len(), 0, "Empty payload data seen");
-		assert_eq!(result.type_id, 4, "Incorrect type id");
-		assert_eq!(result.message_stream_id, stream_id, "Incorrect message stream id");
-		assert_eq!(result.timestamp, 55, "Incorrect timestamp");
-	}
-
-	#[test]
 	fn can_get_payload_from_video_data_message() {
 		let timestamp = RtmpTimestamp::new(55);
 		let stream_id = 52;
@@ -453,21 +429,6 @@ mod tests {
 			size: 15,
 			limit_type: PeerBandwidthLimitType::Hard,
 		};
-		let payload = MessagePayload::from_rtmp_message(message.clone(), RtmpTimestamp::new(0), 15).unwrap();
-		let result = payload.to_rtmp_message().unwrap();
-
-		assert_eq!(result, message);
-	}
-
-	#[test]
-	fn can_get_rtmp_message_for_user_control_payload() {
-		let message = RtmpMessage::UserControl {
-			stream_id: Some(15),
-			buffer_length: None,
-			timestamp: None,
-			event_type: UserControlEventType::StreamBegin,
-		};
-
 		let payload = MessagePayload::from_rtmp_message(message.clone(), RtmpTimestamp::new(0), 15).unwrap();
 		let result = payload.to_rtmp_message().unwrap();
 

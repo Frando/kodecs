@@ -46,3 +46,38 @@ bind `video_fourccs` and `audio_fourccs` in the match arm. Both fields are
 The video info map takes precedence over the legacy `fourCcList`. The audio
 capabilities come only from the audio info map. The `caps_ex` field contains
 the server's Enhanced RTMP bitmask and defaults to zero.
+
+### Timestamp ordering
+
+Replace ordering operators and trait-based comparisons on `RtmpTimestamp`
+with `left.cmp_adjacent(right)` for timestamps known to be within
+2<sup>31</sup> - 1 milliseconds of each other. Wrap a raw operand with
+`RtmpTimestamp::new(raw)`. For example, replace `left < right` with a match
+that handles `Some(Ordering::Less)`, the other orderings, and `None` for an
+ambiguous half-cycle separation (0x8000_0000 milliseconds).
+
+For chronological sorting across a wider span, reconstruct a linear
+timeline using stream context. For numeric ordering of the encoded
+values, sort by `timestamp.value`.
+
+### Typed user-control events
+
+Import `kodecs_rtmp::messages::UserControlEvent` in place of
+`UserControlEventType`. Construct `RtmpMessage::UserControl(event)` with the
+fields required by that event, and match on the inner variant to read them.
+
+```rust
+use kodecs_rtmp::messages::{RtmpMessage, UserControlEvent};
+use kodecs_rtmp::time::RtmpTimestamp;
+
+let message = RtmpMessage::UserControl(UserControlEvent::PingRequest(RtmpTimestamp::new(0)));
+if let RtmpMessage::UserControl(UserControlEvent::PingRequest(timestamp)) = message {
+    assert_eq!(timestamp.value, 0);
+}
+```
+
+`StreamBegin`, `StreamEof`, `StreamDry`, `StreamIsRecorded`, `BufferEmpty`, and
+`BufferReady` each take a stream ID. `SetBufferLength { stream_id, buffer_length }`
+takes the stream ID and the buffer length in milliseconds. `PingRequest` and
+`PingResponse` each take an `RtmpTimestamp`. Explicit zero values are valid and
+the wire encoding is unchanged.
