@@ -235,49 +235,33 @@ pub struct Nalu<'a> {
 
 impl<'a> Nalu<'a> {
 	/// A NAL unit already split from its stream: `nal` opens with the header. Trailing zero
-	/// bytes, which belong to the stream (7.4.2, B.2), are left out.
+	/// bytes, which belong to the stream (7.4.2, B.2), are left out, as is anything after the
+	/// header of an end of sequence or bitstream.
 	pub fn new(nal: &'a [u8]) -> Result<Self> {
 		let end = nal.iter().rposition(|&byte| byte != 0).map_or(0, |last| last + 1);
-		let nal = &nal[..end];
+		let header = NaluHeader::parse(&nal[..end])?;
+		let end = if header.is_end() { HEADER_LEN } else { end };
 		Ok(Self {
-			header: NaluHeader::parse(nal)?,
-			data: Cow::Borrowed(nal),
+			header,
+			data: Cow::Borrowed(&nal[..end]),
 		})
 	}
 
-	/// Finds the next Annex B NAL unit at or after the cursor and moves the cursor to its header.
-	/// A unit whose header is invalid is skipped, so an error means the stream holds no more.
+	/// Finds the next Annex B NAL unit at or after the cursor and moves the cursor past it.
+	/// An empty unit or one whose header is invalid is skipped, so an error means the stream
+	/// holds no more.
 	pub fn next(cursor: &mut Cursor<&'a [u8]>) -> Result<Self> {
 		let stream: &'a [u8] = cursor.get_ref();
+		let pos = usize::try_from(cursor.position()).map_err(|_| Error::NoStartCode)?;
+		let mut rest = stream.get(pos..).ok_or(Error::NoStartCode)?;
 		loop {
-			let pos = usize::try_from(cursor.position()).map_err(|_| Error::NoStartCode)?;
-			let rest = stream.get(pos..).ok_or(Error::NoStartCode)?;
-			let found = find_start_code(rest).ok_or(Error::NoStartCode)?;
-
-			let header_at = pos + found + 3;
-			cursor.set_position(header_at as u64);
-
-			let after = &stream[header_at..];
-			let Ok(header) = NaluHeader::parse(after) else {
-				continue;
-			};
-
-			// The NAL unit runs to the next start code, less any trailing_zero_8bits before it.
-			let mut size = find_start_code(after).unwrap_or(after.len());
-			while size > 0 && after[size - 1] == 0 {
-				size -= 1;
+			// Without a budget the splitter's only error, `Budget`, cannot happen.
+			let unit = kodecs_h264::split_annex_b(&mut rest, usize::MAX);
+			cursor.set_position((stream.len() - rest.len()) as u64);
+			let unit = unit.ok().flatten().ok_or(Error::NoStartCode)?;
+			if let Ok(nalu) = Self::new(unit) {
+				return Ok(nalu);
 			}
-			if header.is_end() {
-				size = HEADER_LEN;
-			}
-			if size < HEADER_LEN {
-				continue;
-			}
-
-			return Ok(Self {
-				header,
-				data: Cow::Borrowed(&after[..size]),
-			});
 		}
 	}
 
@@ -300,10 +284,6 @@ impl AsRef<[u8]> for Nalu<'_> {
 	fn as_ref(&self) -> &[u8] {
 		&self.data
 	}
-}
-
-fn find_start_code(data: &[u8]) -> Option<usize> {
-	data.windows(3).position(|window| window == [0, 0, 1])
 }
 
 #[cfg(test)]
@@ -378,6 +358,20 @@ mod tests {
 		assert_eq!(sps.header.type_, NaluType::Sps);
 		assert_eq!(sps.payload(), [3]);
 		assert_eq!(Nalu::next(&mut cursor).unwrap_err(), Error::NoStartCode);
+	}
+
+	/// An empty unit between start codes is skipped, and an end of sequence keeps only its
+	/// header.
+	#[test]
+	fn an_empty_unit_is_skipped() {
+		let stream = [0, 0, 1, 0, 0, 0, 1, 0x48, 0x01, 0, 0, 1, 0x42, 0x01, 3, 0, 0];
+		let mut cursor = Cursor::new(&stream[..]);
+		let end = Nalu::next(&mut cursor).unwrap();
+		assert_eq!(end.header.type_, NaluType::Eos);
+		assert_eq!(end.as_ref(), [0x48, 0x01]);
+		assert_eq!(Nalu::next(&mut cursor).unwrap().payload(), [3]);
+		assert_eq!(Nalu::next(&mut cursor).unwrap_err(), Error::NoStartCode);
+		assert_eq!(Nalu::new(&[0x48, 0x01, 7]).unwrap().as_ref(), [0x48, 0x01]);
 	}
 
 	#[test]

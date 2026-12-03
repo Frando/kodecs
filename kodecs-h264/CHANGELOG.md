@@ -5,7 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.2]
+
+### Added
+
+- `split_annex_b` splits the next unit off an Annex B stream, for a codec that parses its own
+  NAL unit header, such as kodecs-h265.
+
+### Changed
+
+- `Nalu::next` skips empty units and units whose header `Nalu::new` refuses, instead of
+  returning `Err(Range)` for them, so its error means the stream holds no more.
+  `Parser::next` skips empty units but still returns `Err(Range)` for a refused header, which
+  may have been a replacement parameter set, and its other per-unit parse errors. See
+  [MIGRATE.md](MIGRATE.md).
 
 ## [0.2.1](https://github.com/moq-dev/kodecs/compare/kodecs-h264-v0.2.0...kodecs-h264-v0.2.1) - 2026-12-03
 

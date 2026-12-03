@@ -4,7 +4,7 @@
 use vstd::prelude::*;
 
 use super::bits::{BitReader, Error, unescape, unescape_prefix};
-use super::nal::{Nalu, NaluType};
+use super::nal::{Nalu, NaluType, split_annex_b};
 use super::pps::Pps;
 use super::slice::SliceHeader;
 use super::sps::Sps;
@@ -90,13 +90,25 @@ impl Parser {
 		self.max_bytes
 	}
 
-	/// Frames and parses the next Annex B unit using the current stream budget.
+	/// Frames and parses the next Annex B unit using the current stream budget, skipping empty
+	/// units. A malformed header, which may have been a replacement parameter set, is an error
+	/// like the unit's other errors, with the stream already past it; a unit over the framing
+	/// budget empties it.
 	#[cfg_attr(verus_keep_ghost, verus_spec(requires old(self).wf(), ensures final(self).wf(),))]
 	pub fn next(&mut self, stream: &mut &[u8]) -> Result<Option<Unit>, Error> {
-		let before = stream.len();
-		match Nalu::next(stream, self.max_bytes)? {
-			Some(nal) => Ok(Some(self.parse_unit(nal, before - stream.len() - 3)?)),
-			None => Ok(None),
+		#[cfg_attr(verus_keep_ghost, verus_spec(invariant self.wf(), decreases stream.len(),))]
+		loop {
+			let before = stream.len();
+			let Some(raw) = split_annex_b(stream, self.max_bytes)? else {
+				return Ok(None);
+			};
+			if raw.is_empty() {
+				continue;
+			}
+			// The header's type bits are untrusted once it breaks the spec, so this evicts nothing.
+			let nal = Nalu::new(raw, self.max_bytes)?;
+			// The raw size counts leading zeros and trailing padding, not just the trimmed unit.
+			return Ok(Some(self.parse_unit(nal, before - stream.len() - 3)?));
 		}
 	}
 

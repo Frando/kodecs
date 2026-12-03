@@ -451,7 +451,7 @@ impl H264 {
 
 		loop {
 			let before = stream;
-			let Some(nalu) = Nalu::next(&mut stream, self.parser.max_nal_bytes()).context("frame a NAL unit")? else {
+			let Some(nalu) = next_nalu(&mut stream, self.parser.max_nal_bytes())? else {
 				break;
 			};
 			nalus += 1;
@@ -1762,12 +1762,38 @@ fn build_slice_param(
 	)))
 }
 
+/// Takes the next non-empty Annex B unit. Unlike `Nalu::next`, a header that breaks the spec is
+/// an error rather than skipped, since it may have been a replacement parameter set.
+fn next_nalu<'a>(stream: &mut &'a [u8], max_bytes: usize) -> anyhow::Result<Option<Nalu<'a>>> {
+	loop {
+		let Some(raw) = kodecs_h264::split_annex_b(stream, max_bytes).context("frame a NAL unit")? else {
+			return Ok(None);
+		};
+		if !raw.is_empty() {
+			return Ok(Some(Nalu::new(raw, max_bytes).context("parse a NAL unit header")?));
+		}
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use std::os::fd::OwnedFd;
 	use std::process::Command;
 
 	use super::*;
+
+	/// Empty units are skipped, but a header that breaks the spec fails even as
+	/// the last unit, where no later unit would trip the parser.
+	#[test]
+	fn a_malformed_header_is_an_error() {
+		// An empty unit, an access unit delimiter, then an SPS with nal_ref_idc 0 (7.4.1).
+		let bytes = [0, 0, 1, 0, 0, 0, 1, 0x09, 0x10, 0, 0, 0, 1, 0x07, 0x42, 0x00, 0x1e];
+		let mut stream = &bytes[..];
+		let nalu = next_nalu(&mut stream, usize::MAX).unwrap().expect("a unit");
+		assert_eq!(nalu.header.type_, NaluType::AuDelimiter);
+		assert!(next_nalu(&mut stream, usize::MAX).is_err());
+		assert!(next_nalu(&mut stream, usize::MAX).unwrap().is_none());
+	}
 
 	/// A 320x240 Main profile SPS at level 3, with MaxFrameNum 16.
 	fn progressive_sps() -> Sps {
