@@ -9,7 +9,7 @@ use std::{
 	time::Duration,
 };
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use bytes::Bytes;
 
@@ -791,7 +791,7 @@ mod duplex_connection {
 
 	#[test]
 	fn input_data_close() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut config = new_connection(start);
 		config.settings.init_seq_num = SeqNumber(2);
 		let mut connection = DuplexConnection::new(config);
@@ -866,7 +866,7 @@ mod duplex_connection {
 	/// A driver with no room for released data isn't woken by a message waiting for that room.
 	#[test]
 	fn a_full_driver_sleeps_through_a_waiting_message() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut sender = DuplexConnection::new(new_connection(start));
 		let mut receiver = DuplexConnection::new(new_connection(start));
 
@@ -886,7 +886,7 @@ mod duplex_connection {
 
 	#[test]
 	fn too_late_packet_drop() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut connection = DuplexConnection::new(new_connection(start));
 
 		let mut now = start;

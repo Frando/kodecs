@@ -1,6 +1,6 @@
 use std::{cmp::min, collections::VecDeque, convert::TryFrom, ops::Range, time::Duration};
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use bytes::{Bytes, BytesMut};
 
@@ -524,7 +524,7 @@ mod receive_buffer {
 	#[test]
 	fn not_ready_empty() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(3);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, true, init_seq_num, PacketCount(8192));
@@ -537,7 +537,7 @@ mod receive_buffer {
 	#[test]
 	fn multi_packet_message_not_ready() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, true, init_seq_num, PacketCount(8192));
@@ -567,7 +567,7 @@ mod receive_buffer {
 	#[test]
 	fn multi_packet_message_lost_last_packet() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(0);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, true, init_seq_num, PacketCount(8192));
@@ -622,7 +622,7 @@ mod receive_buffer {
 	#[test]
 	fn multi_packet_message_incomplete_transmission() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, true, init_seq_num, PacketCount(8192));
@@ -674,7 +674,7 @@ mod receive_buffer {
 	#[test]
 	fn single_packet_message_ready() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, true, init_seq_num, PacketCount(8192));
@@ -720,7 +720,7 @@ mod receive_buffer {
 	#[test]
 	fn push_packet_multi_packet_message_ready() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, true, init_seq_num, PacketCount(8192));
@@ -783,7 +783,7 @@ mod receive_buffer {
 	#[test]
 	fn prepare_loss_list() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 		let mean_rtt = TimeSpan::from_micros(10_000);
 
@@ -853,7 +853,7 @@ mod receive_buffer {
 		//  (2) on time
 
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(0);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, true, init_seq_num, PacketCount(8192));
@@ -903,7 +903,7 @@ mod receive_buffer {
 	#[test]
 	fn not_dropping_too_late_packets() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, false, init_seq_num, PacketCount(8192));
@@ -963,7 +963,7 @@ mod receive_buffer {
 	#[test]
 	fn drop_message() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 		let mean_rtt = TimeSpan::from_micros(10_000);
 
@@ -1023,7 +1023,7 @@ mod receive_buffer {
 
 	#[test]
 	fn drop_packets_across_the_wrap() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(SeqNumber::MAX - 2);
 		let mut buf = ReceiveBuffer::new(start, Duration::from_secs(2), true, init_seq_num, PacketCount(8192));
 
@@ -1051,7 +1051,7 @@ mod receive_buffer {
 	#[test]
 	fn buffer_sizing() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, true, init_seq_num, PacketCount(10));
@@ -1160,7 +1160,7 @@ mod receive_buffer {
 	#[test]
 	fn rx_acknowledged_time() {
 		let tsbpd = Duration::from_secs(2);
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 
 		let mut buf = ReceiveBuffer::new(start, tsbpd, true, init_seq_num, PacketCount(10));

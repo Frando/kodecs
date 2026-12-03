@@ -5,7 +5,7 @@ mod time;
 
 use std::{ops::RangeInclusive, time::Duration};
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use arq::AutomaticRepeatRequestAlgorithm;
 

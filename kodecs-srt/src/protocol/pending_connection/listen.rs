@@ -1,6 +1,6 @@
 use std::{convert::TryInto, net::SocketAddr};
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use crate::{packet::*, protocol::handshake::Handshake, settings::*};
 
@@ -24,7 +24,6 @@ pub struct ConclusionWaitState {
 	from: SocketAddr,
 	cookie: i32,
 	induction_response: Packet,
-	induction_time: Instant,
 }
 
 #[derive(Clone, Debug)]
@@ -61,21 +60,19 @@ pub(crate) fn induction_response(
 
 impl Listen {
 	/// A listener that has already answered an induction from `from` with `induction_response`,
-	/// carrying `cookie`, at `induction_time`, and now waits for the conclusion.
+	/// carrying `cookie`, and now waits for the conclusion.
 	pub(crate) fn concluding(
 		init_settings: ConnInitSettings,
 		enable_access_control: bool,
 		from: SocketAddr,
 		cookie: i32,
 		induction_response: Packet,
-		induction_time: Instant,
 	) -> Listen {
 		Listen {
 			state: ConclusionWait(ConclusionWaitState {
 				from,
 				cookie,
 				induction_response,
-				induction_time,
 			}),
 			init_settings,
 			enable_access_control,
@@ -98,8 +95,7 @@ impl Listen {
 		}
 	}
 
-	/// The connection's clock and first RTT come from when the conclusion arrived, not from how
-	/// long access control took.
+	/// The connection's clock starts when the conclusion arrived.
 	pub fn handle_access_control_response(&mut self, response: AccessControlResponse) -> ConnectionResult {
 		match self.state.clone() {
 			// TODO: something other than ExpectedHsReq
@@ -230,7 +226,6 @@ impl Listen {
 			now,
 			&mut self.init_settings,
 			state.from,
-			state.induction_time,
 			shake.clone(),
 			info,
 			key_settings,
@@ -317,7 +312,7 @@ mod test {
 	fn listen(access_control: bool) -> Listen {
 		let settings = ConnInitSettings::default();
 		let response = induction_response(&settings, TimeStamp::from_micros(0), test_induction(), COOKIE);
-		Listen::concluding(settings, access_control, conn_addr(), COOKIE, response, Instant::now())
+		Listen::concluding(settings, access_control, conn_addr(), COOKIE, response)
 	}
 
 	fn test_listen() -> Listen {
@@ -370,7 +365,7 @@ mod test {
 	fn correct() {
 		let mut l = test_listen();
 
-		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(test_conclusion()), conn_addr())));
+		let resp = l.handle_packet(Instant::ZERO, Ok((build_hs_pack(test_conclusion()), conn_addr())));
 		// make sure it returns hs_ext
 		assert_matches!(
 			resp,
@@ -403,7 +398,7 @@ mod test {
 			payload: Bytes::from(&b"asdf"[..]),
 		};
 		assert_matches!(
-			l.handle_packet(Instant::now(), Ok(( Packet::Data(dp.clone()), conn_addr()))),
+			l.handle_packet(Instant::ZERO, Ok(( Packet::Data(dp.clone()), conn_addr()))),
 			NotHandled(ConnectError::ControlExpected(d)) if d == dp
 		);
 	}
@@ -414,7 +409,7 @@ mod test {
 
 		let a2 = ControlTypes::Ack2(FullAckSeqNumber::new(random::<u32>() + 1).unwrap());
 		assert_matches!(
-			l.handle_packet(Instant::now(),
+			l.handle_packet(Instant::ZERO,
 				Ok((
 					Packet::Control(ControlPacket {
 						timestamp: TimeStamp::from_micros(0),
@@ -437,7 +432,7 @@ mod test {
 		let mut shake = test_induction();
 		shake.shake_type = ShakeType::Waveahand;
 		assert_matches!(
-			l.handle_packet(Instant::now(), Ok((
+			l.handle_packet(Instant::ZERO, Ok((
 				build_hs_pack(shake.clone()),
 				conn_addr()
 			))),
@@ -452,7 +447,7 @@ mod test {
 		let mut c = test_conclusion();
 		c.info = HandshakeVsInfo::V4(SocketType::Datagram);
 
-		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(c), conn_addr())));
+		let resp = l.handle_packet(Instant::ZERO, Ok((build_hs_pack(c), conn_addr())));
 
 		assert_matches!(resp, NotHandled(ConnectError::UnsupportedProtocolVersion(4)));
 	}
@@ -474,10 +469,10 @@ mod test {
 		};
 
 		let mut l = test_listen();
-		rogue(l.handle_packet(Instant::now(), Ok((build_hs_pack(c.clone()), conn_addr()))));
+		rogue(l.handle_packet(Instant::ZERO, Ok((build_hs_pack(c.clone()), conn_addr()))));
 
 		let mut l = listen(true);
-		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(c), conn_addr())));
+		let resp = l.handle_packet(Instant::ZERO, Ok((build_hs_pack(c), conn_addr())));
 		assert_matches!(resp, RequestAccess(_));
 		rogue(l.handle_access_control_response(AccessControlResponse::Accepted(None)));
 	}
@@ -486,7 +481,7 @@ mod test {
 	fn reject() {
 		let mut l = listen(true);
 
-		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(test_conclusion()), conn_addr())));
+		let resp = l.handle_packet(Instant::ZERO, Ok((build_hs_pack(test_conclusion()), conn_addr())));
 		assert_matches!(resp, RequestAccess(_));
 
 		let resp = l.handle_access_control_response(AccessControlResponse::Rejected(RejectReason::Server(
@@ -513,7 +508,7 @@ mod test {
 			..test_conclusion()
 		};
 
-		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(shake), conn_addr())));
+		let resp = l.handle_packet(Instant::ZERO, Ok((build_hs_pack(shake), conn_addr())));
 		assert_matches!(
 			resp,
 			Reject(
@@ -548,7 +543,7 @@ mod test {
 			}),
 			..test_conclusion()
 		};
-		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(shake), conn_addr())));
+		let resp = l.handle_packet(Instant::ZERO, Ok((build_hs_pack(shake), conn_addr())));
 		assert_matches!(resp, RequestAccess(_));
 		l.handle_access_control_response(AccessControlResponse::Accepted(accepted))
 	}
@@ -634,7 +629,7 @@ mod test {
 			..test_conclusion()
 		};
 
-		let resp = l.handle_packet(Instant::now(), Ok((build_hs_pack(shake), conn_addr())));
+		let resp = l.handle_packet(Instant::ZERO, Ok((build_hs_pack(shake), conn_addr())));
 		assert_matches!(
 			resp,
 			Reject(

@@ -1,6 +1,6 @@
 use std::{cmp::max, time::Duration};
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use crate::options::{ByteCount, DataRate, LiveBandwidthMode, PacketCount, PacketPeriod, PacketRate, Percent};
 
@@ -150,7 +150,7 @@ mod sender_congestion_control {
 		let data_rate = LiveBandwidthMode::Unlimited;
 
 		let ms = Duration::from_millis;
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut control = SenderCongestionControl::new(data_rate);
 
 		// initialize statistics
@@ -176,7 +176,7 @@ mod sender_congestion_control {
 		let mean_packet_size = 100_000;
 
 		let micros = Duration::from_micros;
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut control = SenderCongestionControl::new(data_rate);
 
 		// initialize statistics
@@ -200,7 +200,7 @@ mod sender_congestion_control {
 		let mean_packet_size = 100_000;
 
 		let micros = Duration::from_micros;
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut control = SenderCongestionControl::new(data_rate);
 
 		// initialize statistics
@@ -227,7 +227,7 @@ mod sender_congestion_control {
 		let mean_packet_size = 100_000;
 
 		let micros = Duration::from_micros;
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut control = SenderCongestionControl::new(data_rate);
 
 		// initialize statistics
@@ -254,7 +254,7 @@ mod sender_congestion_control {
 		let mean_packet_size = 100_000;
 
 		let micros = Duration::from_micros;
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut control = SenderCongestionControl::new(data_rate);
 
 		// initialize statistics

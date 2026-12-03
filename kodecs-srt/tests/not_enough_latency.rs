@@ -4,7 +4,7 @@ use rand::{SeedableRng, rngs::StdRng};
 use rand_distr::{Bernoulli, Normal};
 use std::{cmp::min, str, time::Duration};
 
-use kio::clock::Instant;
+use kodecs_srt::Instant;
 
 pub mod simulator;
 
@@ -29,7 +29,7 @@ fn do_not_enough_latency(seed: u64, packets: usize) {
 
 	const PACKET_SPACING: Duration = Duration::from_millis(10);
 
-	let start = Instant::now();
+	let start = Instant::ZERO;
 
 	let rng = StdRng::seed_from_u64(seed);
 

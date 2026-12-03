@@ -11,7 +11,7 @@ use std::{
 	time::Duration,
 };
 
-use kio::clock::Instant;
+use crate::Instant;
 
 //   The recommended granularity of their periods is microseconds. The
 //   system time is queried after each time bounded UDP receiving (there
@@ -143,7 +143,7 @@ mod tests {
 			// above lower bound of NAK
 			prop_assume!((rtt_mean + 4 * rtt_variance) / 2 > ms(20));
 
-			let start = Instant::now();
+			let start = Instant::ZERO;
 			let mut timers = Timers::new(start, ms(10_000), ms(5_000));
 
 			timers.update_rtt(&rtt);
@@ -172,7 +172,7 @@ mod tests {
 			// below lower bound of NAK
 			prop_assume!((rtt_mean + 4 * rtt_variance) / 2 <= ms(20));
 
-			let start = Instant::now();
+			let start = Instant::ZERO;
 			let mut timers = Timers::new(start, ms(10_000), ms(5_000));
 
 			timers.update_rtt(&rtt);
@@ -190,7 +190,7 @@ mod tests {
 	#[test]
 	fn next_timer() {
 		let ms = TimeSpan::from_millis;
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut timers = Timers::new(start, Duration::MAX, Duration::from_millis(5_000));
 
 		// next timer should be ack, 10ms

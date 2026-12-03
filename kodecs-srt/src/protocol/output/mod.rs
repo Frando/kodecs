@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, time::Duration};
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use crate::{
 	connection::ConnectionSettings,

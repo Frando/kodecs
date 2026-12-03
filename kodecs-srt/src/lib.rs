@@ -5,8 +5,9 @@
 //!
 //! Nothing here touches a socket or a clock. Feed [`listener::MultiplexListener`],
 //! [`protocol::pending_connection::connect::Connect`], and [`connection::DuplexConnection`]
-//! the datagrams you receive and the current [`kio::clock::Instant`], and send the
-//! datagrams they return.
+//! the datagrams you receive and the current [`Instant`], and send the
+//! datagrams they return. Use [`Instant::from_elapsed`] with the time elapsed since a
+//! fixed monotonic origin shared by the listener, its connections, and their timers.
 //!
 //! # Fork
 //!
@@ -31,7 +32,10 @@
 //!   so a listener keeps no state for an address that never completes a handshake.
 //! - refuses a peer's maximum packet size below 76 bytes, which upstream looped on.
 //! - fixed sequence-number arithmetic across the 31-bit wrap in the receive buffer.
-//! - takes time as [`kio::clock::Instant`] and never reads the system clock.
+//! - takes time as a caller-supplied [`Instant`].
+
+mod instant;
+pub use instant::Instant;
 
 pub mod access;
 pub mod connection;

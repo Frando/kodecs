@@ -3,7 +3,7 @@ use simulator::*;
 
 use std::{cmp::min, time::Duration};
 
-use kio::clock::Instant;
+use kodecs_srt::Instant;
 
 use log::trace;
 
@@ -24,7 +24,7 @@ fn timestamp_rollover() {
 
 	let init_seqnum = SeqNumber::new_truncate(91234);
 
-	let start = Instant::now().saturating_add(Duration::from_micros(u32::MAX as u64));
+	let start = Instant::from_elapsed(Duration::from_micros(u32::MAX as u64));
 
 	let s1 = ConnectionSettings {
 		remote: s2_addr,

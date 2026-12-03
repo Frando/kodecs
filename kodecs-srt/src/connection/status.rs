@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use log::info;
 
@@ -162,7 +162,7 @@ mod tests {
 		assert!(status.is_open());
 		assert!(!status.is_closed());
 
-		let now = Instant::now();
+		let now = Instant::ZERO;
 		status.on_socket_closed(now);
 
 		assert!(status.is_open());

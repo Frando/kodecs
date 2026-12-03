@@ -25,7 +25,6 @@ cipher = "0.5.2"
 ctr = "0.10.1"
 derive_more = { version = "2", features = ["add", "deref", "display", "into", "mul"] }
 keyed_priority_queue = "0.4.1"
-kio = "0.7.0"
 log = "0.4"
 pbkdf2 = "0.13.0"
 rand = "0.10.1"

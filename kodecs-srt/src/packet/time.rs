@@ -7,7 +7,7 @@ use std::{
 	time::Duration,
 };
 
-use kio::clock::Instant;
+use crate::Instant;
 
 /// Timestamp in us after creation
 /// These wrap every 2^32 microseconds

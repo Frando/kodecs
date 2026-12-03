@@ -6,7 +6,7 @@
 use std::{net::SocketAddr, time::Duration};
 
 use bytes::Bytes;
-use kio::clock::Instant;
+use kodecs_srt::Instant;
 use proptest::prelude::*;
 
 use kodecs_srt::{
@@ -92,7 +92,7 @@ fn peer() -> SocketAddr {
 }
 
 fn start() -> Instant {
-	Instant::ZERO.saturating_add(Duration::from_secs(60))
+	Instant::from_elapsed(Duration::from_secs(60))
 }
 
 fn key_settings() -> KeySettings {

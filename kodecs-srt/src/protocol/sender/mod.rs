@@ -4,7 +4,7 @@ mod encapsulate;
 
 use std::{convert::TryFrom, time::Duration};
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use bytes::Bytes;
 

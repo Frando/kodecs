@@ -199,21 +199,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "crossbeam-epoch"
-version = "0.9.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d"
-dependencies = [
- "crossbeam-utils",
-]
-
-[[package]]
-name = "crossbeam-utils"
-version = "0.8.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
-
-[[package]]
 name = "crypto-common"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -430,18 +415,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kio"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "160f8bb992df2bb176b539d8984d98775cc74305912970f4c5408c81c006c567"
-dependencies = [
- "crossbeam-epoch",
- "libc",
- "rand",
- "smallvec",
-]
-
-[[package]]
 name = "kodecs-h264"
 version = "0.1.0"
 dependencies = [
@@ -521,7 +494,6 @@ dependencies = [
  "derive_more",
  "hex",
  "keyed_priority_queue",
- "kio",
  "log",
  "pbkdf2",
  "pretty_assertions",
@@ -864,12 +836,6 @@ dependencies = [
  "cpufeatures",
  "digest",
 ]
-
-[[package]]
-name = "smallvec"
-version = "1.16.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "streaming-stats"

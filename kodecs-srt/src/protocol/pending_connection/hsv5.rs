@@ -6,7 +6,7 @@ use std::{
 	time::Duration,
 };
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use crate::{connection::ConnectionSettings, options::*, packet::*, settings::*};
 
@@ -81,7 +81,6 @@ pub fn gen_access_control_response(
 	now: Instant,
 	settings: &mut ConnInitSettings,
 	from: SocketAddr,
-	induction_time: Instant,
 	with_hsv5: HandshakeControlInfo,
 	incoming: HsV5Info,
 	key_settings: Option<KeySettings>,
@@ -133,7 +132,8 @@ pub fn gen_access_control_response(
 		None
 	};
 
-	let rtt = now - induction_time;
+	// Stateless inductions yield no RTT sample. Use libsrt's initial estimate.
+	const INITIAL_RTT: Duration = Duration::from_millis(100);
 	let send_latency = max(wire_latency(settings.send_latency), hs.recv_latency);
 	let recv_latency = max(wire_latency(settings.recv_latency), hs.send_latency);
 
@@ -154,8 +154,8 @@ pub fn gen_access_control_response(
 		}),
 		ConnectionSettings {
 			remote: from,
-			rtt,
-			socket_start_time: now.saturating_sub(rtt / 2), // initiate happened 0.5RTT ago
+			rtt: INITIAL_RTT,
+			socket_start_time: now.saturating_sub(INITIAL_RTT / 2), // initiate happened 0.5RTT ago
 			remote_sockid: with_hsv5.socket_id,
 			init_seq_num: with_hsv5.init_seq_num,
 			cipher,

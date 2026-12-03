@@ -10,7 +10,7 @@ use std::{
 	time::Duration,
 };
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use crate::{
 	packet::*,
@@ -28,10 +28,6 @@ pub use statistics::*;
 
 /// How long a SYN cookie stays valid: the bucket it was minted in and the next one.
 const COOKIE_BUCKET: Duration = Duration::from_secs(60);
-
-/// The RTT a session starts with, libsrt's initial estimate: a session opened from a stateless
-/// cookie never timed its induction.
-const HANDSHAKE_RTT: Duration = Duration::from_millis(100);
 
 /// Accepts many SRT callers on one socket, demultiplexing them by remote address.
 ///
@@ -202,7 +198,6 @@ impl MultiplexListener {
 					from,
 					cookie,
 					induction_response(&self.settings, timestamp, induction, cookie),
-					now.saturating_sub(HANDSHAKE_RTT),
 				);
 				let packet = Packet::Control(ControlPacket {
 					timestamp,
@@ -431,7 +426,7 @@ mod test {
 	}
 
 	fn start() -> Instant {
-		Instant::ZERO.saturating_add(Duration::from_secs(1))
+		Instant::ZERO
 	}
 
 	fn listener() -> MultiplexListener {
@@ -837,6 +832,7 @@ mod test {
 		// The caller asked to send with 1 s and receive with 2 s.
 		assert_eq!(hs.recv_latency, Duration::from_secs(1));
 		assert_eq!(hs.send_latency, Duration::from_secs(2));
+		assert_eq!(connection.settings.rtt, Duration::from_millis(100));
 		assert_eq!(connection.settings.recv_tsbpd_latency, hs.recv_latency);
 		assert_eq!(connection.settings.send_tsbpd_latency, hs.send_latency);
 	}

@@ -1,4 +1,4 @@
-use kio::clock::Instant;
+use crate::Instant;
 
 use stats::OnlineStats;
 
@@ -92,12 +92,21 @@ mod synchronized_remote_clock {
 
 	use super::*;
 
+	#[test]
+	fn synchronize_at_driver_origin() {
+		let start = Instant::ZERO;
+		let mut clock = SynchronizedRemoteClock::new(start);
+		let peer_ts = TimeStamp::from_micros(100_000);
+		clock.synchronize(start, peer_ts);
+		assert_eq!(clock.instant_from(peer_ts), start);
+	}
+
 	proptest! {
 		#[test]
 		fn synchronize(drift_micros: i32) {
 			const MAX_SAMPLES: i32 = 1000;
 			let drift = TimeSpan::from_micros(drift_micros / 2);
-			let start = Instant::now() + TimeSpan::MAX;
+			let start = Instant::ZERO + TimeSpan::MAX;
 			let start_ts = TimeStamp::from_micros(100_000_000);
 			let mut clock = SynchronizedRemoteClock::new(start);
 
@@ -147,7 +156,7 @@ mod synchronized_remote_clock {
 		#[test]
 		fn monotonic_instant(drift_micros: i32) {
 			let drift = TimeSpan::from_micros(drift_micros / 2);
-			let start = Instant::now() + TimeSpan::MAX;
+			let start = Instant::ZERO + TimeSpan::MAX;
 			let start_ts = TimeStamp::from_micros(100_000_000);
 			let mut clock = SynchronizedRemoteClock::new(start);
 			clock.synchronize(start, start_ts);

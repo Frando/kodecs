@@ -1,7 +1,7 @@
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr};
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use ConnectError::*;
 use ConnectState::*;
@@ -249,7 +249,7 @@ mod test {
 	#[test]
 	fn reject() {
 		let mut c = test_connect(Some("#!::u=test".parse().unwrap()));
-		c.handle_tick(Instant::now());
+		c.handle_tick(Instant::ZERO);
 
 		let first = Packet::Control(ControlPacket {
 			timestamp: TimeStamp::from_micros(0),
@@ -266,7 +266,7 @@ mod test {
 			}),
 		});
 
-		let resp = c.handle_packet(Ok((first, test_remote())), Instant::now());
+		let resp = c.handle_packet(Ok((first, test_remote())), Instant::ZERO);
 		assert_matches!(
 			resp,
 			ConnectionResult::SendPacket((Packet::Control(ControlPacket {
@@ -295,7 +295,7 @@ mod test {
 			}),
 		});
 
-		let resp = c.handle_packet(Ok((rejection, test_remote())), Instant::now());
+		let resp = c.handle_packet(Ok((rejection, test_remote())), Instant::ZERO);
 		assert_matches!(
 			resp,
 			ConnectionResult::Reject(

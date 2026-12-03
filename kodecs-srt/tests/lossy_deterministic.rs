@@ -4,7 +4,7 @@ use std::cmp::min;
 use std::collections::VecDeque;
 use std::{str, time::Duration};
 
-use kio::clock::Instant;
+use kodecs_srt::Instant;
 
 use kodecs_srt::{connection::Input, options::*};
 use log::{info, trace};
@@ -46,7 +46,7 @@ fn do_lossy_test(seed: u64, count: usize) {
 	let delay_mean = Duration::from_secs_f64(20e-3);
 	let delay_stdev = Duration::from_secs_f64(4e-3);
 
-	let start = Instant::now();
+	let start = Instant::ZERO;
 
 	let mut simulation = RandomLossSimulation {
 		rng: StdRng::seed_from_u64(seed),
@@ -147,7 +147,7 @@ fn high_bandwidth_deterministic() {
 fn do_high_bandwidth_deterministic(seed: u64, count: usize) {
 	println!("Seed is: {seed}, count is: {count}");
 
-	let start = Instant::now();
+	let start = Instant::ZERO;
 
 	let delay_mean = Duration::from_millis(10);
 	let delay_stdev = Duration::from_millis(1);

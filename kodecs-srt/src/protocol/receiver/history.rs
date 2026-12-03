@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, time::Duration};
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use crate::packet::{FullAckSeqNumber, SeqNumber, TimeSpan};
 
@@ -156,7 +156,7 @@ mod ack_history_window {
 
 	#[test]
 	fn full_ack() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let tsbpd_latency = Duration::from_secs(1);
 		let mut next_dsn = SeqNumber(1);
 
@@ -203,7 +203,7 @@ mod ack_history_window {
 	/// An ACK2 is measured once, and one older than a `TimeSpan` holds is no sample.
 	#[test]
 	fn ack2_samples_once_and_in_range() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let mut window = AckHistoryWindow::new(Duration::from_secs(1), SeqNumber(1));
 		let rtt_mean = TimeSpan::from_micros(10_000);
 		let (first, _) = window.next_full_ack(start, rtt_mean, SeqNumber(2)).unwrap();
@@ -224,7 +224,7 @@ mod ack_history_window {
 
 	#[test]
 	fn full_ack_retransmit() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let tsbpd_latency = Duration::from_secs(1);
 		let mut next_dsn = SeqNumber(1);
 

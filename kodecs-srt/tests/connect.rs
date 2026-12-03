@@ -2,7 +2,7 @@ pub mod simulator;
 
 use std::{cmp::min, net::SocketAddr, time::Duration};
 
-use kio::clock::Instant;
+use kodecs_srt::Instant;
 
 use log::debug;
 use rand::{SeedableRng, rngs::StdRng};
@@ -140,7 +140,7 @@ fn precise_ts0() {
 
 	let rtt2 = Duration::from_millis(500);
 
-	let start = Instant::now();
+	let start = Instant::ZERO;
 
 	let send = ConnectEntity::PendingC(
 		Connect::new(
@@ -222,7 +222,7 @@ fn do_lossy_connect(seed: u64) {
 	let r_sid = SocketId(1234);
 	let s_sid = SocketId(2234);
 
-	let start = Instant::now();
+	let start = Instant::ZERO;
 
 	let conn = NetworkSimulator::new(c_sa, l_sa);
 
@@ -275,7 +275,7 @@ fn key_settings(key_size: KeySize) -> KeySettings {
 fn encrypted_connect() {
 	let c_sa: SocketAddr = ([127, 0, 0, 1], 2222).into();
 	let l_sa: SocketAddr = ([127, 0, 0, 1], 2224).into();
-	let start = Instant::now();
+	let start = Instant::ZERO;
 
 	let c = ConnectEntity::PendingC(
 		Connect::new(

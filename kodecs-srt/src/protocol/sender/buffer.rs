@@ -384,8 +384,10 @@ impl SendBuffer {
 	}
 
 	fn flow_window_exceeded(&self) -> bool {
-		self.number_of_unacked_packets() >= self.flow_window_size
-			|| self.credit_limit.is_some_and(|limit| self.next_send >= limit)
+		let in_flight = self.number_of_unacked_packets();
+		// With nothing in flight the peer needs a new packet to advertise fresh credit.
+		in_flight >= self.flow_window_size
+			|| (in_flight > 0 && self.credit_limit.is_some_and(|limit| self.next_send >= limit))
 	}
 
 	fn number_of_unacked_packets(&self) -> usize {
@@ -604,7 +606,7 @@ mod test {
 
 	use std::time::Duration;
 
-	use kio::clock::Instant;
+	use crate::Instant;
 
 	use assert_matches::assert_matches;
 	use bytes::Bytes;
@@ -619,9 +621,9 @@ mod test {
 			remote: ([127, 0, 0, 1], 2223).into(),
 			remote_sockid: SocketId(2),
 			local_sockid: SocketId(2),
-			peer_last_seen: Instant::now(),
+			peer_last_seen: Instant::ZERO,
 			peer_too_late_packet_drop: true,
-			socket_start_time: Instant::now(),
+			socket_start_time: Instant::ZERO,
 			rtt: Duration::default(),
 			init_seq_num: SeqNumber::new_truncate(0),
 			max_payload_size: PacketSize(1316),
@@ -1176,16 +1178,42 @@ mod test {
 			.count();
 		assert_eq!(sent, 2);
 		assert!(!buffer.has_packets_to_send(None));
-		// A Lite ACK of what was sent grants nothing more.
+		// A Lite ACK leaves one packet able to probe after the last outstanding ACK.
 		buffer
 			.update_largest_acked_seq_number(SeqNumber(2), None, None)
 			.unwrap();
+		assert!(buffer.has_packets_to_send(None));
+		assert_eq!(
+			buffer.next_snd_actions(TimeStamp::MIN, 1, None).next(),
+			Some(send_data_packet(2))
+		);
 		assert!(!buffer.has_packets_to_send(None));
+		buffer
+			.update_largest_acked_seq_number(SeqNumber(3), None, None)
+			.unwrap();
 		// No space still lets one packet probe for more.
-		buffer.apply_credit(SeqNumber(2), 0);
+		buffer.apply_credit(SeqNumber(3), 0);
 		assert!(buffer.has_packets_to_send(None));
 		buffer.apply_credit(SeqNumber(2), u32::MAX);
 		assert_eq!(buffer.credit_limit, Some(SeqNumber(2) + SeqNumber::MAX_DIFF));
+	}
+
+	#[test]
+	fn ack_credit_survives_evicting_the_unsent_packet() {
+		let mut buffer = SendBuffer::new(&ConnectionSettings {
+			send_buffer_size: PacketCount(2),
+			..new_settings()
+		});
+		buffer.apply_credit(SeqNumber(0), 1);
+		buffer.push_data(test_data_packet(0, false)).unwrap();
+		buffer.push_data(test_data_packet(1, false)).unwrap();
+		assert!(buffer.push_data(test_data_packet(2, false)).is_err());
+		assert!(buffer.has_packets_to_send(None));
+		assert_eq!(
+			buffer.next_snd_actions(TimeStamp::MIN, 1, None).next(),
+			Some(send_data_packet(1))
+		);
+		assert!(!buffer.has_packets_to_send(None));
 	}
 
 	#[test]

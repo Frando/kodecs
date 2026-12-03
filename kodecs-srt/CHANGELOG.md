@@ -8,8 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.1.0]
 
 First release: the live-mode parts of srt-protocol 0.4.4 that moq-dev/moq's `moq-srt`
-uses, hardened for untrusted input. Time is kio's `Instant`, so a simulated clock drives
-it in tests.
+uses, hardened for untrusted input. Drivers supply `Instant::from_elapsed(duration)` from one monotonic origin.
 
 ### Removed
 
@@ -53,7 +52,7 @@ it in tests.
 - A sender keeps its last packet until it is acknowledged or the drain deadline passes,
   resending it once when the data stream closes, and doesn't wake its pacing timer behind
   a full flow window, which follows the receive space the peer's ACKs advertise.
-- A late copy of a key refresh can't put back keys a newer refresh replaced.
+- Each slot rejects the key its latest refresh replaced. Older refreshes can still be accepted.
 - Loss and sender drop statistics count packets and bytes, not NAK ranges, and an ACK2
   measures its RTT once.
 - Debug logs show media's time and length, not its bytes.

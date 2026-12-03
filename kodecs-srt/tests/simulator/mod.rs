@@ -1,6 +1,6 @@
 use std::{cmp::max, collections::BinaryHeap, convert::TryFrom, net::SocketAddr, time::Duration};
 
-use kio::clock::Instant;
+use kodecs_srt::Instant;
 use log::{error, warn};
 use rand::{
 	RngExt,

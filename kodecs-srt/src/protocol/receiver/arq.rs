@@ -1,6 +1,6 @@
 use std::{ops::Range, time::Duration};
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use array_init::from_iter;
 use arraydeque::{ArrayDeque, behavior::Wrapping};
@@ -327,7 +327,7 @@ mod automatic_repeat_request_algorithm {
 
 	#[test]
 	fn handle_data_packet_with_loss() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(5);
 		let mut arq =
 			AutomaticRepeatRequestAlgorithm::new(start, Duration::from_secs(2), true, init_seq_num, PacketCount(8192));
@@ -378,7 +378,7 @@ mod automatic_repeat_request_algorithm {
 
 	#[test]
 	fn ack_event() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(1);
 		let mut arq =
 			AutomaticRepeatRequestAlgorithm::new(start, Duration::from_secs(2), true, init_seq_num, PacketCount(8192));
@@ -442,7 +442,7 @@ mod automatic_repeat_request_algorithm {
 
 	#[test]
 	fn ack2_packet() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(1);
 		let mut arq =
 			AutomaticRepeatRequestAlgorithm::new(start, Duration::from_secs(2), true, init_seq_num, PacketCount(8192));
@@ -482,7 +482,7 @@ mod automatic_repeat_request_algorithm {
 
 	#[test]
 	fn is_flushed() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let init_seq_num = SeqNumber(1);
 		let mut arq =
 			AutomaticRepeatRequestAlgorithm::new(start, Duration::from_secs(1), true, init_seq_num, PacketCount(8192));
@@ -522,7 +522,7 @@ mod automatic_repeat_request_algorithm {
 
 	#[test]
 	fn nak_event() {
-		let start = Instant::now();
+		let start = Instant::ZERO;
 		let tsbpd_latency = Duration::from_secs(2);
 		let init_seq_num = SeqNumber(5);
 		let mut arq = AutomaticRepeatRequestAlgorithm::new(start, tsbpd_latency, true, init_seq_num, PacketCount(8192));
@@ -573,7 +573,7 @@ mod automatic_repeat_request_algorithm {
 	#[test]
 	fn arrival_speed() {
 		let seconds = Duration::from_secs;
-		let mut now = Instant::now();
+		let mut now = Instant::ZERO;
 
 		let mut arrival_speed = ArrivalSpeed::new();
 
@@ -607,7 +607,7 @@ mod automatic_repeat_request_algorithm {
 	#[test]
 	fn link_capacity_estimate() {
 		let seconds = Duration::from_secs;
-		let mut now = Instant::now();
+		let mut now = Instant::ZERO;
 		let mut data_seq_number = SeqNumber(0);
 		let mut link_capacity_estimate = LinkCapacityEstimate::new();
 

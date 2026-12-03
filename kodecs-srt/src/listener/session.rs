@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use kio::clock::Instant;
+use crate::Instant;
 
 use crate::{
 	connection::Connection,

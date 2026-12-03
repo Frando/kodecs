@@ -1,16 +1,10 @@
-use kio::clock::Instant;
+use crate::Instant;
 
 use crate::packet::{TimeSpan, TimeStamp};
 
 #[derive(Copy, Clone, Debug)]
 pub struct TimeBase {
-	// this field is only here for diagnostics and debugging
-	// it is similar to start_time in other contexts, but is adjusted for drift
-	origin_time: Instant,
-
-	// the two "reference" fields are two equivalent time points from different
-	// time scales they are reference points used for mapping between the Instance
-	// and a sender TimeStamp time scales
+	// Corresponding points on the local and peer clocks.
 	reference_time: Instant,
 	reference_ts: TimeStamp,
 }
@@ -18,7 +12,6 @@ pub struct TimeBase {
 impl TimeBase {
 	pub fn new(start_time: Instant) -> Self {
 		Self {
-			origin_time: start_time,
 			reference_time: start_time,
 			reference_ts: TimeStamp::MIN,
 		}
@@ -36,18 +29,11 @@ impl TimeBase {
 		self.reference_time + (timestamp - self.reference_ts)
 	}
 
-	/// Shift the mapping later by `drift`, the local timestamp minus the remote one, so a
-	/// remote timestamp maps to the instant it arrived. srt-protocol spelled this
-	/// `instant - drift` through a `Sub` that added, which is the arithmetic kept here.
+	/// Aligns the peer timestamp at `now` by its measured drift from local time.
 	pub fn adjust(&mut self, now: Instant, drift: TimeSpan) {
-		self.origin_time = self.origin_time + drift;
-		self.reference_time = self.reference_time + drift;
-
-		if now > self.reference_time {
-			let delta = now - self.reference_time;
-			self.reference_time = now;
-			self.reference_ts = self.reference_ts + delta;
-		}
+		// Adjust on the wrapping peer clock: its epoch may predate the driver's origin.
+		self.reference_ts = self.timestamp_from(now) - drift;
+		self.reference_time = now;
 	}
 }
 
@@ -62,7 +48,7 @@ mod timebase {
 	proptest! {
 		#[test]
 		fn timestamp_roundtrip(expected_ts: u32) {
-			let timebase = TimeBase::new(Instant::now().saturating_add(Duration::from_micros(expected_ts as u64)));
+			let timebase = TimeBase::new(Instant::from_elapsed(Duration::from_micros(expected_ts as u64)));
 			let expected_ts = TimeStamp::from_micros(expected_ts);
 
 			let ts = timebase.timestamp_from(timebase.instant_from(expected_ts));
@@ -73,7 +59,7 @@ mod timebase {
 		#[test]
 		fn timestamp_from(expected_offset: i32, n in -2..2) {
 			let expected_offset = TimeSpan::from_micros(expected_offset / 2);
-			let now = Instant::now().saturating_add(Duration::from_micros(u32::MAX as u64) * 3);
+			let now = Instant::from_elapsed(Duration::from_micros(u32::MAX as u64) * 3);
 			let timebase = TimeBase::new(now);
 			// adjust the test instant time enough so that
 			// 1) underflow and overflow are avoided
@@ -82,7 +68,7 @@ mod timebase {
 			let instant = if adjustment > 0 {
 				now.saturating_add(Duration::from_micros(adjustment as u64)) + expected_offset
 			} else {
-				now.checked_sub(Duration::from_micros(-adjustment as u64)).unwrap() + expected_offset
+				now.saturating_sub(Duration::from_micros(-adjustment as u64)) + expected_offset
 			};
 
 			let ts = timebase.timestamp_from(instant);
@@ -92,7 +78,8 @@ mod timebase {
 
 		#[test]
 		fn adjust(drift: i16, clock_delta: i16) {
-			let start = Instant::now();
+			// Both signed i16 offsets must fit before and after the start.
+			let start = Instant::from_elapsed(Duration::from_micros(1 << 16));
 			let drift = TimeSpan::from_micros(drift as i32);
 			let clock_delta = TimeSpan::from_micros(clock_delta as i32);
 			let mut timebase = TimeBase::new(start);
@@ -111,7 +98,7 @@ mod timebase {
 
 	#[test]
 	fn timestamp_from_past() {
-		let now = Instant::now().saturating_add(Duration::from_micros(u32::MAX as u64));
+		let now = Instant::from_elapsed(Duration::from_micros(u32::MAX as u64));
 		let timebase = TimeBase::new(now);
 
 		let ts = timebase.timestamp_from(now + TimeSpan::MIN);
@@ -121,7 +108,7 @@ mod timebase {
 
 	#[test]
 	fn timestamp_from_future() {
-		let now = Instant::now();
+		let now = Instant::ZERO;
 		let timebase = TimeBase::new(now);
 
 		let ts = timebase.timestamp_from(now + TimeSpan::MAX);

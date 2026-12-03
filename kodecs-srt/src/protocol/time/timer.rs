@@ -1,7 +1,7 @@
 use std::cmp::max;
 use std::time::Duration;
 
-use kio::clock::Instant;
+use crate::Instant;
 
 //4. Timers
 //
