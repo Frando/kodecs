@@ -1,4 +1,4 @@
-use crate::bits::{BitReader, ceil_log2, ensure};
+use crate::bits::{BitReader, ceil_log2, ensure, epb_before};
 use crate::rps::{MAX_PICS, ShortTermRefPicSet};
 use crate::{Error, Nalu, Pps, Result};
 
@@ -311,9 +311,9 @@ impl SliceHeader {
 			ensure(!r.read_bit()?, "alignment_bit_equal_to_zero")?;
 		}
 
-		let epb = r.num_epb();
-		hdr.header_bit_size = ((nalu.as_ref().len() - epb) * 8 - r.num_bits_left()) as u32;
-		hdr.n_emulation_prevention_bytes = epb as u32;
+		// Aligned, the reader sits on the first byte of slice data.
+		hdr.header_bit_size = (16 + r.position()) as u32;
+		hdr.n_emulation_prevention_bytes = epb_before(nalu.payload(), r.position() / 8) as u32;
 		Ok(hdr)
 	}
 
@@ -355,8 +355,7 @@ impl SliceHeader {
 			self.short_term_ref_pic_set_sps_flag = r.read_bit()?;
 
 			if !self.short_term_ref_pic_set_sps_flag {
-				let epb_before = r.num_epb();
-				let bits_before = r.num_bits_left();
+				let bits_before = r.position();
 				self.short_term_ref_pic_set = ShortTermRefPicSet::read(
 					r,
 					&sps.short_term_ref_pic_set,
@@ -364,7 +363,7 @@ impl SliceHeader {
 					sps.num_short_term_ref_pic_sets,
 					max_pics,
 				)?;
-				self.st_rps_bits = ((bits_before - r.num_bits_left()) - 8 * (r.num_epb() - epb_before)) as u32;
+				self.st_rps_bits = (r.position() - bits_before) as u32;
 			} else {
 				// 7.4.7.1: the SPS has a set to name.
 				ensure(sps.num_short_term_ref_pic_sets > 0, "short_term_ref_pic_set_sps_flag")?;

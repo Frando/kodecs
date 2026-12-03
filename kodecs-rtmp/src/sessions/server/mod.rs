@@ -454,14 +454,7 @@ impl ServerSession {
 		};
 
 		let app_name = match properties.get("app") {
-			Some(Value::Utf8String(app)) => {
-				let mut app = app.to_owned();
-				if app.ends_with("/") {
-					app.pop();
-				}
-
-				app
-			}
+			Some(Value::Utf8String(app)) => app.to_string(),
 			_ => return Err(ServerSessionError::NoAppNameForConnectionRequest),
 		};
 

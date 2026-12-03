@@ -734,6 +734,33 @@ fn parameter_sets_bind() {
 	assert_eq!(rebound.sps.width(), 1280);
 }
 
+/// A forbidden byte sequence (7.4.1) after a parameter set's id still removes the stored set of
+/// that id, and one in a slice's data leaves its header readable.
+#[test]
+fn damage_after_the_syntax_it_needs() {
+	let units = units("main_64x64_bframes_10f.h265");
+	let find = |kind: NaluType| units.iter().find(|nalu| nalu.header.type_ == kind).unwrap();
+	let (sps, pps, idr) = (find(NaluType::Sps), find(NaluType::Pps), find(NaluType::IdrNLp));
+	let damaged = |nalu: &Nalu| [nalu.as_ref(), &[0, 0, 0, 0xff]].concat();
+
+	let mut parser = Parser::default();
+	parser.parse_sps(sps).unwrap();
+	parser.parse_pps(pps).unwrap();
+	let header = parser.parse_slice_header(idr.clone()).unwrap().header;
+	let slice = damaged(idr);
+	assert_eq!(
+		parser.parse_slice_header(Nalu::new(&slice).unwrap()).unwrap().header,
+		header
+	);
+
+	let bad_pps = damaged(pps);
+	assert!(parser.parse_pps(&Nalu::new(&bad_pps).unwrap()).is_err());
+	assert!(parser.get_pps(0).is_none());
+	let bad_sps = damaged(sps);
+	assert!(parser.parse_sps(&Nalu::new(&bad_sps).unwrap()).is_err());
+	assert!(parser.get_sps(0).is_none());
+}
+
 /// A slice header must end where its slice data begins: dropping the data, or truncating the
 /// header, is refused.
 #[test]

@@ -15,14 +15,119 @@ pub struct Nalu<'a> {
 	pub payload: &'a [u8],
 }
 
+/// `nal_unit_type` (Table 7-1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum NaluType {
+	/// A slice of a non-IDR picture.
+	Slice,
+	/// Slice data partition A.
+	SliceDpa,
+	/// Slice data partition B.
+	SliceDpb,
+	/// Slice data partition C.
+	SliceDpc,
+	/// A slice of an IDR picture.
+	SliceIdr,
+	/// Supplemental enhancement information.
+	Sei,
+	/// A sequence parameter set.
+	Sps,
+	/// A picture parameter set.
+	Pps,
+	/// An access unit delimiter.
+	AuDelimiter,
+	/// The end of a sequence.
+	SeqEnd,
+	/// The end of the stream.
+	StreamEnd,
+	/// Filler data.
+	FillerData,
+	/// A sequence parameter set extension.
+	SpsExt,
+	/// A prefix NAL unit.
+	PrefixUnit,
+	/// A subset sequence parameter set.
+	SubsetSps,
+	/// A depth parameter set.
+	DepthSps,
+	/// A slice of an auxiliary coded picture without partitioning.
+	SliceAux,
+	/// A coded slice extension.
+	SliceExt,
+	/// A coded slice extension for a depth view component.
+	SliceDepth,
+	/// A type the specification reserves: 17, 18, 22, or 23.
+	Reserved(u8),
+	/// A type the specification leaves unspecified: 0 or 24 to 31.
+	Unspecified(u8),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl NaluType {
+	/// The type a NAL unit header's low five bits name; higher bits are ignored.
+	pub fn new(nal_unit_type: u8) -> Self {
+		match nal_unit_type & 0x1f {
+			1 => Self::Slice,
+			2 => Self::SliceDpa,
+			3 => Self::SliceDpb,
+			4 => Self::SliceDpc,
+			5 => Self::SliceIdr,
+			6 => Self::Sei,
+			7 => Self::Sps,
+			8 => Self::Pps,
+			9 => Self::AuDelimiter,
+			10 => Self::SeqEnd,
+			11 => Self::StreamEnd,
+			12 => Self::FillerData,
+			13 => Self::SpsExt,
+			14 => Self::PrefixUnit,
+			15 => Self::SubsetSps,
+			16 => Self::DepthSps,
+			19 => Self::SliceAux,
+			20 => Self::SliceExt,
+			21 => Self::SliceDepth,
+			reserved @ (17 | 18 | 22 | 23) => Self::Reserved(reserved),
+			unspecified => Self::Unspecified(unspecified),
+		}
+	}
+
+	/// The `nal_unit_type` value.
+	pub fn value(self) -> u8 {
+		match self {
+			Self::Slice => 1,
+			Self::SliceDpa => 2,
+			Self::SliceDpb => 3,
+			Self::SliceDpc => 4,
+			Self::SliceIdr => 5,
+			Self::Sei => 6,
+			Self::Sps => 7,
+			Self::Pps => 8,
+			Self::AuDelimiter => 9,
+			Self::SeqEnd => 10,
+			Self::StreamEnd => 11,
+			Self::FillerData => 12,
+			Self::SpsExt => 13,
+			Self::PrefixUnit => 14,
+			Self::SubsetSps => 15,
+			Self::DepthSps => 16,
+			Self::SliceAux => 19,
+			Self::SliceExt => 20,
+			Self::SliceDepth => 21,
+			Self::Reserved(value) | Self::Unspecified(value) => value,
+		}
+	}
+}
+
 /// The one-byte header of a NAL unit (7.3.1).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NaluHeader {
-	/// Reference indication in bits 5 and 6.
+	/// `nal_ref_idc`: zero when the NAL unit is not used for reference.
 	pub ref_idc: u8,
-	/// NAL unit type in the low five bits.
-	pub unit_type: u8,
+	/// `nal_unit_type`.
+	pub type_: NaluType,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -41,17 +146,17 @@ impl<'a> Nalu<'a> {
 		if end == 0 || nal[0] & 0x80 != 0 {
 			return Err(Error::Range);
 		}
-		let unit_type = nal[0] & 0x1f;
+		let type_ = NaluType::new(nal[0]);
 		let ref_idc = (nal[0] >> 5) & 3;
-		if ref_idc == 0 && (unit_type == 7 || unit_type == 8) {
+		if ref_idc == 0 && matches!(type_, NaluType::Sps | NaluType::Pps) {
 			return Err(Error::Range);
 		}
 		// end_of_seq_rbsp() and end_of_stream_rbsp() contain no syntax (7.3.2.5-6).
-		if (unit_type == 10 || unit_type == 11) && end != 1 {
+		if matches!(type_, NaluType::SeqEnd | NaluType::StreamEnd) && end != 1 {
 			return Err(Error::Range);
 		}
 		Ok(Self {
-			header: NaluHeader { ref_idc, unit_type },
+			header: NaluHeader { ref_idc, type_ },
 			payload: &nal[1..end],
 		})
 	}

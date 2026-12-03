@@ -1,13 +1,13 @@
-# [S] Bound retained PPS bytes and evict failed parameter sets in syntax::Parser
+# [S] Bound retained PPS bytes and evict failed parameter sets in Parser
 
 ## Goal
 
-In `kodecs-h264`'s new `syntax::Parser`, each stored PPS retains only the bytes
+In `kodecs-h264`'s `Parser` (`src/syntax/parser.rs`, re-exported at the crate
+root since the cros-codecs-derived `parser.rs` was deleted), each stored PPS retains only the bytes
 holding the syntax it actually read (not trailing RBSP padding), and when a
 replacement SPS or PPS fails to parse, the earlier parameter set under that id
 is evicted (while a previously stored PPS survives its SPS going missing so it
-can re-parse once the SPS returns), matching `kodecs-h265`. Does not patch the
-legacy `parser.rs` that `relicense.md` deletes.
+can re-parse once the SPS returns), matching `kodecs-h265`.
 
 ## Plan
 
@@ -19,7 +19,7 @@ before `relicense.md` deletes it).
 - Context: `kodecs-h265` closed both gaps in
   [moq-dev/kodecs#63](https://github.com/moq-dev/kodecs/pull/63), and
   inspection of [moq-dev/kodecs#62](https://github.com/moq-dev/kodecs/pull/62)
-  (`kodecs-h264/src/syntax/parser.rs`) showed that `syntax::Parser` still
+  (`kodecs-h264/src/syntax/parser.rs`) showed that `Parser` still
   retains the full unescaped `rbsp` `Vec<u8>` per PPS and returns early on SPS
   or PPS parse failure without clearing the existing slot.
 - Trim the retained PPS RBSP slice to only the bytes consumed by `Pps::parse`
@@ -27,10 +27,10 @@ before `relicense.md` deletes it).
   the trailing-bits (`finish()`) check as `kodecs-h265` does, so a PPS whose
   `more_rbsp_data()` optional tail ends on a byte boundary does not lose its
   stop-bit byte and fail re-parsing.
-- On SPS (`unit_type == 7`) parse failure, skip the 24-bit prefix
+- On SPS (`NaluType::Sps`) parse failure, skip the 24-bit prefix
   (`profile_idc`, constraint flags, and `level_idc`) to read
   `seq_parameter_set_id` (via a `peek_id` helper like `kodecs-h265`'s
-  `Sps::peek_id`) and clear `self.sps[id]`. On PPS (`unit_type == 8`) parse
+  `Sps::peek_id`) and clear `self.sps[id]`. On PPS (`NaluType::Pps`) parse
   failure, read the leading `ue(v)` `pic_parameter_set_id` and clear
   `self.pps[id]`. Verify NAL type before evicting anything. A previously stored
   PPS survives its SPS going missing so it re-parses when the SPS returns,
@@ -45,6 +45,3 @@ before `relicense.md` deletes it).
 
 - [#66](https://github.com/moq-dev/kodecs/issues/66)
 
-## Related
-
-- [Relicense](/quest/m1/kodecs-h264/relicense.md) - switches `kodecs-h264`'s public API to `syntax::Parser` and deletes legacy `parser.rs`
