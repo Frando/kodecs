@@ -18,7 +18,3 @@ The crate lands with a `[[package]]` entry for `kodecs-alsa` setting
   publisher (repository `moq-dev/kodecs`, workflow `release.yml`, environment
   `publish`) and verify it on the crate's Settings page. Then remove the
   `release = false` entry so the workflow can publish subsequent versions.
-
-## Required
-
-- [Add kodecs-alsa with runtime dlopen of libasound](/quest/m1/kodecs-alsa.md) - complete crate must land first

@@ -149,6 +149,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs-alsa"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "libc",
+ "libloading",
+]
+
+[[package]]
 name = "kodecs-h264"
 version = "0.1.0"
 dependencies = [
