@@ -26,3 +26,9 @@ Scope of the `spa` module (matching what `moq-video/src/capture/pipewire.rs`, `m
 ## Hosts
 
 - linux - exercises the Linux-only SPA ABI and POD tests
+
+## Waiting
+
+- Maintainer: Both moq-video capture and cpal playback call `Data::data()`. Upstream returns a mutable slice even on a read-only mapping. Which caller should adapt to make access safe?
+  - Use `data()` for reading and `data_mut()` for writing (Recommended) - capture keeps its call and playback explicitly requests writable memory.
+  - Keep `data()` for writable buffers and add `as_slice()` for reading - playback keeps its call and capture switches accessors.

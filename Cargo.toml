@@ -7,6 +7,7 @@ members = [
     "kodecs-nvenc",
     "kodecs-opus",
     "kodecs-opus-harness",
+    "kodecs-pipewire",
     "kodecs-rtmp",
     "kodecs-v4l",
 ]
