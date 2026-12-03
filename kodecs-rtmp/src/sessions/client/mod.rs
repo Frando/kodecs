@@ -20,7 +20,7 @@ use self::outstanding_transaction::{OutstandingTransaction, TransactionPurpose};
 use crate::amf0::{Amf0Value, Value, Values};
 use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
 use crate::messages::Amf0Message;
-use crate::messages::{RtmpMessage, UserControlEventType};
+use crate::messages::{RtmpMessage, UserControlEvent};
 use crate::sessions::StreamMetadata;
 use crate::sessions::capabilities::{
 	FOURCC_CAN_DECODE, FOURCC_CAN_FORWARD, parse_caps_ex, parse_fourcc_info_map, parse_fourcc_list,
@@ -91,6 +91,12 @@ impl ClientSession {
 		Ok((session, results))
 	}
 
+	/// The chunk decoder fed by `handle_input`, for the fuzz target's bounds check.
+	#[cfg(any(test, feature = "fuzz"))]
+	pub(crate) fn deserializer(&self) -> &ChunkDeserializer {
+		&self.deserializer
+	}
+
 	/// Takes in any number of bytes from the peer and processes them.  Any resulting responses or
 	/// events are returned.
 	///
@@ -128,18 +134,7 @@ impl ClientSession {
 							self.handle_video_data(payload.message_stream_id, data, payload.timestamp)?
 						}
 
-						RtmpMessage::UserControl {
-							event_type,
-							timestamp,
-							stream_id,
-							buffer_length,
-						} => self.handle_user_control(
-							event_type,
-							timestamp,
-							stream_id,
-							buffer_length,
-							outbound_timestamp,
-						)?,
+						RtmpMessage::UserControl(event) => self.handle_user_control(event, outbound_timestamp)?,
 
 						RtmpMessage::WindowAcknowledgement { size } => self.handle_window_ack_size(size)?,
 
@@ -390,12 +385,7 @@ impl ClientSession {
 	/// and must never decrease between calls.
 	pub fn send_ping_request(&mut self, elapsed: Duration) -> Result<(Packet, RtmpTimestamp), ClientSessionError> {
 		let outbound_timestamp = RtmpTimestamp::from_elapsed(elapsed);
-		let message = RtmpMessage::UserControl {
-			event_type: UserControlEventType::PingRequest,
-			buffer_length: None,
-			stream_id: None,
-			timestamp: Some(outbound_timestamp),
-		};
+		let message = RtmpMessage::UserControl(UserControlEvent::PingRequest(outbound_timestamp));
 
 		let payload = message.into_message_payload(outbound_timestamp, 0)?;
 		let packet = self.serializer.serialize(&payload, false, false)?;
@@ -739,12 +729,10 @@ impl ClientSession {
 					TransactionPurpose::PlayRequest { stream_key } => {
 						self.current_state = ClientState::PlayRequested;
 
-						let buffer_message = RtmpMessage::UserControl {
-							event_type: UserControlEventType::SetBufferLength,
-							buffer_length: Some(self.config.playback_buffer_length_ms),
-							stream_id: Some(stream_id),
-							timestamp: None,
-						};
+						let buffer_message = RtmpMessage::UserControl(UserControlEvent::SetBufferLength {
+							stream_id,
+							buffer_length: self.config.playback_buffer_length_ms,
+						});
 
 						let buffer_payload = buffer_message.into_message_payload(outbound_timestamp, 0)?;
 						let buffer_packet = self.serializer.serialize(&buffer_payload, false, false)?;
@@ -878,42 +866,20 @@ impl ClientSession {
 		Ok(Vec::new())
 	}
 
-	fn handle_user_control(
-		&mut self,
-		event_type: UserControlEventType,
-		timestamp: Option<RtmpTimestamp>,
-		_stream_id: Option<u32>,
-		_buffer_length: Option<u32>,
-		outbound_timestamp: RtmpTimestamp,
-	) -> ClientResult {
-		match event_type {
-			UserControlEventType::PingRequest => self.handle_ping_request(timestamp, outbound_timestamp),
-			UserControlEventType::PingResponse => self.handle_ping_response(timestamp),
+	fn handle_user_control(&mut self, event: UserControlEvent, outbound_timestamp: RtmpTimestamp) -> ClientResult {
+		match event {
+			UserControlEvent::PingRequest(timestamp) => {
+				let message = RtmpMessage::UserControl(UserControlEvent::PingResponse(timestamp));
+				let payload = message.into_message_payload(outbound_timestamp, 0)?;
+				let packet = self.serializer.serialize(&payload, false, false)?;
+				Ok(vec![ClientSessionResult::OutboundResponse(packet)])
+			}
+			UserControlEvent::PingResponse(timestamp) => {
+				let event = ClientSessionEvent::PingResponseReceived { timestamp };
+				Ok(vec![ClientSessionResult::RaisedEvent(event)])
+			}
 			_ => Ok(Vec::new()),
 		}
-	}
-
-	fn handle_ping_request(
-		&mut self,
-		timestamp: Option<RtmpTimestamp>,
-		outbound_timestamp: RtmpTimestamp,
-	) -> ClientResult {
-		let message = RtmpMessage::UserControl {
-			event_type: UserControlEventType::PingResponse,
-			buffer_length: None,
-			stream_id: None,
-			timestamp,
-		};
-
-		let payload = message.into_message_payload(outbound_timestamp, 0)?;
-		let packet = self.serializer.serialize(&payload, false, false)?;
-		Ok(vec![ClientSessionResult::OutboundResponse(packet)])
-	}
-
-	fn handle_ping_response(&mut self, timestamp: Option<RtmpTimestamp>) -> ClientResult {
-		let timestamp = timestamp.unwrap_or(RtmpTimestamp::new(0));
-		let event = ClientSessionEvent::PingResponseReceived { timestamp };
-		Ok(vec![ClientSessionResult::RaisedEvent(event)])
 	}
 
 	fn handle_set_chunk_size(&mut self, size: u32) -> ClientResult {
@@ -956,11 +922,8 @@ mod clock_tests {
 			assert_eq!(payload.timestamp.value, expected);
 			assert!(matches!(
 				payload.to_rtmp_message().unwrap(),
-				RtmpMessage::UserControl {
-					event_type: UserControlEventType::PingRequest,
-					timestamp: Some(ping_timestamp),
-					..
-				} if ping_timestamp.value == expected
+				RtmpMessage::UserControl(UserControlEvent::PingRequest(ping_timestamp))
+					if ping_timestamp.value == expected
 			));
 		}
 	}

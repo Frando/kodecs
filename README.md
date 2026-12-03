@@ -4,6 +4,7 @@ Media crates for Rust that are useful without [MoQ](https://github.com/moq-dev/m
 
 | Crate | Purpose | Releases |
 | --- | --- | --- |
+| [`kodecs-alsa`](kodecs-alsa) | ALSA PCM streaming and device enumeration, loaded at runtime on Linux | Pending first release |
 | [`kodecs-h264`](kodecs-h264) | H.264 bitstream parsing and writing | [crates.io](https://crates.io/crates/kodecs-h264) |
 | [`kodecs-h265`](kodecs-h265) | H.265 bitstream parsing | [crates.io](https://crates.io/crates/kodecs-h265) |
 | [`kodecs-nvenc`](kodecs-nvenc) | NVENC and NVDEC, loaded from the NVIDIA driver at runtime on Linux | [crates.io](https://crates.io/crates/kodecs-nvenc) |

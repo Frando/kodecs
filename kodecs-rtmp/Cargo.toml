@@ -15,7 +15,7 @@ keywords = ["rtmp", "amf0", "flv", "streaming", "live"]
 categories = ["multimedia", "network-programming", "parser-implementations"]
 
 [features]
-# Exposes the AMF0 fuzz target body and seeds to the `fuzz/` harness through the `fuzz`
+# Exposes the fuzz target bodies and seeds to the `fuzz/` harness through the `fuzz`
 # module. Off by default.
 fuzz = []
 

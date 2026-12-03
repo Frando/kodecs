@@ -69,6 +69,10 @@
               pkgs.release-plz
             ] ++ extraPackages;
 
+            env = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+              KODECS_LIBASOUND = "${pkgs.lib.getLib pkgs.alsa-lib}/lib/libasound.so.2";
+            };
+
             # The pinned toolchain goes on PATH ahead of the Cargo shim `mbx setup`
             # installs, so put the shim back in front: a bare `cargo` here then
             # reaches the shared mbx cache, as it does in moq-dev/moq's shell.
