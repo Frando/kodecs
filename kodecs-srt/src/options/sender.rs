@@ -21,6 +21,9 @@ pub struct Sender {
 
 	/// SRTO_SNDBUF
 	/// Sender Buffer Size. See SRTO_RCVBUF for more information.
+	///
+	/// Defaults to libsrt's 8192 packets of the default MSS's payload: a buffer much smaller
+	/// than one keyframe holds the sender behind it until the receiver acknowledges.
 	pub buffer_size: ByteCount,
 
 	// SRTO_OHEADBW - see LiveBandwidthMode
@@ -102,7 +105,7 @@ impl Default for Sender {
 	fn default() -> Self {
 		Self {
 			peer_latency: Duration::from_millis(120),
-			buffer_size: ByteCount(46592),
+			buffer_size: ByteCount(8192 * 1456),
 			bandwidth: Default::default(),
 			flow_control_window_size: PacketCount(25600),
 			max_payload_size: PacketSize(1316),

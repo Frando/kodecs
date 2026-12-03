@@ -94,7 +94,7 @@ pub(super) fn gen_access_control_response(
 		return GenHsv5Result::Reject(ConnectionReject::Rejecting(unsupported.reject_reason()));
 	}
 
-	if segment_size(settings, with_hsv5.max_packet_size) < MIN_PACKET_SIZE
+	if segment_size(settings, with_hsv5.max_segment_size) < MIN_PACKET_SIZE
 		|| settings.max_flow_size.min(with_hsv5.max_flow_size).0 == 0
 	{
 		return GenHsv5Result::Reject(ConnectionReject::Rejecting(CoreRejectReason::Rogue.into()));
@@ -161,8 +161,8 @@ pub(super) fn gen_access_control_response(
 			cipher,
 			stream_id: incoming.sid,
 			max_flow_size: min(settings.max_flow_size, with_hsv5.max_flow_size),
-			max_payload_size: payload_size(settings, with_hsv5.max_packet_size),
-			max_recv_payload_size: segment_payload_size(settings, with_hsv5.max_packet_size),
+			max_payload_size: payload_size(settings, with_hsv5.max_segment_size),
+			max_recv_payload_size: segment_payload_size(settings, with_hsv5.max_segment_size),
 			send_tsbpd_latency: send_latency,
 			recv_tsbpd_latency: recv_latency,
 			bandwidth: settings.bandwidth.clone(),
@@ -281,8 +281,8 @@ impl StartedInitiator {
 			cipher: self.cipher,
 			stream_id: self.streamid,
 			max_flow_size: min(self.settings.max_flow_size, response.max_flow_size),
-			max_payload_size: payload_size(&self.settings, response.max_packet_size),
-			max_recv_payload_size: segment_payload_size(&self.settings, response.max_packet_size),
+			max_payload_size: payload_size(&self.settings, response.max_segment_size),
+			max_recv_payload_size: segment_payload_size(&self.settings, response.max_segment_size),
 			send_tsbpd_latency: max(wire_latency(self.settings.send_latency), hs.recv_latency),
 			recv_tsbpd_latency: max(wire_latency(self.settings.recv_latency), hs.send_latency),
 			bandwidth: self.settings.bandwidth,

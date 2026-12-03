@@ -50,7 +50,7 @@ pub(crate) fn induction_response(
 		control_type: ControlTypes::Handshake(HandshakeControlInfo {
 			syn_cookie: cookie,
 			socket_id: settings.local_sockid,
-			max_packet_size: segment_size(settings, shake.max_packet_size),
+			max_segment_size: segment_size(settings, shake.max_segment_size),
 			max_flow_size: settings.max_flow_size.min(shake.max_flow_size),
 			info: HandshakeVsInfo::V5(HsV5Info::default()),
 			..shake
@@ -239,7 +239,7 @@ impl Listen {
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				syn_cookie: state.cookie,
 				socket_id: self.init_settings.local_sockid,
-				max_packet_size: segment_size(&self.init_settings, shake.max_packet_size),
+				max_segment_size: segment_size(&self.init_settings, shake.max_segment_size),
 				max_flow_size: settings.max_flow_size,
 				info: hsv5,
 				shake_type: ShakeType::Conclusion,
@@ -318,7 +318,7 @@ mod test {
 	fn test_induction() -> HandshakeControlInfo {
 		HandshakeControlInfo {
 			init_seq_num: random(),
-			max_packet_size: PacketSize(1316),
+			max_segment_size: PacketSize(1316),
 			max_flow_size: PacketCount(256_000),
 			shake_type: ShakeType::Induction,
 			socket_id: random(),
@@ -331,7 +331,7 @@ mod test {
 	fn test_conclusion() -> HandshakeControlInfo {
 		HandshakeControlInfo {
 			init_seq_num: random(),
-			max_packet_size: PacketSize(1316),
+			max_segment_size: PacketSize(1316),
 			max_flow_size: PacketCount(256_000),
 			shake_type: ShakeType::Conclusion,
 			socket_id: random(),
@@ -621,7 +621,7 @@ mod test {
 		let mut l = listen(false);
 
 		let shake = HandshakeControlInfo {
-			max_packet_size: PacketSize(0),
+			max_segment_size: PacketSize(0),
 			..test_conclusion()
 		};
 

@@ -1,4 +1,4 @@
-//! The caller's side of the handshake, which dials a listener and yields a
+//! The caller's handshake, which dials a listener and yields a
 //! [`Connection`](crate::connection::Connection).
 
 pub use crate::packet::control::Unsupported;

@@ -96,4 +96,11 @@ mod test {
 			})
 		);
 	}
+
+	/// libsrt's default sender buffer, which holds a keyframe rather than wedging behind it.
+	#[test]
+	fn default_send_buffer_is_libsrts() {
+		let settings = crate::settings::ConnInitSettings::try_from(SocketOptions::default()).unwrap();
+		assert_eq!(settings.send_buffer_size, PacketCount(8192));
+	}
 }

@@ -5,7 +5,7 @@ use std::{
 
 use bitflags::bitflags;
 use bytes::{Buf, BufMut};
-use log::warn;
+use log::debug;
 
 use crate::{options::SrtVersion, packet::PacketParseError};
 
@@ -429,7 +429,7 @@ impl SrtHandshake {
 		let flags = match SrtShakeFlags::from_bits(shake_flags) {
 			Some(i) => i,
 			None => {
-				warn!("Unrecognized SRT flags: 0b{:b}", shake_flags);
+				debug!("Unrecognized SRT flags: 0b{:b}", shake_flags);
 				SrtShakeFlags::from_bits_truncate(shake_flags)
 			}
 		};

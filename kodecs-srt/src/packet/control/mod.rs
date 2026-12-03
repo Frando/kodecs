@@ -14,7 +14,7 @@ use std::{
 
 use bitflags::bitflags;
 use bytes::{Buf, BufMut};
-use log::warn;
+use log::debug;
 
 use crate::{
 	options::{KeySize, PacketCount, PacketSize},
@@ -178,7 +178,7 @@ pub(crate) struct HandshakeControlInfo {
 	pub init_seq_num: SeqNumber,
 
 	/// Max packet size, including UDP/IP headers. 1500 by default
-	pub max_packet_size: PacketSize,
+	pub max_segment_size: PacketSize,
 
 	/// Max flow window size, by default 25600
 	pub max_flow_size: PacketCount,
@@ -522,7 +522,7 @@ impl ControlTypes {
 				let type_ext_socket_type = buf.try_get_u16()?;
 
 				let init_seq_num = SeqNumber::new_truncate(buf.try_get_u32()?); // TODO: should this truncate?
-				let max_packet_size = PacketSize(buf.try_get_u32()? as u64);
+				let max_segment_size = PacketSize(buf.try_get_u32()? as u64);
 				let max_flow_size = PacketCount(buf.try_get_u32()? as u64);
 				let shake_type = match ShakeType::try_from(buf.try_get_i32()?) {
 					Ok(ct) => ct,
@@ -552,7 +552,7 @@ impl ControlTypes {
 						if shake_type == ShakeType::Induction {
 							if type_ext_socket_type != SRT_MAGIC_CODE {
 								// TODO: should this bail? What does the reference implementation do?
-								warn!("HSv5 induction response did not have SRT_MAGIC_CODE, which is suspicious")
+								debug!("HSv5 induction response did not have SRT_MAGIC_CODE, which is suspicious")
 							}
 
 							HandshakeVsInfo::V5(HsV5Info::default())
@@ -561,7 +561,7 @@ impl ControlTypes {
 							let extensions = match ExtFlags::from_bits(type_ext_socket_type) {
 								Some(i) => i,
 								None => {
-									warn!("Unnecessary bits in extensions flags: {:b}", type_ext_socket_type);
+									debug!("Unnecessary bits in extensions flags: {:b}", type_ext_socket_type);
 
 									ExtFlags::from_bits_truncate(type_ext_socket_type)
 								}
@@ -569,7 +569,7 @@ impl ControlTypes {
 
 							// An unknown size advertises none; the key material says what it is.
 							let key_size = KeySize::try_from(crypto_size).unwrap_or_else(|_| {
-								warn!("Unrecognized crypto key length: {crypto_size}");
+								debug!("Unrecognized crypto key length: {crypto_size}");
 								KeySize::Unspecified
 							});
 							let mut unsupported = None;
@@ -593,13 +593,13 @@ impl ControlTypes {
 								match pack_type {
 									1 | 2 => {
 										if !extensions.contains(ExtFlags::HS) {
-											warn!(
+											debug!(
 												"Handshake contains handshake extension type {} without HSREQ flag!",
 												pack_type
 											);
 										}
 										if ext_hs.is_some() {
-											warn!(
+											debug!(
 												"Handshake contains multiple handshake extensions, only the last will be applied!"
 											);
 										}
@@ -608,7 +608,7 @@ impl ControlTypes {
 									// KMREQ and KMRSP
 									3 | 4 => {
 										if ext_km.is_some() {
-											warn!(
+											debug!(
 												"Handshake contains multiple key material extensions, only the last will be applied!"
 											);
 										}
@@ -616,7 +616,7 @@ impl ControlTypes {
 									}
 									5 => {
 										if !extensions.contains(ExtFlags::CONFIG) {
-											warn!(
+											debug!(
 												"Handshake contains config extension type {} without CONFIG flag!",
 												pack_type
 											);
@@ -644,7 +644,7 @@ impl ControlTypes {
 									7 => unsupported = Some(Unsupported::Filter),
 									8 => unsupported = Some(Unsupported::Group),
 									// libsrt skips the blocks it doesn't know.
-									_ => warn!("Skipping unknown handshake extension type {pack_type}"),
+									_ => debug!("Skipping unknown handshake extension type {pack_type}"),
 								}
 								// Skip whatever of the extension went unread.
 								buffer.advance(buffer.remaining());
@@ -652,10 +652,10 @@ impl ControlTypes {
 							}
 
 							if buf.remaining() != 0 {
-								warn!("Handshake has data left, but not enough for an extension!");
+								debug!("Handshake has data left, but not enough for an extension!");
 							}
 							if ext_hs.is_none() && extensions.contains(ExtFlags::HS) {
-								warn!("Handshake has HSREQ flag, but contains no handshake extensions!");
+								debug!("Handshake has HSREQ flag, but contains no handshake extensions!");
 							}
 
 							HandshakeVsInfo::V5(HsV5Info {
@@ -672,7 +672,7 @@ impl ControlTypes {
 
 				Ok(ControlTypes::Handshake(HandshakeControlInfo {
 					init_seq_num,
-					max_packet_size,
+					max_segment_size,
 					max_flow_size,
 					shake_type,
 					socket_id,
@@ -1364,7 +1364,7 @@ impl HandshakeControlInfo {
 		into.put_u32(self.info.version());
 		into.put_u32(self.info.type_flags(self.shake_type));
 		into.put_u32(self.init_seq_num.as_raw());
-		into.put_u32(self.max_packet_size.0 as u32);
+		into.put_u32(self.max_segment_size.0 as u32);
 		into.put_u32(self.max_flow_size.0 as u32);
 		into.put_i32(self.shake_type.into());
 		into.put_u32(self.socket_id.0);
@@ -1460,7 +1460,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber::new_truncate(1_827_131),
-				max_packet_size: PacketSize(1500),
+				max_segment_size: PacketSize(1500),
 				max_flow_size: PacketCount(25600),
 				shake_type: ShakeType::Conclusion,
 				socket_id: SocketId(1231),
@@ -1520,7 +1520,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber(0),
-				max_packet_size: PacketSize(1816),
+				max_segment_size: PacketSize(1816),
 				max_flow_size: PacketCount(0),
 				shake_type: ShakeType::Conclusion,
 				socket_id: SocketId(0),
@@ -1544,7 +1544,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber(0),
-				max_packet_size: PacketSize(1816),
+				max_segment_size: PacketSize(1816),
 				max_flow_size: PacketCount(0),
 				shake_type: ShakeType::Conclusion,
 				socket_id: SocketId(0),
@@ -1628,7 +1628,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber(1010500246),
-				max_packet_size: PacketSize(1500),
+				max_segment_size: PacketSize(1500),
 				max_flow_size: PacketCount(8192),
 				shake_type: ShakeType::Induction,
 				socket_id: SocketId(0x0669EAD2),
@@ -1659,7 +1659,7 @@ mod test {
 				dest_sockid: SocketId(0),
 				control_type: ControlTypes::Handshake(HandshakeControlInfo {
 					init_seq_num: SeqNumber(1_153_345_037),
-					max_packet_size: PacketSize(1500),
+					max_segment_size: PacketSize(1500),
 					max_flow_size: PacketCount(8192),
 					shake_type: ShakeType::Conclusion,
 					socket_id: SocketId(1_030_305_462),
@@ -1705,7 +1705,7 @@ mod test {
 				dest_sockid: SocketId(0),
 				control_type: ControlTypes::Handshake(HandshakeControlInfo {
 					init_seq_num: SeqNumber(1_665_420_078),
-					max_packet_size: PacketSize(1500),
+					max_segment_size: PacketSize(1500),
 					max_flow_size: PacketCount(8192),
 					shake_type: ShakeType::Conclusion,
 					socket_id: SocketId(0x37eb0ee5),
@@ -1753,7 +1753,7 @@ mod test {
 				dest_sockid: SocketId(0),
 				control_type: ControlTypes::Handshake(HandshakeControlInfo {
 					init_seq_num: SeqNumber(1_877_981_400),
-					max_packet_size: PacketSize(1_500),
+					max_segment_size: PacketSize(1_500),
 					max_flow_size: PacketCount(8_192),
 					shake_type: ShakeType::Conclusion,
 					socket_id: SocketId(904_368_365),
@@ -1840,7 +1840,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber(1373414328),
-				max_packet_size: PacketSize(1464),
+				max_segment_size: PacketSize(1464),
 				max_flow_size: PacketCount(8192),
 				shake_type: ShakeType::Conclusion,
 				socket_id: SocketId(0x025C84B8),

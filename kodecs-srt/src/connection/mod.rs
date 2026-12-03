@@ -391,7 +391,10 @@ impl DuplexConnection {
 		match packet {
 			Ok(packet) => self.handle_packet(now, packet),
 			Err(Io(error)) => self.handle_socket_close(now, error),
-			Err(Parse(e)) => self.warn(now, "packet", &e),
+			Err(Parse(e)) => {
+				self.stats.rx_parse_errors += 1;
+				self.debug(now, "malformed packet", &e);
+			}
 		}
 	}
 
@@ -416,10 +419,8 @@ impl DuplexConnection {
 	}
 
 	fn handle_packet(&mut self, now: Instant, (packet, from): (Packet, SocketAddr)) {
-		// TODO: record/report packets from invalid hosts?
-		// We don't care about packets from elsewhere
 		if from != self.settings.remote {
-			self.info(now, "invalid address", &(packet, from));
+			self.unsolicited(now, "invalid address", &(packet, from));
 			return;
 		}
 
@@ -441,7 +442,7 @@ impl DuplexConnection {
 		}
 
 		if self.settings.local_sockid != packet.dest_sockid() {
-			self.info(now, "invalid socket id", &(packet, from));
+			self.unsolicited(now, "invalid socket id", &(packet, from));
 			return;
 		}
 
@@ -486,7 +487,7 @@ impl DuplexConnection {
 			KeepAlive => {}
 			// libsrt sends a delay warning only to its file congestion controller, and a peer
 			// error only when a file transfer fails, so live mode has nothing to do for either.
-			CongestionWarning | PeerError(_) => self.warn(now, "ignored control", &control),
+			CongestionWarning | PeerError(_) => self.unsolicited(now, "ignored control", &control),
 			// TODO: case UMSG_EXT: // 0x7FFF - reserved and user defined messages
 			Srt(s) => self.handle_srt_control_packet(now, s),
 		}
@@ -501,7 +502,7 @@ impl DuplexConnection {
 	fn handle_srt_control_packet(&mut self, now: Instant, pack: SrtControlPacket) {
 		use self::SrtControlPacket::*;
 		match pack {
-			HandshakeRequest(_) | HandshakeResponse(_) => self.warn(now, "handshake", &pack),
+			HandshakeRequest(_) | HandshakeResponse(_) => self.unsolicited(now, "handshake", &pack),
 			KeyRefreshRequest(_)
 				if self
 					.settings
@@ -510,7 +511,7 @@ impl DuplexConnection {
 					.is_some_and(|c| c.direction == MediaDirection::Send) => {}
 			KeyRefreshRequest(keying_material) => self.receiver().handle_key_refresh_request(now, *keying_material),
 			KeyRefreshResponse(keying_material) => self.sender().handle_key_refresh_response(*keying_material),
-			Reject | StreamId(_) => self.warn(now, "unexpected SRT control", &pack),
+			Reject | StreamId(_) => self.unsolicited(now, "unexpected SRT control", &pack),
 		}
 	}
 
@@ -546,6 +547,13 @@ impl DuplexConnection {
 			tag,
 			debug
 		);
+	}
+
+	/// Count and ignore a packet the peer, or anyone spoofing it, had no business sending; at
+	/// debug, since a sprayer would otherwise fill the log.
+	fn unsolicited(&mut self, now: Instant, tag: &str, debug: &impl Debug) {
+		self.stats.rx_unsolicited += 1;
+		self.debug(now, tag, debug);
 	}
 
 	fn warn(&self, now: Instant, tag: &str, debug: &impl Debug) {
@@ -743,6 +751,26 @@ mod duplex_connection {
 	}
 
 	/// A data packet larger than the negotiated MSS allows is refused before it takes a slot.
+	/// A peer's junk is counted and ignored rather than logged above debug.
+	#[test]
+	fn junk_is_counted() {
+		let now = Instant::ZERO;
+		let mut c = DuplexConnection::new(new_connection(now));
+		let (packet, _) = media(SeqNumber::new_truncate(0), b"elsewhere");
+		c.handle_packet_input(now, Ok((packet, ([127, 0, 0, 1], 9999).into())));
+		let (mut packet, from) = media(SeqNumber::new_truncate(0), b"another socket");
+		if let Data(data) = &mut packet {
+			data.dest_sockid = SocketId(7);
+		}
+		c.handle_packet_input(now, Ok((packet, from)));
+		c.handle_packet_input(now, Err(PacketParseError::NotEnoughData.into()));
+
+		assert_eq!(c.statistics().rx_unsolicited, 2);
+		assert_eq!(c.statistics().rx_parse_errors, 1);
+		assert_eq!(c.statistics().rx_all_packets, 0);
+		assert!(c.is_open());
+	}
+
 	#[test]
 	fn an_oversized_payload_is_refused() {
 		let now = Instant::ZERO;

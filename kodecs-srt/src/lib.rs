@@ -1,12 +1,10 @@
-#![warn(unreachable_pub)]
-#![warn(unnameable_types)]
 //! Sans-io [SRT](https://github.com/Haivision/srt) in live mode: the HSv5 caller and
 //! listener handshakes, stream IDs and their access-control syntax, negotiated TSBPD
 //! latency, AES-CTR encryption under a passphrase, ACK/NAK retransmission, too-late packet
 //! drop, and statistics.
 //!
 //! Nothing here touches a socket or a clock. Feed [`listener::MultiplexListener`],
-//! [`protocol::pending_connection::connect::Connect`], and [`connection::DuplexConnection`]
+//! [`caller::Connect`], and [`connection::DuplexConnection`]
 //! the datagrams you receive and the current [`Instant`], and send the
 //! datagrams they return. Use [`Instant::from_elapsed`] with the time elapsed since a
 //! fixed monotonic origin shared by the listener, its connections, and their timers.
@@ -36,17 +34,27 @@
 //! - fixed sequence-number arithmetic across the 31-bit wrap in the receive buffer.
 //! - takes time as a caller-supplied [`Instant`].
 
+// The public API is what a driver names; everything else stays crate-private.
+#![warn(unreachable_pub, unnameable_types)]
+
 mod instant;
 pub use instant::Instant;
 
+/// Stream id access-control syntax and the reasons a handshake is refused.
 pub mod access;
 pub mod caller;
+/// An open connection's state machine.
 pub mod connection;
+/// The listener, which multiplexes handshakes and connections on one socket.
 pub mod listener;
+/// Socket options, as libsrt names them.
 pub mod options;
+/// The datagram a driver parses and serializes.
 pub mod packet;
 mod protocol;
+/// Validated options for the listener and caller.
 pub mod settings;
+/// Connection and listener statistics.
 pub mod statistics;
 #[cfg(test)]
 mod tests;
