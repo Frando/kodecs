@@ -42,10 +42,13 @@ impl Operation {
 					bits,
 				}
 			}
-			2 => Self::Bit {
-				value: rand() & 1 != 0,
-				logp: 1 + rand() % 15,
-			},
+			2 => {
+				let logp = rand() % 16;
+				Self::Bit {
+					value: logp == 0 || rand() & 1 != 0,
+					logp,
+				}
+			}
 			3 => Self::Icdf(rand() as usize % ICDF.len()),
 			4 => {
 				let total = [2, 256, 257, 65_537, u32::MAX][rand() as usize % 5];

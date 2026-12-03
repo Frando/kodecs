@@ -87,7 +87,7 @@ impl<'a> Decoder<'a> {
 
 	/// Decode a bit whose probability of being set is 2 to the power of `-logp`.
 	pub(crate) fn bit_logp(&mut self, logp: u32) -> bool {
-		assert!((1..u32::BITS).contains(&logp));
+		assert!(logp < u32::BITS);
 		let split = self.state.width >> logp;
 		let bit = self.value < split;
 		if bit {

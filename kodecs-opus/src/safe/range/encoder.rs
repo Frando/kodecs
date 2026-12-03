@@ -102,7 +102,7 @@ impl<'a> Encoder<'a> {
 
 	/// Encode a bit whose probability of being set is 2 to the power of `-logp`.
 	pub(crate) fn bit_logp(&mut self, bit: bool, logp: u32) {
-		assert!((1..u32::BITS).contains(&logp));
+		assert!(logp < u32::BITS);
 		let split = self.state.width >> logp;
 		self.state.width -= split;
 		if bit {

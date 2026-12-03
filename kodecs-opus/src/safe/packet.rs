@@ -6,6 +6,7 @@ use super::Error;
 
 /// RFC 6716 limits a packet to 120 ms, or 48 frames of 2.5 ms.
 const MAX_FRAMES: usize = 48;
+const MAX_PACKET_SAMPLES_48K: usize = 5760;
 const MAX_FRAME_BYTES: usize = 1275;
 
 /// The table-of-contents byte that opens each elementary Opus stream packet.
@@ -105,7 +106,7 @@ impl<'a> Packet<'a> {
 				let header = take_byte(&mut rest)?;
 				let count = usize::from(header & 0x3f);
 				let samples = toc.samples_per_frame(SampleRate::Hz48000);
-				if count == 0 || count * samples > 5760 {
+				if count == 0 || count * samples > MAX_PACKET_SAMPLES_48K {
 					return Err(Error::InvalidPacket);
 				}
 				if header & 0x40 != 0 {
@@ -140,7 +141,7 @@ impl<'a> Packet<'a> {
 		let last = if self_delimited {
 			usize::from(read_size(&mut rest)?)
 		} else if cbr {
-			if rest.len() % count != 0 {
+			if !rest.len().is_multiple_of(count) {
 				return Err(Error::InvalidPacket);
 			}
 			rest.len() / count
