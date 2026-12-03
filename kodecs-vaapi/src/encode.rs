@@ -1551,43 +1551,47 @@ mod tests {
 		unknown.check(u32::MAX, u32::MAX).expect("no bound to break");
 	}
 
-	/// A frame whose coded width falls under the driver's minimum is refused
-	/// naming it, and the narrowest frame coded at the minimum encodes, so the
-	/// driver bounds the coded size rather than the frame's own.
+	/// On every node that encodes, a frame whose coded width falls under the
+	/// driver's minimum is refused naming it, and the narrowest frame coded at
+	/// the minimum encodes, so the driver bounds the coded size rather than the
+	/// frame's own.
 	#[test]
 	#[ignore = "requires a VA-API render node"]
 	fn a_frame_under_the_minimum_width_is_refused_naming_it() {
-		for codec in CODECS {
-			let device = encoder(config(codec))
-				.config()
-				.device
-				.clone()
-				.expect("the picked node is recorded");
-			let display = Display::open_drm_display(&device).expect("reopen the picked node");
-			let limits = probe(&display, codec).expect("probe the picked node");
-			let min = limits.min_width.expect("the driver names a minimum width");
-			// The widest frame coded under the minimum, and the narrowest coded at or above it.
-			let step = limits.round.0.max(2);
-			let (under, over) = ((min - 1) / step * step, min.next_multiple_of(step) - step + 2);
-			let named = |width| Config {
-				width,
-				device: Some(device.clone()),
-				..config(codec)
-			};
-			if under > 0 {
-				let err = Encoder::new(named(under))
-					.err()
-					.expect("a frame under the minimum is refused");
-				let wanted = format!("minimum encode width of {min}");
-				assert!(err.to_string().contains(&wanted), "{codec:?} {under} wide: {err:#}");
+		let mut probed = 0;
+		for device in crate::DrmDeviceIterator::default() {
+			let display = Display::open_drm_display(&device).expect("open a render node");
+			let vendor = display.query_vendor_string().unwrap_or_default();
+			for codec in CODECS {
+				let Ok(limits) = probe(&display, codec) else { continue };
+				eprintln!("{device:?} ({vendor}) {codec:?}: {limits:?}");
+				probed += 1;
+				let min = limits.min_width.expect("the driver names a minimum width");
+				// The widest frame coded under the minimum, and the narrowest coded at or above it.
+				let step = limits.round.0.max(2);
+				let (under, over) = ((min - 1) / step * step, min.next_multiple_of(step) - step + 2);
+				let named = |width| Config {
+					width,
+					device: Some(device.clone()),
+					..config(codec)
+				};
+				if under > 0 {
+					let err = Encoder::new(named(under))
+						.err()
+						.expect("a frame under the minimum is refused");
+					let wanted = format!("minimum encode width of {min}");
+					assert!(err.to_string().contains(&wanted), "{codec:?} {under} wide: {err:#}");
+				}
+				let mut encoder =
+					Encoder::new(named(over)).unwrap_or_else(|e| panic!("{device:?} {codec:?} {over} wide: {e:#}"));
+				let frame = encoder.encode_nv12(&nv12_frame(over, HEIGHT, 0), true);
+				assert!(
+					!frame.expect("encode").is_empty(),
+					"{device:?} {codec:?} {over} wide coded nothing"
+				);
 			}
-			let mut encoder = Encoder::new(named(over)).unwrap_or_else(|e| panic!("{codec:?} {over} wide: {e:#}"));
-			let frame = encoder.encode_nv12(&nv12_frame(over, HEIGHT, 0), true);
-			assert!(
-				!frame.expect("encode").is_empty(),
-				"{codec:?} {over} wide coded nothing"
-			);
 		}
+		assert!(probed > 0, "no render node encodes");
 	}
 
 	/// A size 4:2:0 chroma cannot halve is refused before any device opens.
