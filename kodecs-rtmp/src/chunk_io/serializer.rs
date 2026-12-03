@@ -2,10 +2,7 @@ use super::chunk_header::{ChunkHeader, ChunkHeaderFormat};
 use crate::chunk_io::ChunkSerializationError;
 use crate::messages::{MessagePayload, RtmpMessage};
 use crate::time::RtmpTimestamp;
-use byteorder::{BigEndian, LittleEndian, WriteBytesExt};
-use std::cmp::min;
 use std::collections::HashMap;
-use std::io::{Cursor, Write};
 
 const INITIAL_MAX_CHUNK_SIZE: u32 = 128;
 const MAX_INITIAL_TIMESTAMP: u32 = 16777215;
@@ -28,6 +25,12 @@ pub struct Packet {
 pub struct ChunkSerializer {
 	previous_headers: HashMap<u32, ChunkHeader>,
 	max_chunk_size: u32,
+}
+
+impl Default for ChunkSerializer {
+	fn default() -> Self {
+		Self::new()
+	}
 }
 
 impl ChunkSerializer {
@@ -101,33 +104,31 @@ impl ChunkSerializer {
 			});
 		}
 
-		let mut bytes = Cursor::new(Vec::new());
+		let mut bytes = Vec::new();
 
 		let mut chunks = message.data.chunks(self.max_chunk_size as usize);
 		// Even a message with an empty body needs its first header.
 		let first = chunks.next().unwrap_or_default();
-		self.add_chunk(&mut bytes, force_uncompressed, message, false, first, can_be_dropped)?;
+		self.add_chunk(&mut bytes, force_uncompressed, message, false, first, can_be_dropped);
 		for chunk in chunks {
-			self.add_chunk(&mut bytes, force_uncompressed, message, true, chunk, can_be_dropped)?;
+			self.add_chunk(&mut bytes, force_uncompressed, message, true, chunk, can_be_dropped);
 		}
 
-		Ok(Packet {
-			bytes: bytes.into_inner(),
-			can_be_dropped,
-		})
+		Ok(Packet { bytes, can_be_dropped })
 	}
 
 	fn add_chunk(
 		&mut self,
-		bytes: &mut Cursor<Vec<u8>>,
+		bytes: &mut Vec<u8>,
 		force_uncompressed: bool,
 		message: &MessagePayload,
 		continued_chunk: bool,
 		data_to_write: &[u8],
 		can_be_dropped: bool,
-	) -> Result<(), ChunkSerializationError> {
+	) {
+		let csid = get_csid_for_message_type(message.type_id);
 		let mut header = ChunkHeader {
-			chunk_stream_id: get_csid_for_message_type(message.type_id),
+			chunk_stream_id: u32::from(csid),
 			timestamp: message.timestamp,
 			timestamp_field: 0,
 			message_type_id: message.type_id,
@@ -166,108 +167,31 @@ impl ChunkSerializer {
 			header.timestamp_field = header.timestamp.value;
 		}
 
-		add_basic_header(bytes, &header_format, header.chunk_stream_id)?;
-		add_initial_timestamp(bytes, &header_format, &header)?;
-		add_message_length_and_type_id(bytes, &header_format, header.message_length, header.message_type_id)?;
-		add_message_stream_id(bytes, &header_format, header.message_stream_id)?;
-		add_extended_timestamp(bytes, &header)?;
-		add_message_payload(bytes, data_to_write)?;
-
+		// Our outbound CSIDs (2 through 6) fit in a one-byte basic header.
+		bytes.push((header_format as u8) << 6 | csid);
+		if header_format != ChunkHeaderFormat::Empty {
+			let timestamp = header.timestamp_field.min(MAX_INITIAL_TIMESTAMP);
+			bytes.extend_from_slice(&timestamp.to_be_bytes()[1..]);
+		}
+		if matches!(
+			header_format,
+			ChunkHeaderFormat::Full | ChunkHeaderFormat::TimeDeltaWithoutMessageStreamId
+		) {
+			bytes.extend_from_slice(&header.message_length.to_be_bytes()[1..]);
+			bytes.push(header.message_type_id);
+		}
+		if header_format == ChunkHeaderFormat::Full {
+			bytes.extend_from_slice(&header.message_stream_id.to_le_bytes());
+		}
+		if header.timestamp_field >= MAX_INITIAL_TIMESTAMP {
+			bytes.extend_from_slice(&header.timestamp_field.to_be_bytes());
+		}
+		bytes.extend_from_slice(data_to_write);
 		self.previous_headers.insert(header.chunk_stream_id, header);
-		Ok(())
 	}
 }
 
-fn add_basic_header(
-	bytes: &mut dyn Write,
-	format: &ChunkHeaderFormat,
-	csid: u32,
-) -> Result<(), ChunkSerializationError> {
-	if csid <= 1 || csid >= 65600 {
-		panic!(
-			"Attempted to serialize an RTMP chunk with a csid of {}, but only csids between 2 and 65600 are allowed",
-			csid
-		);
-	}
-
-	let format_mask = match *format {
-		ChunkHeaderFormat::Full => 0b00000000,
-		ChunkHeaderFormat::TimeDeltaWithoutMessageStreamId => 0b01000000,
-		ChunkHeaderFormat::TimeDeltaOnly => 0b10000000,
-		ChunkHeaderFormat::Empty => 0b11000000,
-	};
-
-	let mut first_byte = match csid {
-		x if x <= 63 => x as u8,
-		x if (64..=319).contains(&x) => 0,
-		_ => 1,
-	};
-
-	first_byte |= format_mask;
-	bytes.write_u8(first_byte)?;
-
-	// Since get_csid_for_message_type only does csids up to 6, ignore 2 and 3 byte csid formats
-	Ok(())
-}
-
-fn add_initial_timestamp(
-	bytes: &mut Cursor<Vec<u8>>,
-	format: &ChunkHeaderFormat,
-	header: &ChunkHeader,
-) -> Result<(), ChunkSerializationError> {
-	if *format == ChunkHeaderFormat::Empty {
-		return Ok(());
-	}
-
-	let capped_value = min(header.timestamp_field, MAX_INITIAL_TIMESTAMP);
-	bytes.write_u24::<BigEndian>(capped_value)?;
-
-	Ok(())
-}
-
-fn add_message_length_and_type_id(
-	bytes: &mut Cursor<Vec<u8>>,
-	format: &ChunkHeaderFormat,
-	length: u32,
-	type_id: u8,
-) -> Result<(), ChunkSerializationError> {
-	if *format == ChunkHeaderFormat::Empty || *format == ChunkHeaderFormat::TimeDeltaOnly {
-		return Ok(());
-	}
-
-	bytes.write_u24::<BigEndian>(length)?;
-	bytes.write_u8(type_id)?;
-	Ok(())
-}
-
-fn add_message_stream_id(
-	bytes: &mut dyn Write,
-	format: &ChunkHeaderFormat,
-	stream_id: u32,
-) -> Result<(), ChunkSerializationError> {
-	if *format != ChunkHeaderFormat::Full {
-		return Ok(());
-	}
-
-	bytes.write_u32::<LittleEndian>(stream_id)?;
-	Ok(())
-}
-
-fn add_extended_timestamp(bytes: &mut dyn Write, header: &ChunkHeader) -> Result<(), ChunkSerializationError> {
-	if header.timestamp_field < MAX_INITIAL_TIMESTAMP {
-		return Ok(());
-	}
-
-	bytes.write_u32::<BigEndian>(header.timestamp_field)?;
-	Ok(())
-}
-
-fn add_message_payload(bytes: &mut dyn Write, data: &[u8]) -> Result<(), ChunkSerializationError> {
-	bytes.write_all(data)?;
-	Ok(())
-}
-
-fn get_csid_for_message_type(message_type_id: u8) -> u32 {
+fn get_csid_for_message_type(message_type_id: u8) -> u8 {
 	// Naive resolution, purpose (afaik) is to allow repeated messages
 	// to utilize header compression by spreading them across chunk streams
 	match message_type_id {

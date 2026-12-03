@@ -27,11 +27,6 @@ pub enum ServerSessionError {
 	#[error("An error occurred while attempting to turn a message payload into an RTMP message: {0}")]
 	MessageDeserializationError(#[from] MessageDeserializationError),
 
-	/// A request id that was attempting to be accepted or rejected was not a known
-	/// outstanding request.
-	#[error("Attempted to accept or reject request id {0} but no outstanding requests have that id")]
-	InvalidOutstandingRequest(u32),
-
 	/// A connection request was made without a valid RTMP app name
 	#[error("The connection request did not have a non-empty RTMP app name")]
 	NoAppNameForConnectionRequest,

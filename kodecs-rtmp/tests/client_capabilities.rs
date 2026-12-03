@@ -9,7 +9,7 @@ use std::time::Duration;
 #[test]
 fn connect_result_reports_capabilities_from_a_server_session() {
 	let (mut server, initial) = ServerSession::new(ServerSessionConfig::new()).unwrap();
-	let (mut client, _) = ClientSession::new(ClientSessionConfig::new()).unwrap();
+	let mut client = ClientSession::new(ClientSessionConfig::new());
 	for result in initial {
 		if let ServerSessionResult::OutboundResponse(packet) = result {
 			client.handle_input(&packet.bytes, Duration::ZERO).unwrap();

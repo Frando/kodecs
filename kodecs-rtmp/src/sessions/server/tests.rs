@@ -49,6 +49,47 @@ fn publish_and_play_require_the_connections_created_stream() {
 }
 
 #[test]
+fn invalid_publish_arguments_report_a_failure_code() {
+	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
+	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
+	let stream_id = create_active_stream(&mut session, &mut serializer, &mut deserializer);
+	for (arguments, code, description) in [
+		(vec![], "NetStream.Publish.BadName", "Invalid publish arguments"),
+		(
+			vec![Amf0Value::Utf8String(TEST_STREAM_KEY.into())],
+			"NetStream.Publish.Failed",
+			"Invalid publish arguments",
+		),
+		(
+			vec![Amf0Value::Null, Amf0Value::Null],
+			"NetStream.Publish.BadName",
+			"Invalid publish arguments",
+		),
+		(
+			vec![
+				Amf0Value::Utf8String(TEST_STREAM_KEY.into()),
+				Amf0Value::Utf8String("unknown".into()),
+			],
+			"NetStream.Publish.Failed",
+			"Invalid publish mode given",
+		),
+	] {
+		let message = RtmpMessage::Amf0Command {
+			command_name: "publish".into(),
+			transaction_id: 5.0,
+			command_object: Amf0Value::Null,
+			additional_arguments: arguments,
+		};
+		let payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
+		let packet = serializer.serialize(&payload, false, false).unwrap();
+		let results = session.handle_input(&packet.bytes, Duration::ZERO).unwrap();
+		let (responses, events) = split_results(&mut deserializer, results);
+		assert!(events.is_empty());
+		verify_is_error(&responses, 5.0, stream_id, code, description);
+	}
+}
+
+#[test]
 fn a_stream_has_one_authorization_and_cannot_be_replaced() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
@@ -742,7 +783,7 @@ fn can_create_stream_on_connected_session() {
 				1,
 				"Unexpected number of additional arguments in response"
 			);
-			assert_vec_match!(additional_arguments, Amf0Value::Number(x) if x > 0.0);
+			assert!(matches!(additional_arguments.as_slice(), [Amf0Value::Number(x)] if *x > 0.0));
 			assert_eq!(payload.message_stream_id, 0, "Unexpected message stream id");
 		}
 
@@ -1317,7 +1358,7 @@ fn can_send_metadata_to_playing_stream() {
 
 	let packet = session.send_metadata(stream_id, &metadata, Duration::ZERO).unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
-	let message = payload.to_rtmp_message().unwrap();
+	let message = payload.decode_for_test().unwrap();
 
 	match message {
 		RtmpMessage::Amf0Data { mut values } => {
@@ -1416,7 +1457,7 @@ fn can_send_video_data_to_playing_stream() {
 		.send_video_data(stream_id, original_data.clone(), timestamp, false)
 		.unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
-	let message = payload.to_rtmp_message().unwrap();
+	let message = payload.decode_for_test().unwrap();
 
 	match message {
 		RtmpMessage::VideoData { data: message_data } => {
@@ -1454,7 +1495,7 @@ fn can_send_audio_data_to_playing_stream() {
 		.send_audio_data(stream_id, original_data.clone(), timestamp, false)
 		.unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
-	let message = payload.to_rtmp_message().unwrap();
+	let message = payload.decode_for_test().unwrap();
 
 	match message {
 		RtmpMessage::AudioData { data: message_data } => {
@@ -1527,7 +1568,7 @@ fn can_send_ping_request() {
 
 	let (packet, sent_timestamp) = session.send_ping_request(Duration::ZERO).unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
-	let message = payload.to_rtmp_message().unwrap();
+	let message = payload.decode_for_test().unwrap();
 
 	match message {
 		RtmpMessage::UserControl(UserControlEvent::PingRequest(timestamp)) => {
@@ -1553,7 +1594,7 @@ fn can_finish_playing_stream() {
 
 	let packet = session.finish_playing(stream_id, Duration::ZERO).unwrap();
 	let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
-	let message = payload.to_rtmp_message().unwrap();
+	let message = payload.decode_for_test().unwrap();
 
 	verify_is_onstatus(&message, "status", "NetStream.Play.Complete");
 }
@@ -1664,7 +1705,7 @@ fn split_results(
 		match result {
 			ServerSessionResult::OutboundResponse(packet) => {
 				let payload = deserializer.get_next_message(&packet.bytes[..]).unwrap().unwrap();
-				let message = payload.to_rtmp_message().unwrap();
+				let message = payload.decode_for_test().unwrap();
 				if let RtmpMessage::SetChunkSize { size } = message {
 					deserializer.set_max_chunk_size(size as usize).unwrap()
 				}

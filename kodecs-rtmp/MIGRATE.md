@@ -81,3 +81,31 @@ if let RtmpMessage::UserControl(UserControlEvent::PingRequest(timestamp)) = mess
 takes the stream ID and the buffer length in milliseconds. `PingRequest` and
 `PingResponse` each take an `RtmpTimestamp`. Explicit zero values are valid and
 the wire encoding is unchanged.
+
+### Client setup and publishing
+
+Construct the session with `let mut client = ClientSession::new(config);`.
+Start with an empty outbound queue and enqueue the result of
+`request_connection` when ready to connect. The handshake's
+`generate_outbound_p0_and_p1()` returns the bytes directly. Remove the
+`?` or `.unwrap()` on both calls.
+
+Use `sessions::PublishMode::{Live, Record, Append}` in place of the matching
+`PublishRequestType` variants when calling `request_publishing`.
+
+### Events, errors, and AMF0 values
+
+Remove match arms for the following variants. Accepting or rejecting an unknown
+request ID returns `ServerSessionError::InvalidRequestId`.
+
+| Type | Removed variants |
+| --- | --- |
+| `ServerSessionEvent` | `ClientChunkSizeChanged`, `ReleaseStreamRequested` |
+| `ServerSessionError` | `InvalidOutstandingRequest` |
+| `HandshakeError` | `NonZeroedTimeInPacket1`, `IncorrectPeerTime`, `IncorrectRandomData`, `InvalidP2Packet`, `Io` |
+| `Amf0SerializationError` | `BufferWriteError` |
+| `MessageSerializationError`, `ChunkSerializationError`, `ChunkDeserializationError` | `Io` |
+
+Match owned `Amf0Value` variants directly to extract numbers, booleans,
+strings, and object properties. For received messages, `MessagePayload::amf0`
+returns borrowed values with the corresponding getters.

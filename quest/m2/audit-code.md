@@ -16,9 +16,7 @@ Baselines and exclusions from the 2026-11-30 run:
 - Every crate now passes `clippy -D warnings` and `rustdoc -D warnings` without
   a crate-wide allow; the remaining suppressions are the bindgen and transpiled
   modules', silk's `dangerous_implicit_autorefs` (the only transpiled module
-  still needing it), kodecs-h264's `NaluHeader::len`,
-  and kodecs-rtmp's crate-level `new_without_default` and `len_without_is_empty`
-  (until [kodecs-rtmp-trim](/quest/m1/kodecs-rtmp-trim.md)).
+  still needing it), and kodecs-h264's `NaluHeader::len`.
   Re-check each by dropping it and re-linting.
 - Check public items against moq-dev/moq's actual usage (`gh search code --repo
   moq-dev/moq kodecs_<crate>`, or the `quest/m2/kodecs/*` branches while a crate's

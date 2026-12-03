@@ -9,10 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The chunk codecs, session configs, `StreamMetadata`, and `MessagePayload` implement
+  `Default`. Use `amf0::Values::is_empty` to check for unread fields.
+
 - `ClientSession::publish_data` sends a raw AMF0 data payload on the publishing stream,
   such as script data relayed from another session.
 
 ### Changed
+
+- `ClientSession::new` returns the session directly, and handshake packet generation
+  returns bytes directly. Publishing uses `PublishMode` on both sides.
+- Removed unused events, error variants, and owned AMF0 getters. See [MIGRATE.md](MIGRATE.md).
 
 - Client and server sessions take caller-supplied elapsed time on methods that
   generate messages. The crate drops its normal and dev dependencies on `kio`.
@@ -34,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and match arms.
 
 ### Fixed
+
+- Invalid publish requests return a failure code in `_error`. Invalid stream names use
+  `NetStream.Publish.BadName`. Invalid modes and connection state use `NetStream.Publish.Failed`.
 
 - The chunk writer sends a header for a message with an empty payload.
 - Encoding or decoding a `SetChunkSize` control message rejects zero, matching the chunk codec.
