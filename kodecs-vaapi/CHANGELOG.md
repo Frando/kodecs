@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `encode::Config::qp` sets the quantizers the rate controller picks from, `DEFAULT_MIN_QP..=MAX_QP` (24 to 51, both now public) by default. A ceiling below 51 keeps a still, detailed picture's IDRs sharp by spending past the bitrate. `Encoder::new` refuses a range past 51, an empty one, or one ending at 0, which libva reads as no ceiling.
+- **Breaking:** `encode::Config` is `#[non_exhaustive]`, so the next field won't break callers. Build it with the new `Config::new` and set the public fields after it; see [MIGRATE.md](MIGRATE.md).
+
+## [0.1.0]
+
 ### Fixed
 
 - `Image` no longer hands out `&mut [u8]` from a shared `Surface` borrow, which let safe code alias one derived surface's pixels mutably. Writing goes through the new `ImageMut`, which borrows the surface mutably, unmaps its buffer before `vaPutImage`, and reports a failed `put` instead of dropping it.
