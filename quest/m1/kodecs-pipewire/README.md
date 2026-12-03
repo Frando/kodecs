@@ -19,5 +19,4 @@ Final epic verification once every child merges: confirm root `README.md` lists 
 
 ## Related
 
-- [Add kodecs-alsa with runtime dlopen of libasound](/quest/m1/kodecs-alsa.md) - sibling runtime-loaded Linux audio crate
 - [Add kodecs-pipewire's crates.io trusted publisher](/quest/m1/kodecs-pipewire-trusted-publisher.md) - OIDC publishing setup after first release

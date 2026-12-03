@@ -111,6 +111,9 @@
             ] ++ extraPackages;
 
             # kodecs-opus-harness's tests, fuzz target, and benches read these, and fail without them.
+            env = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+              KODECS_LIBASOUND = "${pkgs.lib.getLib pkgs.alsa-lib}/lib/libasound.so.2";
+            };
             KODECS_LIBOPUS_1_3_1 = "${libopus-1_3_1}/lib/libopus${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
             KODECS_LIBOPUS_1_6_1 = "${libopus-1_6_1}/lib/libopus${pkgs.stdenv.hostPlatform.extensions.sharedLibrary}";
             KODECS_OPUS_COMPARE = "${libopus-1_3_1}/bin/opus_compare";

@@ -134,6 +134,12 @@ impl ClientSession {
 		}
 	}
 
+	/// The chunk decoder fed by `handle_input`, for the fuzz target's bounds check.
+	#[cfg(any(test, feature = "fuzz"))]
+	pub(crate) fn deserializer(&self) -> &ChunkDeserializer {
+		&self.deserializer
+	}
+
 	/// Takes in any number of bytes from the peer and processes them.  Any resulting responses or
 	/// events are returned.
 	///

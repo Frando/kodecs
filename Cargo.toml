@@ -1,6 +1,7 @@
 [workspace]
 # Each crate lives in a directory of its own name.
 members = [
+    "kodecs-alsa",
     "kodecs-h264",
     "kodecs-h264-spike",
     "kodecs-h265",
