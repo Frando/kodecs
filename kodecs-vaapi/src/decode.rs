@@ -28,7 +28,7 @@
 //! allows, so a stream that declares no reordering comes out as it decodes
 //! rather than one picture behind. An SPS without `bitstream_restriction`
 //! declares nothing, so E.2.1 infers the DPB size and such a stream still
-//! trails by it. H.265 bumps by the SPS's reorder limit (C.5.2) to the same
+//! trails by it, unless its profile is an intra one, which reorders nothing. H.265 bumps by the SPS's reorder limit (C.5.2) to the same
 //! effect. A stream with B-frames still holds pictures back, so [`Frame`]
 //! carries the timestamp of the access unit it was coded in, and
 //! [`Decoder::flush`] is what releases the tail at the end of a stream.

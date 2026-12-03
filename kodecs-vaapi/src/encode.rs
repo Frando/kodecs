@@ -259,7 +259,8 @@ impl Encoder {
 	/// or does not encode the codec (a named node is never swapped for
 	/// another), when no node encodes it, and when the driver refuses the
 	/// session or, for H.265, requires a coding tool this encoder does not write
-	/// or takes no packed sequence header.
+	/// or takes no packed sequence header. H.264 also fails on a frame larger than
+	/// the highest level (6.2) allows.
 	pub fn new(mut config: Config) -> anyhow::Result<Self> {
 		let (width, height) = (config.width, config.height);
 		if width == 0 || height == 0 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
@@ -842,7 +843,8 @@ fn build_sps_pps(config: &Config) -> anyhow::Result<(Sps, Pps)> {
 		chroma_loc: None,
 		timing: Some(Timing {
 			num_units_in_tick: 1,
-			time_scale: config.framerate * 2,
+			// A frame rate of 0 (unknown) writes 1, as the H.265 VUI does, since a zero time_scale is invalid.
+			time_scale: config.framerate.max(1) * 2,
 			fixed_frame_rate: false,
 		}),
 		nal_hrd: None,
@@ -1834,6 +1836,15 @@ mod tests {
 		assert_eq!(level(3840, 2160, 60), Level::L5_2);
 		// 4080 macroblocks fit level 4's MaxFS, but 272 macroblocks across do not.
 		assert_eq!(level(4352, 240, 30), Level::L5);
+	}
+
+	#[test]
+	fn an_unknown_framerate_still_builds_the_parameter_sets() {
+		build_sps_pps(&Config {
+			framerate: 0,
+			..config(Codec::H264)
+		})
+		.expect("build the SPS and PPS for framerate 0");
 	}
 
 	/// Returns the limited-range Y'CbCr of an RGB color, per BT.601 or BT.709.

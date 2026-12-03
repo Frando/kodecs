@@ -23,5 +23,5 @@ on it (after 0.2.0), and build and pass their tests there, in moq-dev/moq's own 
 
 ## Waiting
 
-- Maintainer (action): merge the release-plz PR that publishes the kodecs-vaapi release built on kodecs-h264 0.2 (kodecs-h264 0.2.1 is out, but kodecs-vaapi 0.2.0 still depends on 0.1); `cargo info kodecs-vaapi` lists `kodecs-h264 ^0.2`
+- Maintainer (action): merge the release-plz PR that publishes the kodecs-vaapi release built on kodecs-h264 0.2 (kodecs-h264 0.2.1 is out, but kodecs-vaapi 0.2.0 still depends on 0.1); `cargo info kodecs-vaapi` lists `kodecs-h264 ^0.2.1`
 - moq-dev/moq: the bump PR, opened once both crates publish
