@@ -16,7 +16,7 @@ use self::session_state::SessionState;
 use crate::amf0::{Amf0Value, Value, Values};
 use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
 use crate::messages::{Amf0Message, MessagePayload};
-use crate::messages::{PeerBandwidthLimitType, RtmpMessage, UserControlEventType};
+use crate::messages::{PeerBandwidthLimitType, RtmpMessage, UserControlEvent};
 use crate::sessions::StreamMetadata;
 use crate::sessions::capabilities::{
 	FOURCC_CAN_DECODE, merge_fourcc_support, parse_caps_ex, parse_fourcc_info_map, parse_fourcc_list,
@@ -95,12 +95,7 @@ impl ServerSession {
 		let window_ack_packet = session.serializer.serialize(&window_ack_payload, true, false)?;
 		results.push(ServerSessionResult::OutboundResponse(window_ack_packet));
 
-		let begin_message = RtmpMessage::UserControl {
-			event_type: UserControlEventType::StreamBegin,
-			stream_id: Some(0),
-			timestamp: None,
-			buffer_length: None,
-		};
+		let begin_message = RtmpMessage::UserControl(UserControlEvent::StreamBegin(0));
 
 		let begin_payload = begin_message.into_message_payload(timestamp, 0)?;
 		let begin_packet = session.serializer.serialize(&begin_payload, true, false)?;
@@ -202,18 +197,7 @@ impl ServerSession {
 							self.handle_set_peer_bandwidth(size, limit_type)?
 						}
 
-						RtmpMessage::UserControl {
-							event_type,
-							stream_id,
-							buffer_length,
-							timestamp,
-						} => self.handle_user_control(
-							event_type,
-							stream_id,
-							buffer_length,
-							timestamp,
-							outbound_timestamp,
-						)?,
+						RtmpMessage::UserControl(event) => self.handle_user_control(event, outbound_timestamp)?,
 
 						RtmpMessage::VideoData { data } => {
 							self.handle_video_data(data, payload.message_stream_id, payload.timestamp)?
@@ -419,12 +403,7 @@ impl ServerSession {
 	/// and must never decrease between calls.
 	pub fn send_ping_request(&mut self, elapsed: Duration) -> Result<(Packet, RtmpTimestamp), ServerSessionError> {
 		let outbound_timestamp = RtmpTimestamp::from_elapsed(elapsed);
-		let message = RtmpMessage::UserControl {
-			event_type: UserControlEventType::PingRequest,
-			timestamp: Some(outbound_timestamp),
-			buffer_length: None,
-			stream_id: None,
-		};
+		let message = RtmpMessage::UserControl(UserControlEvent::PingRequest(outbound_timestamp));
 
 		let payload = message.into_message_payload(outbound_timestamp, 0)?;
 		let packet = self.serializer.serialize(&payload, false, false)?;
@@ -985,28 +964,18 @@ impl ServerSession {
 
 	fn handle_user_control(
 		&mut self,
-		event_type: UserControlEventType,
-		_stream_id: Option<u32>,
-		_buffer_length: Option<u32>,
-		timestamp: Option<RtmpTimestamp>,
+		event: UserControlEvent,
 		outbound_timestamp: RtmpTimestamp,
 	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		match event_type {
-			UserControlEventType::PingRequest => {
-				let message = RtmpMessage::UserControl {
-					event_type: UserControlEventType::PingResponse,
-					stream_id: None,
-					buffer_length: None,
-					timestamp,
-				};
-
+		match event {
+			UserControlEvent::PingRequest(timestamp) => {
+				let message = RtmpMessage::UserControl(UserControlEvent::PingResponse(timestamp));
 				let payload = message.into_message_payload(outbound_timestamp, 0)?;
 				let response = self.serializer.serialize(&payload, false, false)?;
 				Ok(vec![ServerSessionResult::OutboundResponse(response)])
 			}
 
-			UserControlEventType::PingResponse => {
-				let timestamp = timestamp.unwrap_or(RtmpTimestamp::new(0));
+			UserControlEvent::PingResponse(timestamp) => {
 				let event = ServerSessionEvent::PingResponseReceived { timestamp };
 				Ok(vec![ServerSessionResult::RaisedEvent(event)])
 			}
@@ -1103,12 +1072,7 @@ impl ServerSession {
 
 		let description = format!("Successfully started publishing on stream key {}", stream_key);
 
-		let stream_begin_message = RtmpMessage::UserControl {
-			event_type: UserControlEventType::StreamBegin,
-			stream_id: Some(stream_id),
-			buffer_length: None,
-			timestamp: None,
-		};
+		let stream_begin_message = RtmpMessage::UserControl(UserControlEvent::StreamBegin(stream_id));
 
 		let stream_begin_payload = stream_begin_message.into_message_payload(outbound_timestamp, stream_id)?;
 		let stream_begin_packet = self.serializer.serialize(&stream_begin_payload, false, false)?;
@@ -1159,12 +1123,7 @@ impl ServerSession {
 			additional_arguments: vec![Amf0Value::Object(reset_status_object)],
 		};
 
-		let stream_begin_message = RtmpMessage::UserControl {
-			event_type: UserControlEventType::StreamBegin,
-			stream_id: Some(stream_id),
-			buffer_length: None,
-			timestamp: None,
-		};
+		let stream_begin_message = RtmpMessage::UserControl(UserControlEvent::StreamBegin(stream_id));
 
 		let description = format!("Successfully started playback on stream key {}", stream_key);
 		let start_status_object = create_status_object("status", "NetStream.Play.Start", description.as_ref());
@@ -1318,11 +1277,8 @@ mod clock_tests {
 			assert_eq!(payload.timestamp.value, expected);
 			assert!(matches!(
 				payload.to_rtmp_message().unwrap(),
-				RtmpMessage::UserControl {
-					event_type: UserControlEventType::PingRequest,
-					timestamp: Some(ping_timestamp),
-					..
-				} if ping_timestamp.value == expected
+				RtmpMessage::UserControl(UserControlEvent::PingRequest(ping_timestamp))
+					if ping_timestamp.value == expected
 			));
 		}
 	}

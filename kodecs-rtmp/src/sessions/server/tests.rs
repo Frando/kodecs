@@ -3,7 +3,7 @@ use crate::amf0;
 use crate::amf0::Amf0Value;
 use crate::chunk_io::ChunkDeserializer;
 use crate::messages::{
-	MessageDeserializationError, MessagePayload, PeerBandwidthLimitType, RtmpMessage, UserControlEventType,
+	MessageDeserializationError, MessagePayload, PeerBandwidthLimitType, RtmpMessage, UserControlEvent,
 };
 use bytes::BytesMut;
 use std::collections::HashMap;
@@ -285,15 +285,7 @@ fn new_config_creates_initial_responses() {
 	);
 	assert_vec_contains!(
 		responses,
-		&(
-			_,
-			RtmpMessage::UserControl {
-				event_type: UserControlEventType::StreamBegin,
-				stream_id: Some(0),
-				buffer_length: None,
-				timestamp: None
-			}
-		)
+		&(_, RtmpMessage::UserControl(UserControlEvent::StreamBegin(0)))
 	);
 
 	// Based on packet capture, not 100% sure if needed
@@ -796,15 +788,7 @@ fn can_accept_live_publishing_to_requested_stream_key() {
 	assert_eq!(responses.len(), 2, "Unexpected number of responses received");
 
 	match responses.remove(0) {
-		(
-			_,
-			RtmpMessage::UserControl {
-				event_type: UserControlEventType::StreamBegin,
-				stream_id: Some(received_stream_id),
-				buffer_length: None,
-				timestamp: None,
-			},
-		) => {
+		(_, RtmpMessage::UserControl(UserControlEvent::StreamBegin(received_stream_id))) => {
 			assert_eq!(
 				received_stream_id, stream_id,
 				"Stream begin did not contain the expected stream id"
@@ -1125,23 +1109,8 @@ fn can_accept_play_command_with_no_optional_parameters_to_requested_stream_key()
 	verify_is_onstatus(&responses.remove(0).1, "status", "NetStream.Play.Reset");
 
 	match responses.remove(0) {
-		(
-			_,
-			RtmpMessage::UserControl {
-				event_type,
-				stream_id: sid,
-				buffer_length,
-				timestamp,
-			},
-		) => {
-			assert_eq!(
-				event_type,
-				UserControlEventType::StreamBegin,
-				"Unexpected user control event type received"
-			);
-			assert_eq!(sid, Some(stream_id), "Unexpected user control stream id");
-			assert_eq!(buffer_length, None, "Unexpected user control buffer length");
-			assert_eq!(timestamp, None, "Unexpected user control timestamp");
+		(_, RtmpMessage::UserControl(UserControlEvent::StreamBegin(sid))) => {
+			assert_eq!(sid, stream_id, "Unexpected user control stream id");
 		}
 
 		x => println!("Expected stream begin message, instead received: {:?}", x),
@@ -1509,12 +1478,7 @@ fn automatically_responds_to_ping_requests() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
 
-	let message = RtmpMessage::UserControl {
-		event_type: UserControlEventType::PingRequest,
-		timestamp: Some(RtmpTimestamp::new(5230)),
-		stream_id: None,
-		buffer_length: None,
-	};
+	let message = RtmpMessage::UserControl(UserControlEvent::PingRequest(RtmpTimestamp::new(5230)));
 
 	let payload = message.into_message_payload(RtmpTimestamp::new(6000), 0).unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
@@ -1525,17 +1489,8 @@ fn automatically_responds_to_ping_requests() {
 
 	assert_eq!(responses.len(), 1, "Expected one response for handling ping request");
 	match responses.remove(0) {
-		(
-			payload,
-			RtmpMessage::UserControl {
-				event_type,
-				timestamp: Some(timestamp),
-				stream_id: None,
-				buffer_length: None,
-			},
-		) => {
+		(payload, RtmpMessage::UserControl(UserControlEvent::PingResponse(timestamp))) => {
 			assert_eq!(payload.timestamp.value, 25_001);
-			assert_eq!(event_type, UserControlEventType::PingResponse, "Unexpected event type");
 			assert_eq!(timestamp, RtmpTimestamp::new(5230), "Unexpected timestamp");
 		}
 
@@ -1548,12 +1503,7 @@ fn event_raised_when_ping_response_received() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
 
-	let message = RtmpMessage::UserControl {
-		event_type: UserControlEventType::PingResponse,
-		timestamp: Some(RtmpTimestamp::new(5230)),
-		stream_id: None,
-		buffer_length: None,
-	};
+	let message = RtmpMessage::UserControl(UserControlEvent::PingResponse(RtmpTimestamp::new(5230)));
 
 	let payload = message.into_message_payload(RtmpTimestamp::new(6000), 0).unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
@@ -1580,17 +1530,7 @@ fn can_send_ping_request() {
 	let message = payload.to_rtmp_message().unwrap();
 
 	match message {
-		RtmpMessage::UserControl {
-			event_type,
-			timestamp: Some(timestamp),
-			buffer_length: None,
-			stream_id: None,
-		} => {
-			assert_eq!(
-				event_type,
-				UserControlEventType::PingRequest,
-				"Unexpected user control event type"
-			);
+		RtmpMessage::UserControl(UserControlEvent::PingRequest(timestamp)) => {
 			assert_eq!(timestamp, sent_timestamp, "Unexpected timestamp in outbound message");
 		}
 

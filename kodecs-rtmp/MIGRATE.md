@@ -46,3 +46,25 @@ bind `video_fourccs` and `audio_fourccs` in the match arm. Both fields are
 The video info map takes precedence over the legacy `fourCcList`. The audio
 capabilities come only from the audio info map. The `caps_ex` field contains
 the server's Enhanced RTMP bitmask and defaults to zero.
+
+### Typed user-control events
+
+Import `kodecs_rtmp::messages::UserControlEvent` in place of
+`UserControlEventType`. Construct `RtmpMessage::UserControl(event)` with the
+fields required by that event, and match on the inner variant to read them.
+
+```rust
+use kodecs_rtmp::messages::{RtmpMessage, UserControlEvent};
+use kodecs_rtmp::time::RtmpTimestamp;
+
+let message = RtmpMessage::UserControl(UserControlEvent::PingRequest(RtmpTimestamp::new(0)));
+if let RtmpMessage::UserControl(UserControlEvent::PingRequest(timestamp)) = message {
+    assert_eq!(timestamp.value, 0);
+}
+```
+
+`StreamBegin`, `StreamEof`, `StreamDry`, `StreamIsRecorded`, `BufferEmpty`, and
+`BufferReady` each take a stream ID. `SetBufferLength { stream_id, buffer_length }`
+takes the stream ID and the buffer length in milliseconds. `PingRequest` and
+`PingResponse` each take an `RtmpTimestamp`. Explicit zero values are valid and
+the wire encoding is unchanged.

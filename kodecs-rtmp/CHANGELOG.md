@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ClientSessionEvent::ConnectionRequestAccepted` is now a struct variant with
   the server's Enhanced RTMP `caps_ex`, `video_fourccs`, and `audio_fourccs`.
   See [MIGRATE.md](MIGRATE.md) for how to update match arms.
+- `RtmpMessage::UserControl` now carries a `UserControlEvent` with the fields
+  required by each event. See [MIGRATE.md](MIGRATE.md) for updated constructors
+  and match arms.
 
 ### Fixed
 
