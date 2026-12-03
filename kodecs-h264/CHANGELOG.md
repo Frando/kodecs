@@ -12,7 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Parser` drops the stored SPS or PPS whose id a refused replacement names, so its
   slices fail with `Error::Missing` instead of using a stale set. A PPS survives its SPS
   being dropped and re-parses when the SPS returns.
-- `Parser` no longer refuses every NAL after its only SPS is dropped.
 
 ## [0.2.0]
 
