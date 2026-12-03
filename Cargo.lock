@@ -481,6 +481,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs-pipewire"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "libc",
+]
+
+[[package]]
 name = "kodecs-rtmp"
 version = "0.1.0"
 dependencies = [
