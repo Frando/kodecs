@@ -154,11 +154,20 @@ jobs:
         with:
           tool: just@1.59.0,cargo-shear@1.14.1,cargo-sort@2.1.4
 
-      # The flake's quest rev, released as v0.32.1.
+      # Windows has no Nix, so the release binary stands in for the flake's quest.
+      # A pin a bot bump of flake.lock left behind fails here instead of testing
+      # with a different quest than the merge queue. The checksum is the release
+      # asset's SHA256SUMS entry.
       - name: Install quest
+        env:
+          QUEST_TAG: v0.33.0
+          QUEST_REV: 7f7bdef44108ff79d1d4b9e10804eb83a43ed44c
+          QUEST_SHA256: 882cbddc9c929a8e319139a4de69fe0a861c0d44993d59f2a4253660e9bd6e1d
         run: |
-          curl -fsSLo quest.zip https://github.com/kixel-ai/quest/releases/download/v0.32.1/quest-x86_64-pc-windows-msvc.zip
-          echo "46b59767420cfbf2a5d175080f5c68ca693b5dc068c2239a6d8e12ba6f40aa1c  quest.zip" | sha256sum -c
+          jq -e --arg rev "$QUEST_REV" '.nodes.quest.locked.rev == $rev' flake.lock >/dev/null \
+            || { echo "::error::flake.lock's quest is not $QUEST_REV ($QUEST_TAG); update the pin in this step" >&2; exit 1; }
+          curl -fsSLo quest.zip "https://github.com/kixel-ai/quest/releases/download/$QUEST_TAG/quest-x86_64-pc-windows-msvc.zip"
+          echo "$QUEST_SHA256  quest.zip" | sha256sum -c
           mkdir -p "$RUNNER_TEMP/quest"
           unzip -q quest.zip -d "$RUNNER_TEMP/quest"
           rm quest.zip
