@@ -24,7 +24,7 @@ use congestion_control::SenderCongestionControl;
 use encapsulate::Encapsulation;
 
 #[derive(Debug)]
-pub struct Sender {
+pub(crate) struct Sender {
 	time_base: TimeBase,
 	encapsulation: Encapsulation,
 	send_buffer: SendBuffer,
@@ -32,7 +32,7 @@ pub struct Sender {
 }
 
 impl Sender {
-	pub fn new(settings: ConnectionSettings) -> Self {
+	pub(crate) fn new(settings: ConnectionSettings) -> Self {
 		Self {
 			time_base: TimeBase::new(settings.socket_start_time),
 			encapsulation: Encapsulation::new(&settings),
@@ -41,30 +41,30 @@ impl Sender {
 		}
 	}
 
-	pub fn is_flushed(&self) -> bool {
+	pub(crate) fn is_flushed(&self) -> bool {
 		self.send_buffer.is_flushed()
 	}
 
 	/// Whether the pacing timer has work, given the sender's drain `deadline` once closing.
-	pub fn has_packets_to_send(&self, deadline: Option<Instant>) -> bool {
+	pub(crate) fn has_packets_to_send(&self, deadline: Option<Instant>) -> bool {
 		self.send_buffer
 			.has_packets_to_send(deadline.map(|deadline| self.time_base.timestamp_from(deadline)))
 	}
 
-	pub fn tx_buffered_time(&self) -> Duration {
+	pub(crate) fn tx_buffered_time(&self) -> Duration {
 		self.send_buffer.duration()
 	}
 
-	pub fn tx_buffered_packets(&self) -> u64 {
+	pub(crate) fn tx_buffered_packets(&self) -> u64 {
 		u64::try_from(self.send_buffer.len()).unwrap()
 	}
 
-	pub fn tx_buffered_bytes(&self) -> u64 {
+	pub(crate) fn tx_buffered_bytes(&self) -> u64 {
 		u64::try_from(self.send_buffer.len_bytes()).unwrap()
 	}
 }
 
-pub struct SenderContext<'a> {
+pub(crate) struct SenderContext<'a> {
 	status: &'a mut ConnectionStatus,
 	timers: &'a mut Timers,
 	output: &'a mut Output,
@@ -73,7 +73,7 @@ pub struct SenderContext<'a> {
 }
 
 impl<'a> SenderContext<'a> {
-	pub fn new(
+	pub(crate) fn new(
 		status: &'a mut ConnectionStatus,
 		timers: &'a mut Timers,
 		output: &'a mut Output,
@@ -89,7 +89,7 @@ impl<'a> SenderContext<'a> {
 		}
 	}
 
-	pub fn handle_data(&mut self, now: Instant, item: (Instant, Bytes)) {
+	pub(crate) fn handle_data(&mut self, now: Instant, item: (Instant, Bytes)) {
 		let (time, data) = item;
 		let (mut packets, mut bytes) = (0, 0);
 		let ts = self.sender.time_base.timestamp_from(time);
@@ -113,7 +113,7 @@ impl<'a> SenderContext<'a> {
 
 	/// Stops announcing new keys once the peer acknowledges them; any other response is the
 	/// peer's own business and changes nothing.
-	pub fn handle_key_refresh_response(&mut self, keying_material: KeyingMaterialMessage) {
+	pub(crate) fn handle_key_refresh_response(&mut self, keying_material: KeyingMaterialMessage) {
 		let _ = self
 			.sender
 			.send_buffer
@@ -121,7 +121,7 @@ impl<'a> SenderContext<'a> {
 			.handle_key_refresh_response(keying_material);
 	}
 
-	pub fn handle_ack_packet(&mut self, now: Instant, ack: Acknowledgement) {
+	pub(crate) fn handle_ack_packet(&mut self, now: Instant, ack: Acknowledgement) {
 		self.stats.rx_ack += 1;
 		if matches!(ack, Acknowledgement::Lite(_)) {
 			self.stats.rx_light_ack += 1;
@@ -154,7 +154,7 @@ impl<'a> SenderContext<'a> {
 		}
 	}
 
-	pub fn handle_nak_packet(&mut self, now: Instant, nak: CompressedLossList) {
+	pub(crate) fn handle_nak_packet(&mut self, now: Instant, nak: CompressedLossList) {
 		self.stats.rx_nak += 1;
 		// 1) Add all sequence numbers carried in the NAK into the sender's loss list.
 		for (loss, range) in self.sender.send_buffer.add_to_loss_list(nak) {
@@ -186,7 +186,7 @@ impl<'a> SenderContext<'a> {
 		}
 	}
 
-	pub fn on_snd_event(&mut self, now: Instant, elapsed_periods: u32) {
+	pub(crate) fn on_snd_event(&mut self, now: Instant, elapsed_periods: u32) {
 		use SenderAction::*;
 		let ts_now = self.sender.time_base.timestamp_from(now);
 		let deadline = self

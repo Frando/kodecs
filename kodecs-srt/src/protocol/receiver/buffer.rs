@@ -12,14 +12,14 @@ use super::{
 };
 
 #[derive(Debug)]
-pub struct LostPacket {
+pub(super) struct LostPacket {
 	data_sequence_number: SeqNumber,
 	feedback_time: Instant,
 	k: i32,
 }
 
 impl LostPacket {
-	pub fn new(data_sequence_number: SeqNumber, feedback_time: Instant) -> Self {
+	pub(super) fn new(data_sequence_number: SeqNumber, feedback_time: Instant) -> Self {
 		Self {
 			data_sequence_number,
 			feedback_time,
@@ -29,14 +29,14 @@ impl LostPacket {
 }
 
 #[derive(Debug)]
-pub enum BufferPacket {
+pub(super) enum BufferPacket {
 	Lost(LostPacket),
 	Received(DataPacket),
 	Dropped(SeqNumber),
 }
 
 impl BufferPacket {
-	pub fn data_sequence_number(&self) -> SeqNumber {
+	pub(super) fn data_sequence_number(&self) -> SeqNumber {
 		match self {
 			BufferPacket::Lost(LostPacket {
 				data_sequence_number: seq_number,
@@ -47,36 +47,36 @@ impl BufferPacket {
 		}
 	}
 
-	pub fn data_packet(&self) -> Option<&DataPacket> {
+	pub(super) fn data_packet(&self) -> Option<&DataPacket> {
 		match self {
 			BufferPacket::Received(data) => Some(data),
 			_ => None,
 		}
 	}
 
-	pub fn into_data_packet(self) -> Option<DataPacket> {
+	pub(super) fn into_data_packet(self) -> Option<DataPacket> {
 		match self {
 			BufferPacket::Received(data) => Some(data),
 			_ => None,
 		}
 	}
 
-	pub fn in_message(&self, message: MsgNumber) -> bool {
+	pub(super) fn in_message(&self, message: MsgNumber) -> bool {
 		self.data_packet().is_some_and(|d| d.message_number == message)
 	}
 
-	pub fn is_first(&self) -> bool {
+	pub(super) fn is_first(&self) -> bool {
 		matches!(self, BufferPacket::Received(data) if data.message_loc.contains(PacketLocation::FIRST))
 	}
 
-	pub fn lost_ready_for_feedback_mut(&mut self, now: Instant, rtt_mean: TimeSpan) -> Option<&mut LostPacket> {
+	pub(super) fn lost_ready_for_feedback_mut(&mut self, now: Instant, rtt_mean: TimeSpan) -> Option<&mut LostPacket> {
 		match self {
 			BufferPacket::Lost(lost) if now > lost.feedback_time + (rtt_mean * lost.k) => Some(lost),
 			_ => None,
 		}
 	}
 
-	pub fn update_data(&mut self, data: DataPacket) -> Result<(), DataPacketError> {
+	pub(super) fn update_data(&mut self, data: DataPacket) -> Result<(), DataPacketError> {
 		use BufferPacket::*;
 		if matches!(self, Lost(_)) {
 			*self = Received(data);
@@ -88,7 +88,7 @@ impl BufferPacket {
 		}
 	}
 
-	pub fn drop_unreceived(&mut self) -> Option<SeqNumber> {
+	pub(super) fn drop_unreceived(&mut self) -> Option<SeqNumber> {
 		use BufferPacket::*;
 		let dsn = self.data_sequence_number();
 		if matches!(self, Lost(_)) {
@@ -101,13 +101,13 @@ impl BufferPacket {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct MessageError {
+pub(crate) struct MessageError {
 	pub too_late_packets: Range<SeqNumber>,
 	pub delay: TimeSpan,
 }
 
 #[derive(Debug)]
-pub struct ReceiveBuffer {
+pub(super) struct ReceiveBuffer {
 	tsbpd_latency: Duration,
 	/// Adds an extra delay to the TSBPD threshold for dropping too late packets
 	tsbpd_tolerance: Duration,
@@ -127,7 +127,7 @@ pub struct ReceiveBuffer {
 }
 
 impl ReceiveBuffer {
-	pub fn new(
+	pub(super) fn new(
 		socket_start_time: Instant,
 		tsbpd_latency: Duration,
 		too_late_packet_drop: bool,
@@ -149,25 +149,25 @@ impl ReceiveBuffer {
 		}
 	}
 
-	pub fn is_empty(&self) -> bool {
+	pub(super) fn is_empty(&self) -> bool {
 		self.buffer.is_empty()
 	}
 
 	/// Data Sequence Number of the packet following the last acknowledged packet
-	pub fn next_ack_dsn(&self) -> SeqNumber {
+	pub(super) fn next_ack_dsn(&self) -> SeqNumber {
 		self.lrsn
 	}
 
-	pub fn clear(&mut self) {
+	pub(super) fn clear(&mut self) {
 		self.buffer.clear();
 	}
 
-	pub fn synchronize_clock(&mut self, now: Instant, now_ts: TimeStamp) -> Option<ClockAdjustment> {
+	pub(super) fn synchronize_clock(&mut self, now: Instant, now_ts: TimeStamp) -> Option<ClockAdjustment> {
 		self.remote_clock.synchronize(now, now_ts)
 	}
 
 	/// Buffer available, in packets
-	pub fn buffer_available(&self) -> usize {
+	pub(super) fn buffer_available(&self) -> usize {
 		usize::from(self.max_buffer_size) - self.buffer.len()
 	}
 
@@ -176,7 +176,7 @@ impl ReceiveBuffer {
 		self.seqno0 + u32::try_from(self.buffer.len()).unwrap()
 	}
 
-	pub fn permanent_drops(&self) -> u64 {
+	pub(super) fn permanent_drops(&self) -> u64 {
 		self.permanent_drops
 	}
 
@@ -185,7 +185,7 @@ impl ReceiveBuffer {
 		min(seq_number.saturating_sub(self.seqno0), self.buffer.len())
 	}
 
-	pub fn push_packet(&mut self, now: Instant, data: DataPacket) -> Result<DataPacketAction, DataPacketError> {
+	pub(super) fn push_packet(&mut self, now: Instant, data: DataPacket) -> Result<DataPacketAction, DataPacketError> {
 		use std::cmp::Ordering::*;
 		let offset = data.seq_number - self.seqno0;
 		if offset >= SeqNumber::MAX_DIFF {
@@ -228,7 +228,7 @@ impl ReceiveBuffer {
 		}
 	}
 
-	pub fn pop_next_message(&mut self, now: Instant) -> Result<Option<(Instant, Bytes)>, MessageError> {
+	pub(super) fn pop_next_message(&mut self, now: Instant) -> Result<Option<(Instant, Bytes)>, MessageError> {
 		self.discard_abandoned_prefix();
 		let timestamp = match self.front_ts() {
 			Some(timestamp) => timestamp,
@@ -276,7 +276,7 @@ impl ReceiveBuffer {
 		))
 	}
 
-	pub fn prepare_loss_list(&mut self, now: Instant, rtt_mean: TimeSpan) -> Option<CompressedLossList> {
+	pub(super) fn prepare_loss_list(&mut self, now: Instant, rtt_mean: TimeSpan) -> Option<CompressedLossList> {
 		// Search the receiver's loss list, find out all those sequence numbers
 		// whose last feedback time is k*RTT before, where k is initialized as 2
 		// and increased by 1 each time the number is fed back. Compress
@@ -297,7 +297,7 @@ impl ReceiveBuffer {
 	}
 
 	/// Returns how many packets were actually dropped
-	pub fn drop_packets(&mut self, range: Range<SeqNumber>) -> usize {
+	pub(super) fn drop_packets(&mut self, range: Range<SeqNumber>) -> usize {
 		let span = range.end - range.start;
 		if span == 0 || span > SeqNumber::MAX_DIFF {
 			return 0;
@@ -358,7 +358,7 @@ impl ReceiveBuffer {
 		}
 	}
 
-	pub fn next_message_release_time(&self) -> Option<Instant> {
+	pub(super) fn next_message_release_time(&self) -> Option<Instant> {
 		let first = self.buffer.iter().find_map(BufferPacket::data_packet)?;
 		let delay = if self.message_packet_count_at(0).is_some() {
 			self.tsbpd_latency
@@ -479,7 +479,7 @@ impl ReceiveBuffer {
 			.unwrap_or_else(|| self.next_packet_dsn())
 	}
 
-	pub fn rx_acknowledged_time(&self) -> Duration {
+	pub(super) fn rx_acknowledged_time(&self) -> Duration {
 		let start_idx = 0;
 		let end_idx = self.clamped_index_for_seqno(self.lrsn - 1);
 

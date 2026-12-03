@@ -1,7 +1,7 @@
 mod loss_compression;
 mod srt;
 
-pub use srt::*;
+pub(crate) use srt::*;
 
 use std::{
 	convert::TryFrom,
@@ -14,7 +14,7 @@ use std::{
 
 use bitflags::bitflags;
 use bytes::{Buf, BufMut};
-use log::warn;
+use tracing::debug;
 
 use crate::{
 	options::{KeySize, PacketCount, PacketSize},
@@ -23,7 +23,9 @@ use crate::{
 
 use super::*;
 
-use loss_compression::{compress_loss_list, decompress_loss_list};
+use loss_compression::compress_loss_list;
+#[cfg(test)]
+use loss_compression::decompress_loss_list;
 
 /// A UDP packet carrying control information
 ///
@@ -48,22 +50,22 @@ use loss_compression::{compress_loss_list, decompress_loss_list};
 #[derive(Clone, PartialEq, Eq)]
 pub struct ControlPacket {
 	/// The timestamp, relative to the socket start time (wrapping every 2^32 microseconds)
-	pub timestamp: TimeStamp,
+	pub(crate) timestamp: TimeStamp,
 
 	/// The dest socket ID, used for multiplexing
-	pub dest_sockid: SocketId,
+	pub(crate) dest_sockid: SocketId,
 
 	/// The extra data
-	pub control_type: ControlTypes,
+	pub(crate) control_type: ControlTypes,
 }
 
 impl ControlPacket {
-	pub const HEADER_SIZE: usize = super::Packet::HEADER_SIZE.0 as usize;
+	pub(crate) const HEADER_SIZE: usize = super::Packet::HEADER_SIZE.0 as usize;
 }
 
 /// The different kind of control packets
 #[derive(Clone, PartialEq, Eq)]
-pub enum ControlTypes {
+pub(crate) enum ControlTypes {
 	/// The control packet for initiating connections, type 0x0
 	/// Does not use Additional Info
 	Handshake(HandshakeControlInfo),
@@ -120,7 +122,7 @@ bitflags! {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct HsV5Info {
+pub(crate) struct HsV5Info {
 	/// The advertised key size (`SRTO_PBKEYLEN`), `Unspecified` without one. The key material
 	/// carries the size the keys actually have.
 	pub key_size: KeySize,
@@ -152,7 +154,7 @@ pub enum Unsupported {
 
 impl Unsupported {
 	/// The reason to refuse it with, matching libsrt's.
-	pub fn reject_reason(self) -> RejectReason {
+	pub(crate) fn reject_reason(self) -> RejectReason {
 		match self {
 			Unsupported::Congestion => CoreRejectReason::Congestion,
 			Unsupported::Filter => CoreRejectReason::Filter,
@@ -164,19 +166,19 @@ impl Unsupported {
 
 /// HS-version dependenent data
 #[derive(Clone, PartialEq, Eq)]
-pub enum HandshakeVsInfo {
+pub(crate) enum HandshakeVsInfo {
 	V4(SocketType),
 	V5(HsV5Info),
 }
 
 /// The control info for handshake packets
 #[derive(Clone, PartialEq, Eq)]
-pub struct HandshakeControlInfo {
+pub(crate) struct HandshakeControlInfo {
 	/// The initial sequence number, usually randomly initialized
 	pub init_seq_num: SeqNumber,
 
 	/// Max packet size, including UDP/IP headers. 1500 by default
-	pub max_packet_size: PacketSize,
+	pub max_segment_size: PacketSize,
 
 	/// Max flow window size, by default 25600
 	pub max_flow_size: PacketCount,
@@ -202,7 +204,7 @@ pub struct HandshakeControlInfo {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct AckStatistics {
+pub(crate) struct AckStatistics {
 	/// Round trip time+variance
 	pub rtt: Rtt,
 	/// available buffer, in packets
@@ -216,7 +218,7 @@ pub struct AckStatistics {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Copy, Ord, PartialOrd)]
-pub struct FullAckSeqNumber(u32);
+pub(crate) struct FullAckSeqNumber(u32);
 
 /// Data included in a ACK packet. [spec](https://datatracker.ietf.org/doc/html/draft-sharabayko-mops-srt-00#section-3.2.3)
 ///
@@ -232,18 +234,18 @@ pub struct FullAckSeqNumber(u32);
 /// SeqNumber is the packet sequence number that all packets have been received until (excluding)
 ///
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Acknowledgement {
+pub(crate) enum Acknowledgement {
 	Lite(SeqNumber),
 	Small(SeqNumber, AckStatistics),
 	Full(SeqNumber, AckStatistics, FullAckSeqNumber),
 }
 
 #[derive(Clone, Eq, PartialEq)]
-pub struct CompressedLossList(Vec<u32>);
+pub(crate) struct CompressedLossList(Vec<u32>);
 
 /// The socket type for a handshake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SocketType {
+pub(crate) enum SocketType {
 	/// A stream socket, 1 when serialized
 	Stream = 1,
 
@@ -273,7 +275,7 @@ pub enum SocketType {
 /// --> CONCLUSION (with response extensions, if RESPONDER)
 /// <-- AGREEMENT (sent exclusively by INITIATOR upon reception of CONCLUSIOn with response extensions)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShakeType {
+pub(crate) enum ShakeType {
 	/// First handshake exchange in client-server connection
 	Induction,
 
@@ -385,7 +387,7 @@ impl HandshakeVsInfo {
 	}
 
 	/// Get the UDT version
-	pub fn version(&self) -> u32 {
+	pub(crate) fn version(&self) -> u32 {
 		match self {
 			HandshakeVsInfo::V4(_) => 4,
 			HandshakeVsInfo::V5 { .. } => 5,
@@ -395,7 +397,7 @@ impl HandshakeVsInfo {
 
 impl SocketType {
 	/// Turns a u32 into a SocketType. If the u32 wasn't valid (only 1 and 2 are valid), than it returns Err(num)
-	pub fn from_u16(num: u16) -> Result<SocketType, u16> {
+	pub(crate) fn from_u16(num: u16) -> Result<SocketType, u16> {
 		match num {
 			1 => Ok(SocketType::Stream),
 			2 => Ok(SocketType::Datagram),
@@ -405,7 +407,7 @@ impl SocketType {
 }
 
 impl ControlPacket {
-	pub fn parse(buf: &mut impl Buf, is_ipv6: bool) -> Result<ControlPacket, PacketParseError> {
+	pub(crate) fn parse(buf: &mut impl Buf, is_ipv6: bool) -> Result<ControlPacket, PacketParseError> {
 		let control_type = buf.try_get_u16()? << 1 >> 1; // clear first bit
 
 		// get reserved data, which is the last two bytes of the first four bytes
@@ -422,7 +424,7 @@ impl ControlPacket {
 		})
 	}
 
-	pub fn serialize<T: BufMut>(&self, into: &mut T) {
+	pub(crate) fn serialize<T: BufMut>(&self, into: &mut T) {
 		// first half of first row, the control type and the 1st bit which is a one
 		into.put_u16(self.control_type.id_byte() | (0b1 << 15));
 
@@ -442,15 +444,7 @@ impl ControlPacket {
 		self.control_type.serialize(into);
 	}
 
-	pub fn handshake(&self) -> Option<&HandshakeControlInfo> {
-		if let ControlTypes::Handshake(hs) = &self.control_type {
-			Some(hs)
-		} else {
-			None
-		}
-	}
-
-	pub fn wire_size(&self) -> usize {
+	pub(crate) fn wire_size(&self) -> usize {
 		// 20 bytes IPv4 + 8 bytes of UDP + 16 bytes SRT header.
 		Self::HEADER_SIZE
 			+ match &self.control_type {
@@ -484,7 +478,7 @@ impl Debug for ControlPacket {
 const SRT_MAGIC_CODE: u16 = 0x4A17;
 
 impl ControlTypes {
-	pub fn new_drop_request(msg_to_drop: MsgNumber, drop_range: Range<SeqNumber>) -> Self {
+	pub(crate) fn new_drop_request(msg_to_drop: MsgNumber, drop_range: Range<SeqNumber>) -> Self {
 		assert!(!drop_range.is_empty());
 		Self::DropRequest {
 			msg_to_drop,
@@ -528,7 +522,7 @@ impl ControlTypes {
 				let type_ext_socket_type = buf.try_get_u16()?;
 
 				let init_seq_num = SeqNumber::new_truncate(buf.try_get_u32()?); // TODO: should this truncate?
-				let max_packet_size = PacketSize(buf.try_get_u32()? as u64);
+				let max_segment_size = PacketSize(buf.try_get_u32()? as u64);
 				let max_flow_size = PacketCount(buf.try_get_u32()? as u64);
 				let shake_type = match ShakeType::try_from(buf.try_get_i32()?) {
 					Ok(ct) => ct,
@@ -558,7 +552,7 @@ impl ControlTypes {
 						if shake_type == ShakeType::Induction {
 							if type_ext_socket_type != SRT_MAGIC_CODE {
 								// TODO: should this bail? What does the reference implementation do?
-								warn!("HSv5 induction response did not have SRT_MAGIC_CODE, which is suspicious")
+								debug!("HSv5 induction response did not have SRT_MAGIC_CODE, which is suspicious")
 							}
 
 							HandshakeVsInfo::V5(HsV5Info::default())
@@ -567,7 +561,7 @@ impl ControlTypes {
 							let extensions = match ExtFlags::from_bits(type_ext_socket_type) {
 								Some(i) => i,
 								None => {
-									warn!("Unnecessary bits in extensions flags: {:b}", type_ext_socket_type);
+									debug!("Unnecessary bits in extensions flags: {:b}", type_ext_socket_type);
 
 									ExtFlags::from_bits_truncate(type_ext_socket_type)
 								}
@@ -575,7 +569,7 @@ impl ControlTypes {
 
 							// An unknown size advertises none; the key material says what it is.
 							let key_size = KeySize::try_from(crypto_size).unwrap_or_else(|_| {
-								warn!("Unrecognized crypto key length: {crypto_size}");
+								debug!("Unrecognized crypto key length: {crypto_size}");
 								KeySize::Unspecified
 							});
 							let mut unsupported = None;
@@ -599,13 +593,13 @@ impl ControlTypes {
 								match pack_type {
 									1 | 2 => {
 										if !extensions.contains(ExtFlags::HS) {
-											warn!(
+											debug!(
 												"Handshake contains handshake extension type {} without HSREQ flag!",
 												pack_type
 											);
 										}
 										if ext_hs.is_some() {
-											warn!(
+											debug!(
 												"Handshake contains multiple handshake extensions, only the last will be applied!"
 											);
 										}
@@ -614,7 +608,7 @@ impl ControlTypes {
 									// KMREQ and KMRSP
 									3 | 4 => {
 										if ext_km.is_some() {
-											warn!(
+											debug!(
 												"Handshake contains multiple key material extensions, only the last will be applied!"
 											);
 										}
@@ -622,7 +616,7 @@ impl ControlTypes {
 									}
 									5 => {
 										if !extensions.contains(ExtFlags::CONFIG) {
-											warn!(
+											debug!(
 												"Handshake contains config extension type {} without CONFIG flag!",
 												pack_type
 											);
@@ -650,7 +644,7 @@ impl ControlTypes {
 									7 => unsupported = Some(Unsupported::Filter),
 									8 => unsupported = Some(Unsupported::Group),
 									// libsrt skips the blocks it doesn't know.
-									_ => warn!("Skipping unknown handshake extension type {pack_type}"),
+									_ => debug!("Skipping unknown handshake extension type {pack_type}"),
 								}
 								// Skip whatever of the extension went unread.
 								buffer.advance(buffer.remaining());
@@ -658,10 +652,10 @@ impl ControlTypes {
 							}
 
 							if buf.remaining() != 0 {
-								warn!("Handshake has data left, but not enough for an extension!");
+								debug!("Handshake has data left, but not enough for an extension!");
 							}
 							if ext_hs.is_none() && extensions.contains(ExtFlags::HS) {
-								warn!("Handshake has HSREQ flag, but contains no handshake extensions!");
+								debug!("Handshake has HSREQ flag, but contains no handshake extensions!");
 							}
 
 							HandshakeVsInfo::V5(HsV5Info {
@@ -678,7 +672,7 @@ impl ControlTypes {
 
 				Ok(ControlTypes::Handshake(HandshakeControlInfo {
 					init_seq_num,
-					max_packet_size,
+					max_segment_size,
 					max_flow_size,
 					shake_type,
 					socket_id,
@@ -887,7 +881,7 @@ impl Debug for ControlTypes {
 }
 
 impl CompressedLossList {
-	pub fn try_from_iter(iter: impl Iterator<Item = SeqNumber>) -> Option<CompressedLossList> {
+	pub(crate) fn try_from_iter(iter: impl Iterator<Item = SeqNumber>) -> Option<CompressedLossList> {
 		let loss_list = compress_loss_list(iter).collect::<Vec<_>>();
 		if loss_list.is_empty() {
 			None
@@ -896,7 +890,7 @@ impl CompressedLossList {
 		}
 	}
 
-	pub fn try_from_range(r: Range<SeqNumber>) -> Option<CompressedLossList> {
+	pub(crate) fn try_from_range(r: Range<SeqNumber>) -> Option<CompressedLossList> {
 		if r.is_empty() {
 			None
 		} else if r.start + 1 == r.end {
@@ -909,23 +903,20 @@ impl CompressedLossList {
 		}
 	}
 
-	pub fn iter_compressed(&self) -> impl Iterator<Item = u32> + '_ {
+	pub(crate) fn iter_compressed(&self) -> impl Iterator<Item = u32> + '_ {
 		self.0.iter().copied()
 	}
 
-	pub fn iter_decompressed(&self) -> impl Iterator<Item = SeqNumber> + '_ {
+	#[cfg(test)]
+	pub(crate) fn iter_decompressed(&self) -> impl Iterator<Item = SeqNumber> + '_ {
 		decompress_loss_list(self.iter_compressed())
-	}
-
-	pub fn into_iter_decompressed(self) -> impl Iterator<Item = SeqNumber> {
-		decompress_loss_list(self.0.into_iter())
 	}
 
 	/// The losses as inclusive `(first, last)` ranges, without expanding them.
 	///
 	/// A range whose last number is not after its first, or whose end is missing, counts
 	/// as its first number alone.
-	pub fn iter_ranges(&self) -> impl Iterator<Item = (SeqNumber, SeqNumber)> + '_ {
+	pub(crate) fn iter_ranges(&self) -> impl Iterator<Item = (SeqNumber, SeqNumber)> + '_ {
 		let mut entries = self.0.iter().copied();
 		std::iter::from_fn(move || {
 			let entry = entries.next()?;
@@ -971,14 +962,10 @@ impl Debug for CompressedLossList {
 }
 
 impl FullAckSeqNumber {
-	pub const INITIAL: FullAckSeqNumber = FullAckSeqNumber(1);
+	pub(crate) const INITIAL: FullAckSeqNumber = FullAckSeqNumber(1);
 
-	pub fn new(raw: u32) -> Option<FullAckSeqNumber> {
+	pub(crate) fn new(raw: u32) -> Option<FullAckSeqNumber> {
 		if raw == 0 { None } else { Some(FullAckSeqNumber(raw)) }
-	}
-
-	pub fn is_full(&self) -> bool {
-		self.0 != 0
 	}
 }
 
@@ -1011,7 +998,7 @@ impl Sub<FullAckSeqNumber> for FullAckSeqNumber {
 }
 
 impl Acknowledgement {
-	pub fn ack_number(&self) -> SeqNumber {
+	pub(crate) fn ack_number(&self) -> SeqNumber {
 		match self {
 			Acknowledgement::Lite(seq_number)
 			| Acknowledgement::Small(seq_number, _)
@@ -1019,28 +1006,28 @@ impl Acknowledgement {
 		}
 	}
 
-	pub fn full_ack_seq_number(&self) -> Option<FullAckSeqNumber> {
+	pub(crate) fn full_ack_seq_number(&self) -> Option<FullAckSeqNumber> {
 		match self {
 			Acknowledgement::Full(_, _, full_ack_seq_number) => Some(*full_ack_seq_number),
 			Acknowledgement::Lite(_) | Acknowledgement::Small(_, _) => None,
 		}
 	}
 
-	pub fn rtt(&self) -> Option<Rtt> {
+	pub(crate) fn rtt(&self) -> Option<Rtt> {
 		match self {
 			Acknowledgement::Full(_, stats, _) | Acknowledgement::Small(_, stats) => Some(stats.rtt),
 			Acknowledgement::Lite(_) => None,
 		}
 	}
 
-	pub fn statistics(&self) -> Option<&AckStatistics> {
+	pub(crate) fn statistics(&self) -> Option<&AckStatistics> {
 		match self {
 			Acknowledgement::Small(_, stats) | Acknowledgement::Full(_, stats, _) => Some(stats),
 			Acknowledgement::Lite(_) => None,
 		}
 	}
 
-	pub fn serialize(&self, into: &mut impl BufMut) {
+	pub(crate) fn serialize(&self, into: &mut impl BufMut) {
 		into.put_u32(self.ack_number().as_raw());
 		if let Some(stats) = self.statistics() {
 			into.put_i32(stats.rtt.mean().as_micros());
@@ -1377,7 +1364,7 @@ impl HandshakeControlInfo {
 		into.put_u32(self.info.version());
 		into.put_u32(self.info.type_flags(self.shake_type));
 		into.put_u32(self.init_seq_num.as_raw());
-		into.put_u32(self.max_packet_size.0 as u32);
+		into.put_u32(self.max_segment_size.0 as u32);
 		into.put_u32(self.max_flow_size.0 as u32);
 		into.put_i32(self.shake_type.into());
 		into.put_u32(self.socket_id.0);
@@ -1473,7 +1460,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber::new_truncate(1_827_131),
-				max_packet_size: PacketSize(1500),
+				max_segment_size: PacketSize(1500),
 				max_flow_size: PacketCount(25600),
 				shake_type: ShakeType::Conclusion,
 				socket_id: SocketId(1231),
@@ -1533,7 +1520,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber(0),
-				max_packet_size: PacketSize(1816),
+				max_segment_size: PacketSize(1816),
 				max_flow_size: PacketCount(0),
 				shake_type: ShakeType::Conclusion,
 				socket_id: SocketId(0),
@@ -1557,7 +1544,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber(0),
-				max_packet_size: PacketSize(1816),
+				max_segment_size: PacketSize(1816),
 				max_flow_size: PacketCount(0),
 				shake_type: ShakeType::Conclusion,
 				socket_id: SocketId(0),
@@ -1641,7 +1628,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber(1010500246),
-				max_packet_size: PacketSize(1500),
+				max_segment_size: PacketSize(1500),
 				max_flow_size: PacketCount(8192),
 				shake_type: ShakeType::Induction,
 				socket_id: SocketId(0x0669EAD2),
@@ -1672,7 +1659,7 @@ mod test {
 				dest_sockid: SocketId(0),
 				control_type: ControlTypes::Handshake(HandshakeControlInfo {
 					init_seq_num: SeqNumber(1_153_345_037),
-					max_packet_size: PacketSize(1500),
+					max_segment_size: PacketSize(1500),
 					max_flow_size: PacketCount(8192),
 					shake_type: ShakeType::Conclusion,
 					socket_id: SocketId(1_030_305_462),
@@ -1718,7 +1705,7 @@ mod test {
 				dest_sockid: SocketId(0),
 				control_type: ControlTypes::Handshake(HandshakeControlInfo {
 					init_seq_num: SeqNumber(1_665_420_078),
-					max_packet_size: PacketSize(1500),
+					max_segment_size: PacketSize(1500),
 					max_flow_size: PacketCount(8192),
 					shake_type: ShakeType::Conclusion,
 					socket_id: SocketId(0x37eb0ee5),
@@ -1766,7 +1753,7 @@ mod test {
 				dest_sockid: SocketId(0),
 				control_type: ControlTypes::Handshake(HandshakeControlInfo {
 					init_seq_num: SeqNumber(1_877_981_400),
-					max_packet_size: PacketSize(1_500),
+					max_segment_size: PacketSize(1_500),
 					max_flow_size: PacketCount(8_192),
 					shake_type: ShakeType::Conclusion,
 					socket_id: SocketId(904_368_365),
@@ -1853,7 +1840,7 @@ mod test {
 			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: SeqNumber(1373414328),
-				max_packet_size: PacketSize(1464),
+				max_segment_size: PacketSize(1464),
 				max_flow_size: PacketCount(8192),
 				shake_type: ShakeType::Conclusion,
 				socket_id: SocketId(0x025C84B8),

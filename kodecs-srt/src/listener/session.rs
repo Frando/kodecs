@@ -15,7 +15,7 @@ use super::*;
 	clippy::large_enum_variant,
 	reason = "short-lived and one per connection, so boxing buys nothing"
 )]
-pub enum SessionState {
+pub(super) enum SessionState {
 	Pending(Listen),
 	Rejecting(Option<(Packet, SocketAddr)>),
 	Dropping,
@@ -24,11 +24,11 @@ pub enum SessionState {
 }
 
 impl SessionState {
-	pub fn new_pending(listen: Listen) -> Self {
+	pub(super) fn new_pending(listen: Listen) -> Self {
 		SessionState::Pending(listen)
 	}
 
-	pub fn handle_packet(
+	pub(super) fn handle_packet(
 		&mut self,
 		now: Instant,
 		session_id: SessionId,
@@ -47,7 +47,7 @@ impl SessionState {
 		}
 	}
 
-	pub fn handle_access_control_response(
+	pub(super) fn handle_access_control_response(
 		&mut self,
 		session_id: SessionId,
 		response: AccessControlResponse,

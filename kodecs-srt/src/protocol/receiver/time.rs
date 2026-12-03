@@ -10,7 +10,7 @@ use crate::{
 };
 
 #[derive(Debug)]
-pub struct SynchronizedRemoteClock {
+pub(super) struct SynchronizedRemoteClock {
 	drift_deviation_tolerance: TimeSpan,
 	time_base: TimeBase,
 	last_monotonic_instant: Option<Instant>,
@@ -18,7 +18,7 @@ pub struct SynchronizedRemoteClock {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct ClockAdjustment {
+pub(crate) struct ClockAdjustment {
 	mean: TimeSpan,
 	stddev: TimeSpan,
 }
@@ -27,7 +27,7 @@ impl SynchronizedRemoteClock {
 	const MAX_SAMPLES: usize = 1_000;
 	const DRIFT_DEVIATION_TOLERANCE: TimeSpan = TimeSpan::from_millis(5);
 
-	pub fn new(now: Instant) -> Self {
+	pub(super) fn new(now: Instant) -> Self {
 		Self {
 			// TODO: Drift deviation tolerance should be parameterized.
 			//       It wasn't in the reference implementation, but I added it because the reference
@@ -40,7 +40,7 @@ impl SynchronizedRemoteClock {
 		}
 	}
 
-	pub fn synchronize(&mut self, now: Instant, ts: TimeStamp) -> Option<ClockAdjustment> {
+	pub(super) fn synchronize(&mut self, now: Instant, ts: TimeStamp) -> Option<ClockAdjustment> {
 		let drift = self.time_base.timestamp_from(now) - ts;
 		match &mut self.stats {
 			None => {
@@ -70,7 +70,7 @@ impl SynchronizedRemoteClock {
 		}
 	}
 
-	pub fn monotonic_instant_from(&mut self, ts: TimeStamp) -> Instant {
+	pub(super) fn monotonic_instant_from(&mut self, ts: TimeStamp) -> Instant {
 		let instant = self.instant_from(ts);
 		match self.last_monotonic_instant {
 			Some(last) if last >= instant => last,
@@ -85,7 +85,7 @@ impl SynchronizedRemoteClock {
 		self.time_base.deadline(ts, delay)
 	}
 
-	pub fn instant_from(&self, ts: TimeStamp) -> Instant {
+	pub(super) fn instant_from(&self, ts: TimeStamp) -> Instant {
 		self.time_base.instant_from(ts)
 	}
 }

@@ -5,21 +5,21 @@ use crate::Instant;
 use crate::packet::{TimeSpan, TimeStamp};
 
 #[derive(Copy, Clone, Debug)]
-pub struct TimeBase {
+pub(crate) struct TimeBase {
 	// Corresponding points on the local and peer clocks.
 	reference_time: Instant,
 	reference_ts: TimeStamp,
 }
 
 impl TimeBase {
-	pub fn new(start_time: Instant) -> Self {
+	pub(crate) fn new(start_time: Instant) -> Self {
 		Self {
 			reference_time: start_time,
 			reference_ts: TimeStamp::MIN,
 		}
 	}
 
-	pub fn timestamp_from(&self, instant: Instant) -> TimeStamp {
+	pub(crate) fn timestamp_from(&self, instant: Instant) -> TimeStamp {
 		if instant < self.reference_time {
 			self.reference_ts - (self.reference_time - instant)
 		} else {
@@ -27,7 +27,7 @@ impl TimeBase {
 		}
 	}
 
-	pub fn instant_from(&self, timestamp: TimeStamp) -> Instant {
+	pub(crate) fn instant_from(&self, timestamp: TimeStamp) -> Instant {
 		self.deadline(timestamp, Duration::ZERO)
 	}
 
@@ -45,7 +45,7 @@ impl TimeBase {
 	}
 
 	/// Aligns the peer timestamp at `now` by its measured drift from local time.
-	pub fn adjust(&mut self, now: Instant, drift: TimeSpan) {
+	pub(crate) fn adjust(&mut self, now: Instant, drift: TimeSpan) {
 		// Adjust on the wrapping peer clock: its epoch may predate the driver's origin.
 		self.reference_ts = self.timestamp_from(now) - drift;
 		self.reference_time = now;
