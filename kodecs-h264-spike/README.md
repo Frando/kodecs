@@ -10,8 +10,8 @@ nix develop --command cargo test -p kodecs-h264-spike
 nix develop --command taskset -c 2 cargo run --release --example mc_bench -p kodecs-h264-spike
 ```
 
-The [parser differential target](../kodecs-h264/fuzz/README.md) records the
-parser results. The original spike measured the following before the parsers moved.
+The original spike measured the following before the parsers moved into
+kodecs-h264.
 
 ## Measurements
 
