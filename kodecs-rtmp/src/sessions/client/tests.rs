@@ -1,7 +1,7 @@
 use super::*;
 use crate::amf0::{self, Amf0Value};
 use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
-use crate::messages::{MessagePayload, RtmpMessage, UserControlEventType};
+use crate::messages::{MessagePayload, RtmpMessage, UserControlEvent};
 use crate::sessions::FourCcSupport;
 use bytes::Bytes;
 use bytes::BytesMut;
@@ -477,26 +477,17 @@ fn successful_play_request_workflow() {
 	match responses.remove(0) {
 		(
 			payload,
-			RtmpMessage::UserControl {
-				event_type,
+			RtmpMessage::UserControl(UserControlEvent::SetBufferLength {
 				stream_id,
 				buffer_length,
-				timestamp,
-			},
+			}),
 		) => {
 			assert_eq!(payload.message_stream_id, 0, "Unexpected message stream id");
-			assert_eq!(stream_id, Some(created_stream_id), "Unexpected user control stream id");
+			assert_eq!(stream_id, created_stream_id, "Unexpected user control stream id");
 			assert_eq!(
-				event_type,
-				UserControlEventType::SetBufferLength,
-				"Unexpected user control event type"
+				buffer_length, config.playback_buffer_length_ms,
+				"Unexpected playback buffer length"
 			);
-			assert_eq!(
-				buffer_length,
-				Some(config.playback_buffer_length_ms),
-				"Unexpected playback buffer lenght"
-			);
-			assert_eq!(timestamp, None, "Unexpected timestamp");
 		}
 
 		x => panic!("Expected set buffer length message, instead received: {:?}", x),
@@ -758,26 +749,17 @@ fn can_receive_audio_data_prior_to_play_request_being_accepted() {
 	match responses.remove(0) {
 		(
 			payload,
-			RtmpMessage::UserControl {
-				event_type,
+			RtmpMessage::UserControl(UserControlEvent::SetBufferLength {
 				stream_id,
 				buffer_length,
-				timestamp,
-			},
+			}),
 		) => {
 			assert_eq!(payload.message_stream_id, 0, "Unexpected message stream id");
-			assert_eq!(stream_id, Some(created_stream_id), "Unexpected user control stream id");
+			assert_eq!(stream_id, created_stream_id, "Unexpected user control stream id");
 			assert_eq!(
-				event_type,
-				UserControlEventType::SetBufferLength,
-				"Unexpected user control event type"
+				buffer_length, config.playback_buffer_length_ms,
+				"Unexpected playback buffer length"
 			);
-			assert_eq!(
-				buffer_length,
-				Some(config.playback_buffer_length_ms),
-				"Unexpected playback buffer lenght"
-			);
-			assert_eq!(timestamp, None, "Unexpected timestamp");
 		}
 
 		x => panic!("Expected set buffer length message, instead received: {:?}", x),
@@ -888,26 +870,17 @@ fn can_receive_video_data_prior_to_play_request_being_accepted() {
 	match responses.remove(0) {
 		(
 			payload,
-			RtmpMessage::UserControl {
-				event_type,
+			RtmpMessage::UserControl(UserControlEvent::SetBufferLength {
 				stream_id,
 				buffer_length,
-				timestamp,
-			},
+			}),
 		) => {
 			assert_eq!(payload.message_stream_id, 0, "Unexpected message stream id");
-			assert_eq!(stream_id, Some(created_stream_id), "Unexpected user control stream id");
+			assert_eq!(stream_id, created_stream_id, "Unexpected user control stream id");
 			assert_eq!(
-				event_type,
-				UserControlEventType::SetBufferLength,
-				"Unexpected user control event type"
+				buffer_length, config.playback_buffer_length_ms,
+				"Unexpected playback buffer length"
 			);
-			assert_eq!(
-				buffer_length,
-				Some(config.playback_buffer_length_ms),
-				"Unexpected playback buffer lenght"
-			);
-			assert_eq!(timestamp, None, "Unexpected timestamp");
 		}
 
 		x => panic!("Expected set buffer length message, instead received: {:?}", x),
@@ -1022,12 +995,7 @@ fn automatically_responds_to_ping_requests() {
 
 	perform_successful_connect("test".to_string(), &mut session, &mut serializer, &mut deserializer);
 
-	let message = RtmpMessage::UserControl {
-		event_type: UserControlEventType::PingRequest,
-		timestamp: Some(RtmpTimestamp::new(5230)),
-		stream_id: None,
-		buffer_length: None,
-	};
+	let message = RtmpMessage::UserControl(UserControlEvent::PingRequest(RtmpTimestamp::new(5230)));
 
 	let payload = message.into_message_payload(RtmpTimestamp::new(6000), 0).unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
@@ -1038,17 +1006,8 @@ fn automatically_responds_to_ping_requests() {
 
 	assert_eq!(responses.len(), 1, "Expected one response for handling ping request");
 	match responses.remove(0) {
-		(
-			payload,
-			RtmpMessage::UserControl {
-				event_type,
-				timestamp: Some(timestamp),
-				stream_id: None,
-				buffer_length: None,
-			},
-		) => {
+		(payload, RtmpMessage::UserControl(UserControlEvent::PingResponse(timestamp))) => {
 			assert_eq!(payload.timestamp.value, 25_001);
-			assert_eq!(event_type, UserControlEventType::PingResponse, "Unexpected event type");
 			assert_eq!(timestamp, RtmpTimestamp::new(5230), "Unexpected timestamp");
 		}
 
@@ -1066,12 +1025,7 @@ fn event_raised_when_ping_response_received() {
 
 	perform_successful_connect("test".to_string(), &mut session, &mut serializer, &mut deserializer);
 
-	let message = RtmpMessage::UserControl {
-		event_type: UserControlEventType::PingResponse,
-		timestamp: Some(RtmpTimestamp::new(5230)),
-		stream_id: None,
-		buffer_length: None,
-	};
+	let message = RtmpMessage::UserControl(UserControlEvent::PingResponse(RtmpTimestamp::new(5230)));
 
 	let payload = message.into_message_payload(RtmpTimestamp::new(6000), 0).unwrap();
 	let packet = serializer.serialize(&payload, false, false).unwrap();
@@ -1103,17 +1057,7 @@ fn can_send_ping_request() {
 	let message = payload.to_rtmp_message().unwrap();
 
 	match message {
-		RtmpMessage::UserControl {
-			event_type,
-			timestamp: Some(timestamp),
-			buffer_length: None,
-			stream_id: None,
-		} => {
-			assert_eq!(
-				event_type,
-				UserControlEventType::PingRequest,
-				"Unexpected user control event type"
-			);
+		RtmpMessage::UserControl(UserControlEvent::PingRequest(timestamp)) => {
 			assert_eq!(timestamp, sent_timestamp, "Unexpected timestamp in outbound message");
 		}
 
@@ -1754,26 +1698,17 @@ fn perform_successful_play_request(
 	match responses.remove(0) {
 		(
 			payload,
-			RtmpMessage::UserControl {
-				event_type,
+			RtmpMessage::UserControl(UserControlEvent::SetBufferLength {
 				stream_id,
 				buffer_length,
-				timestamp,
-			},
+			}),
 		) => {
 			assert_eq!(payload.message_stream_id, 0, "Unexpected message stream id");
-			assert_eq!(stream_id, Some(created_stream_id), "Unexpected user control stream id");
+			assert_eq!(stream_id, created_stream_id, "Unexpected user control stream id");
 			assert_eq!(
-				event_type,
-				UserControlEventType::SetBufferLength,
-				"Unexpected user control event type"
+				buffer_length, config.playback_buffer_length_ms,
+				"Unexpected playback buffer length"
 			);
-			assert_eq!(
-				buffer_length,
-				Some(config.playback_buffer_length_ms),
-				"Unexpected playback buffer lenght"
-			);
-			assert_eq!(timestamp, None, "Unexpected timestamp");
 		}
 
 		x => panic!("Expected set buffer length message, instead received: {:?}", x),
