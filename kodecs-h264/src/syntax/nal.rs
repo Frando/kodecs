@@ -161,24 +161,54 @@ impl<'a> Nalu<'a> {
 		})
 	}
 
-	/// Takes one Annex B unit. All bytes except its three-byte start code count toward the budget.
-	/// An invalid header consumes its unit. A budget error discards the remaining stream.
+	/// Takes the next Annex B unit whose header parses, skipping empty and malformed ones, so an
+	/// error means the stream holds no more. Its bytes except the start code count toward the
+	/// budget. A budget error discards the remaining stream.
 	#[cfg_attr(verus_keep_ghost, verus_spec(r =>
 		ensures final(stream).len() == 0 || final(stream).len() < old(stream).len(),
 			r matches Ok(Some(n)) ==> n.payload.len() < max_bytes && 3 + final(stream).len() <= old(stream).len(),
 	))]
 	pub fn next(stream: &mut &'a [u8], max_bytes: usize) -> Result<Option<Self>, Error> {
-		let bytes = *stream;
-		*stream = &[];
-		let Some(start) = start_code(bytes, max_bytes)? else {
-			return Ok(None);
-		};
-		let body = &bytes[start + 3..];
-		let remaining = max_bytes - start;
-		let end = start_code(body, remaining)?.unwrap_or(body.len());
-		*stream = &body[end..];
-		Ok(Some(Self::new(&body[..end], remaining)?))
+		#[cfg_attr(verus_keep_ghost, verus_spec(
+			invariant stream.len() <= old(stream).len(),
+			decreases stream.len(),
+		))]
+		loop {
+			let Some(unit) = split_annex_b(stream, max_bytes)? else {
+				return Ok(None);
+			};
+			if let Ok(nal) = Self::new(unit, max_bytes) {
+				return Ok(Some(nal));
+			}
+		}
 	}
+}
+
+/// Splits the next unit off an Annex B stream: the bytes after its start code up to the next
+/// start code or the end, less trailing zero bytes. The unit may be empty or open with an
+/// invalid header; `Ok(None)` means no start code remains. Its bytes except the start code count
+/// toward the budget. A budget error discards the remaining stream.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+	ensures
+		r matches Ok(Some(unit)) ==> unit.len() <= max_bytes && 3 + final(stream).len() <= old(stream).len(),
+		!(r matches Ok(Some(_))) ==> final(stream).len() == 0,
+))]
+pub fn split_annex_b<'a>(stream: &mut &'a [u8], max_bytes: usize) -> Result<Option<&'a [u8]>, Error> {
+	let bytes = *stream;
+	*stream = &[];
+	let Some(start) = start_code(bytes, max_bytes)? else {
+		return Ok(None);
+	};
+	let body = &bytes[start + 3..];
+	let next = start_code(body, max_bytes - start)?.unwrap_or(body.len());
+	*stream = &body[next..];
+	let mut end = next;
+	#[cfg_attr(verus_keep_ghost, verus_spec(invariant end <= next, next <= body.len(), decreases end,))]
+	while end > 0 && body[end - 1] == 0 {
+		end -= 1;
+	}
+	Ok(Some(&body[..end]))
 }
 
 /// Searches at most the budget plus three bytes of delimiter lookahead.

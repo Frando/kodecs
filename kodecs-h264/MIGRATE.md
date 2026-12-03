@@ -1,5 +1,15 @@
 # Migrating kodecs-h264
 
+## Unreleased
+
+`Nalu::next` and `Parser::next` skip an empty Annex B unit (such as one between
+`00 00 01` and a following `00 00 00 01`) and a unit whose header `Nalu::new` refuses
+(a set `forbidden_zero_bit`, a parameter set with `nal_ref_idc` 0, or an end of sequence
+or stream with bytes after its header). They used to return `Err(Error::Range)` for it.
+An error now means the stream holds no more: a loop that continued past `Err` can stop
+on it instead. To see every unit, malformed ones included, split the stream with
+`split_annex_b` and pass each unit to `Nalu::new`.
+
 ## kodecs-h264 0.1 -> 0.2
 
 The crate root now holds the progressive parsers and a writer for them. Version 0.1's

@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `split_annex_b` splits the next unit off an Annex B stream, for a codec that parses its own
+  NAL unit header, such as kodecs-h265.
+
+### Changed
+
+- `Nalu::next` and `Parser::next` skip empty units and units whose header `Nalu::new` refuses,
+  instead of returning `Err(Range)` for them, so an error means the stream holds no more.
+  See [MIGRATE.md](MIGRATE.md).
+
 ## [0.2.0]
 
 ### Changed

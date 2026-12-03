@@ -17,7 +17,7 @@ mod sps;
 mod write;
 
 pub use bits::{BitReader, Error, escape, unescape, unescape_prefix};
-pub use nal::{Nalu, NaluHeader, NaluType};
+pub use nal::{Nalu, NaluHeader, NaluType, split_annex_b};
 pub use parser::{Parser, Unit};
 pub use pps::Pps;
 pub use scaling::Matrix;

@@ -243,3 +243,74 @@ fn vui_motion_vector_bounds() {
 	let nal = [0x67, 0x42, 0x0, 0xa, 0xfb, 0xd0, 0xc, 0x22, 0x11, 0x8, 0x84, 0xb8];
 	assert_eq!(Sps::parse(&nal, nal.len()), Err(Error::Range));
 }
+
+/// Empty units, malformed headers, trailing start codes, and trailing zeros are skipped, so
+/// `Ok(None)` comes only at the end of the stream.
+#[test]
+fn annex_b_skips_units_without_a_header() {
+	use kodecs_h264::{Nalu, NaluType, Parser, Unit, split_annex_b};
+	let stream = [
+		0, 0, 1, 0, 0, 0, 1, 0x09, 0x10, // An empty unit, then an access unit delimiter.
+		0, 0, 1, 0x89, 0x10, 0, 0, // A set forbidden_zero_bit, and trailing zeros.
+		0, 0, 1, 0x07, // An SPS that is never referenced.
+		0, 0, 1, 0x0a, 0x00, 0, 0, 0, // An end of sequence with trailing zeros.
+		0, 0, 1, // A trailing start code.
+	];
+	let mut remaining = &stream[..];
+	let mut units = Vec::new();
+	while let Some(unit) = split_annex_b(&mut remaining, stream.len()).unwrap() {
+		units.push(unit);
+	}
+	let expected: [&[u8]; 6] = [&[], &[0x09, 0x10], &[0x89, 0x10], &[0x07], &[0x0a], &[]];
+	assert_eq!(units, expected);
+
+	let mut remaining = &stream[..];
+	let aud = Nalu::next(&mut remaining, stream.len()).unwrap().unwrap();
+	assert_eq!((aud.header.type_, aud.payload), (NaluType::AuDelimiter, &[0x10][..]));
+	let end = Nalu::next(&mut remaining, stream.len()).unwrap().unwrap();
+	assert_eq!((end.header.type_, end.payload), (NaluType::SeqEnd, &[][..]));
+	assert_eq!(Nalu::next(&mut remaining, stream.len()), Ok(None));
+	assert!(remaining.is_empty());
+
+	let mut remaining = &stream[..];
+	let mut parser = Parser::new(stream.len());
+	assert_eq!(
+		parser.next(&mut remaining),
+		Ok(Some(Unit::Other(NaluType::AuDelimiter)))
+	);
+	assert_eq!(parser.next(&mut remaining), Ok(Some(Unit::Other(NaluType::SeqEnd))));
+	assert_eq!(parser.next(&mut remaining), Ok(None));
+}
+
+/// The splitter agrees with a naive search for start codes on every fixture.
+#[test]
+fn annex_b_matches_a_naive_split() {
+	use kodecs_h264::split_annex_b;
+	for name in [
+		"bframes_64x64_pattern_30f.h264",
+		"idr_64x64_blue_2f.h264",
+		"main_64x64_yellow_5f.h264",
+		"seq_100x66_pattern_5f.h264",
+	] {
+		let data = std::fs::read(format!("{}/tests/data/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+		let starts: Vec<usize> = (0..data.len().saturating_sub(2))
+			.filter(|&i| data[i..i + 3] == [0, 0, 1])
+			.collect();
+		let naive: Vec<&[u8]> = starts
+			.iter()
+			.enumerate()
+			.map(|(n, &start)| {
+				let unit = &data[start + 3..starts.get(n + 1).copied().unwrap_or(data.len())];
+				let end = unit.iter().rposition(|&b| b != 0).map_or(0, |last| last + 1);
+				&unit[..end]
+			})
+			.collect();
+		let mut remaining = &data[..];
+		let mut split = Vec::new();
+		while let Some(unit) = split_annex_b(&mut remaining, data.len()).unwrap() {
+			split.push(unit);
+		}
+		assert!(!split.is_empty(), "{name} holds NAL units");
+		assert_eq!(split, naive, "{name}");
+	}
+}
