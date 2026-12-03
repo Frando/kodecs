@@ -13,14 +13,19 @@ mod tests;
 use self::active_stream::{ActiveStream, StreamState};
 use self::outstanding_requests::OutstandingRequest;
 use self::session_state::SessionState;
+use super::connection::{Connection, Session};
 use crate::amf0::{Amf0Value, Value, Values};
-use crate::chunk_io::{ChunkDeserializer, ChunkSerializer, Packet};
+#[cfg(any(test, feature = "fuzz"))]
+use crate::chunk_io::ChunkDeserializer;
+#[cfg(test)]
+use crate::chunk_io::ChunkSerializer;
+use crate::chunk_io::Packet;
 use crate::messages::{Amf0Message, MessagePayload};
 use crate::messages::{PeerBandwidthLimitType, RtmpMessage, UserControlEvent};
-use crate::sessions::StreamMetadata;
 use crate::sessions::capabilities::{
 	FOURCC_CAN_DECODE, merge_fourcc_support, parse_caps_ex, parse_fourcc_info_map, parse_fourcc_list,
 };
+use crate::sessions::{CodecError, StreamMetadata};
 use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 use std::collections::HashMap;
@@ -50,17 +55,102 @@ pub use self::result::ServerSessionResult;
 /// high probability of causing RTMP chunk parsing errors by the peer or by the `ServerSession`
 /// instance itself.
 pub struct ServerSession {
-	serializer: ChunkSerializer,
-	deserializer: ChunkDeserializer,
+	connection: Connection,
 	request: Option<OutstandingRequest>,
 	current_state: SessionState,
 	fms_version: String,
 	object_encoding: f64,
 	active_stream: Option<ActiveStream>,
-	peer_window_ack_size: Option<u32>,
-	bytes_received: u64,
-	bytes_received_at_last_ack: u64,
 	connect_response_properties: HashMap<String, Amf0Value>,
+}
+
+impl Session for ServerSession {
+	type Error = ServerSessionError;
+	type Result = ServerSessionResult;
+	fn outbound(packet: Packet) -> Self::Result {
+		ServerSessionResult::OutboundResponse(packet)
+	}
+	fn handle_message(
+		&mut self,
+		payload: MessagePayload,
+		outbound_timestamp: RtmpTimestamp,
+	) -> Result<Vec<Self::Result>, Self::Error> {
+		if let Some(amf0) = payload.amf0().map_err(CodecError::from)? {
+			return Ok(match amf0 {
+				Amf0Message::Command {
+					name,
+					transaction_id,
+					object,
+					arguments,
+				} => self.handle_amf0_command(
+					payload.message_stream_id,
+					name,
+					transaction_id,
+					object,
+					arguments,
+					outbound_timestamp,
+				)?,
+				Amf0Message::Data(_) => self.handle_amf0_data(&payload),
+			});
+		}
+		let message = payload.to_rtmp_message().map_err(CodecError::from)?;
+
+		Ok(match message {
+			RtmpMessage::Abort { stream_id } => {
+				self.connection.deserializer.abort(stream_id);
+				Vec::new()
+			}
+
+			RtmpMessage::Acknowledgement { sequence_number } => {
+				vec![ServerSessionResult::RaisedEvent(
+					ServerSessionEvent::AcknowledgementReceived {
+						bytes_received: sequence_number,
+					},
+				)]
+			}
+
+			RtmpMessage::AudioData { data } => self.media_event(payload.message_stream_id, |app_name, stream_key| {
+				ServerSessionEvent::AudioDataReceived {
+					app_name,
+					stream_key,
+					data,
+					timestamp: payload.timestamp,
+				}
+			}),
+
+			RtmpMessage::SetChunkSize { size } => {
+				self.connection
+					.deserializer
+					.set_max_chunk_size(size as usize)
+					.map_err(CodecError::from)?;
+				Vec::new()
+			}
+
+			RtmpMessage::SetPeerBandwidth { .. } => Vec::new(),
+
+			RtmpMessage::UserControl(event) => self.handle_user_control(event, outbound_timestamp)?,
+
+			RtmpMessage::VideoData { data } => self.media_event(payload.message_stream_id, |app_name, stream_key| {
+				ServerSessionEvent::VideoDataReceived {
+					app_name,
+					stream_key,
+					data,
+					timestamp: payload.timestamp,
+				}
+			}),
+
+			RtmpMessage::WindowAcknowledgement { size } => {
+				self.connection.peer_window_ack_size = Some(size);
+				Vec::new()
+			}
+
+			_ => vec![ServerSessionResult::UnhandleableMessageReceived(payload)],
+		})
+	}
+
+	fn connection(&mut self) -> &mut Connection {
+		&mut self.connection
+	}
 }
 
 impl ServerSession {
@@ -69,44 +159,41 @@ impl ServerSession {
 	/// Returns the initial outbound RTMP messages with timestamp zero.
 	pub fn new(config: ServerSessionConfig) -> Result<(ServerSession, Vec<ServerSessionResult>), ServerSessionError> {
 		let mut session = ServerSession {
-			serializer: ChunkSerializer::new(),
-			deserializer: ChunkDeserializer::new(),
+			connection: Connection::default(),
 			request: None,
 			current_state: SessionState::Started,
 			fms_version: config.fms_version,
 			object_encoding: 0.0,
 			active_stream: None,
-			peer_window_ack_size: None,
-			bytes_received: 0,
-			bytes_received_at_last_ack: 0,
 			connect_response_properties: HashMap::new(),
 		};
 
 		let mut results = Vec::with_capacity(4);
 		let timestamp = RtmpTimestamp::new(0);
 
-		let chunk_size_packet = session.serializer.set_max_chunk_size(config.chunk_size, timestamp)?;
+		let chunk_size_packet = session
+			.connection
+			.serializer
+			.set_max_chunk_size(config.chunk_size, timestamp)
+			.map_err(CodecError::from)?;
 		results.push(ServerSessionResult::OutboundResponse(chunk_size_packet));
 
 		let window_ack_message = RtmpMessage::WindowAcknowledgement {
 			size: config.window_ack_size,
 		};
-		let window_ack_payload = window_ack_message.into_message_payload(timestamp, 0)?;
-		let window_ack_packet = session.serializer.serialize(&window_ack_payload, true, false)?;
+		let window_ack_packet = session.send(window_ack_message, timestamp, 0, true, false)?;
 		results.push(ServerSessionResult::OutboundResponse(window_ack_packet));
 
 		let begin_message = RtmpMessage::UserControl(UserControlEvent::StreamBegin(0));
 
-		let begin_payload = begin_message.into_message_payload(timestamp, 0)?;
-		let begin_packet = session.serializer.serialize(&begin_payload, true, false)?;
+		let begin_packet = session.send(begin_message, timestamp, 0, true, false)?;
 		results.push(ServerSessionResult::OutboundResponse(begin_packet));
 
 		let peer_message = RtmpMessage::SetPeerBandwidth {
 			size: config.peer_bandwidth,
 			limit_type: PeerBandwidthLimitType::Dynamic,
 		};
-		let peer_payload = peer_message.into_message_payload(timestamp, 0)?;
-		let peer_packet = session.serializer.serialize(&peer_payload, true, false)?;
+		let peer_packet = session.send(peer_message, timestamp, 0, true, false)?;
 		results.push(ServerSessionResult::OutboundResponse(peer_packet));
 
 		if config.send_on_bw_done_message_on_start {
@@ -117,8 +204,7 @@ impl ServerSession {
 				additional_arguments: vec![Amf0Value::Number(8192_f64)],
 			};
 
-			let bw_done_payload = bw_done_message.into_message_payload(timestamp, 0)?;
-			let bw_done_packet = session.serializer.serialize(&bw_done_payload, true, false)?;
+			let bw_done_packet = session.send(bw_done_message, timestamp, 0, true, false)?;
 			results.push(ServerSessionResult::OutboundResponse(bw_done_packet));
 		}
 
@@ -140,7 +226,7 @@ impl ServerSession {
 	/// The chunk decoder fed by `handle_input`, for the fuzz target's bounds check.
 	#[cfg(any(test, feature = "fuzz"))]
 	pub(crate) fn deserializer(&self) -> &ChunkDeserializer {
-		&self.deserializer
+		&self.connection.deserializer
 	}
 
 	/// Takes in bytes that are encoding RTMP chunks and returns any responses or events that can
@@ -153,89 +239,7 @@ impl ServerSession {
 		bytes: &[u8],
 		elapsed: Duration,
 	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		let outbound_timestamp = RtmpTimestamp::from_elapsed(elapsed);
-		let mut results = Vec::new();
-		self.bytes_received += bytes.len() as u64;
-
-		let mut bytes_to_process = bytes;
-
-		loop {
-			match self.deserializer.get_next_message(bytes_to_process)? {
-				None => break,
-				Some(payload) => {
-					if let Some(amf0) = payload.amf0()? {
-						let mut events = match amf0 {
-							Amf0Message::Command {
-								name,
-								transaction_id,
-								object,
-								arguments,
-							} => self.handle_amf0_command(
-								payload.message_stream_id,
-								name,
-								transaction_id,
-								object,
-								arguments,
-								outbound_timestamp,
-							)?,
-							Amf0Message::Data(_) => self.handle_amf0_data(&payload),
-						};
-						results.append(&mut events);
-						bytes_to_process = &[];
-						continue;
-					}
-					let message = payload.to_rtmp_message()?;
-
-					let mut message_results = match message {
-						RtmpMessage::Abort { stream_id } => self.handle_abort_message(stream_id)?,
-
-						RtmpMessage::Acknowledgement { sequence_number } => {
-							self.handle_acknowledgement_message(sequence_number)?
-						}
-
-						RtmpMessage::AudioData { data } => {
-							self.handle_audio_data(data, payload.message_stream_id, payload.timestamp)?
-						}
-
-						RtmpMessage::SetChunkSize { size } => self.handle_set_chunk_size(size)?,
-
-						RtmpMessage::SetPeerBandwidth { size, limit_type } => {
-							self.handle_set_peer_bandwidth(size, limit_type)?
-						}
-
-						RtmpMessage::UserControl(event) => self.handle_user_control(event, outbound_timestamp)?,
-
-						RtmpMessage::VideoData { data } => {
-							self.handle_video_data(data, payload.message_stream_id, payload.timestamp)?
-						}
-
-						RtmpMessage::WindowAcknowledgement { size } => self.handle_window_acknowledgement(size)?,
-
-						_ => vec![ServerSessionResult::UnhandleableMessageReceived(payload)],
-					};
-
-					results.append(&mut message_results);
-					bytes_to_process = &[];
-				}
-			}
-		}
-
-		// After the messages, so a window that arrives in this read already counts it.
-		if let Some(peer_ack_size) = self.peer_window_ack_size
-			&& self.bytes_received - self.bytes_received_at_last_ack >= u64::from(peer_ack_size)
-		{
-			let ack_message = RtmpMessage::Acknowledgement {
-				// The bytes received so far, which RTMP carries modulo 2^32.
-				sequence_number: self.bytes_received as u32,
-			};
-			let ack_payload = ack_message.into_message_payload(outbound_timestamp, 0)?;
-			let ack_packet = self.serializer.serialize(&ack_payload, false, false)?;
-
-			self.bytes_received_at_last_ack = self.bytes_received;
-			results.push(ServerSessionResult::OutboundResponse(ack_packet));
-		}
-
-		Ok(results)
+		self.receive(bytes, elapsed)
 	}
 
 	/// Tells the server session that it should accept an outstanding request
@@ -316,63 +320,14 @@ impl ServerSession {
 		metadata: &StreamMetadata,
 		elapsed: Duration,
 	) -> Result<Packet, ServerSessionError> {
-		let mut properties = HashMap::with_capacity(11);
-
-		metadata
-			.video_width
-			.map(|x| properties.insert("width".to_string(), Amf0Value::Number(x as f64)));
-
-		metadata
-			.video_height
-			.map(|x| properties.insert("height".to_string(), Amf0Value::Number(x as f64)));
-
-		metadata
-			.video_codec_id
-			.map(|x| properties.insert("videocodecid".to_string(), Amf0Value::Number(x as f64)));
-
-		metadata
-			.video_bitrate_kbps
-			.map(|x| properties.insert("videodatarate".to_string(), Amf0Value::Number(x as f64)));
-
-		metadata
-			.video_frame_rate
-			.map(|x| properties.insert("framerate".to_string(), Amf0Value::Number(x as f64)));
-
-		metadata
-			.audio_codec_id
-			.map(|x| properties.insert("audiocodecid".to_string(), Amf0Value::Number(x as f64)));
-
-		metadata
-			.audio_bitrate_kbps
-			.map(|x| properties.insert("audiodatarate".to_string(), Amf0Value::Number(x as f64)));
-
-		metadata
-			.audio_sample_rate
-			.map(|x| properties.insert("audiosamplerate".to_string(), Amf0Value::Number(x as f64)));
-
-		metadata
-			.audio_channels
-			.map(|x| properties.insert("audiochannels".to_string(), Amf0Value::Number(x as f64)));
-
-		metadata
-			.audio_is_stereo
-			.map(|x| properties.insert("stereo".to_string(), Amf0Value::Boolean(x)));
-
-		metadata
-			.encoder
-			.as_ref()
-			.map(|x| properties.insert("encoder".to_string(), Amf0Value::Utf8String(x.clone())));
-
 		let message = RtmpMessage::Amf0Data {
 			values: vec![
 				Amf0Value::Utf8String("onMetaData".to_string()),
-				Amf0Value::Object(properties),
+				Amf0Value::Object(metadata.to_properties()),
 			],
 		};
 
-		let payload = message.into_message_payload(RtmpTimestamp::from_elapsed(elapsed), stream_id)?;
-		let packet = self.serializer.serialize(&payload, false, false)?;
-		Ok(packet)
+		self.send(message, RtmpTimestamp::from_elapsed(elapsed), stream_id, false, false)
 	}
 
 	/// Prepare video data to be sent to the client
@@ -384,9 +339,7 @@ impl ServerSession {
 		can_be_dropped: bool,
 	) -> Result<Packet, ServerSessionError> {
 		let message = RtmpMessage::VideoData { data };
-		let payload = message.into_message_payload(timestamp, stream_id)?;
-		let packet = self.serializer.serialize(&payload, false, can_be_dropped)?;
-		Ok(packet)
+		self.send(message, timestamp, stream_id, false, can_be_dropped)
 	}
 
 	/// Prepare audio data to be sent to the client
@@ -398,9 +351,7 @@ impl ServerSession {
 		can_be_dropped: bool,
 	) -> Result<Packet, ServerSessionError> {
 		let message = RtmpMessage::AudioData { data };
-		let payload = message.into_message_payload(timestamp, stream_id)?;
-		let packet = self.serializer.serialize(&payload, false, can_be_dropped)?;
-		Ok(packet)
+		self.send(message, timestamp, stream_id, false, can_be_dropped)
 	}
 
 	/// Sends a ping request to the client
@@ -408,12 +359,7 @@ impl ServerSession {
 	/// `elapsed` is monotonic time since session creation (`Duration::ZERO` at creation)
 	/// and must never decrease between calls.
 	pub fn send_ping_request(&mut self, elapsed: Duration) -> Result<(Packet, RtmpTimestamp), ServerSessionError> {
-		let outbound_timestamp = RtmpTimestamp::from_elapsed(elapsed);
-		let message = RtmpMessage::UserControl(UserControlEvent::PingRequest(outbound_timestamp));
-
-		let payload = message.into_message_payload(outbound_timestamp, 0)?;
-		let packet = self.serializer.serialize(&payload, false, false)?;
-		Ok((packet, outbound_timestamp))
+		self.ping(elapsed)
 	}
 
 	/// Changes stream to Completed, and sends out an
@@ -456,24 +402,13 @@ impl ServerSession {
 			))],
 		};
 
-		let payload = status_message.into_message_payload(RtmpTimestamp::from_elapsed(elapsed), stream_id)?;
-
-		Ok(self.serializer.serialize(&payload, false, false)?)
-	}
-
-	fn handle_abort_message(&mut self, stream_id: u32) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		self.deserializer.abort(stream_id);
-		Ok(Vec::new())
-	}
-
-	fn handle_acknowledgement_message(
-		&self,
-		sequence_number: u32,
-	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		let event = ServerSessionEvent::AcknowledgementReceived {
-			bytes_received: sequence_number,
-		};
-		Ok(vec![ServerSessionResult::RaisedEvent(event)])
+		self.send(
+			status_message,
+			RtmpTimestamp::from_elapsed(elapsed),
+			stream_id,
+			false,
+			false,
+		)
 	}
 
 	fn handle_amf0_command(
@@ -489,8 +424,9 @@ impl ServerSession {
 			"connect" => self.handle_command_connect(transaction_id, command_object)?,
 			"closeStream" | "deleteStream" => self.handle_command_close_stream(additional_args, outbound_timestamp)?,
 			"createStream" => self.handle_command_create_stream(transaction_id, outbound_timestamp)?,
-			"play" => self.handle_command_play(stream_id, transaction_id, additional_args, outbound_timestamp)?,
-			"publish" => self.handle_command_publish(stream_id, transaction_id, additional_args, outbound_timestamp)?,
+			"play" | "publish" => {
+				self.handle_stream_request(name, stream_id, transaction_id, additional_args, outbound_timestamp)?
+			}
 
 			_ => vec![ServerSessionResult::RaisedEvent(
 				ServerSessionEvent::UnhandleableAmf0Command {
@@ -582,7 +518,7 @@ impl ServerSession {
 		};
 
 		// First argument should be the stream id to close
-		if arguments.len() == 0 {
+		if arguments.is_empty() {
 			return Ok(Vec::new());
 		}
 
@@ -676,239 +612,115 @@ impl ServerSession {
 		Ok(vec![ServerSessionResult::OutboundResponse(packet)])
 	}
 
-	fn handle_command_publish(
+	fn handle_stream_request(
 		&mut self,
+		name: &str,
 		stream_id: u32,
 		transaction_id: f64,
 		mut arguments: Values<'_>,
-		outbound_timestamp: RtmpTimestamp,
+		timestamp: RtmpTimestamp,
 	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		if arguments.len() < 2 {
-			let packet = self.create_error_packet(
-				"NetStream.Publish.Start",
-				"Invalid publish arguments",
-				transaction_id,
-				stream_id,
-				outbound_timestamp,
-			)?;
-			return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
-		}
-
+		let publish = name == "publish";
+		let invalid_args = if publish {
+			("NetStream.Publish.BadName", "Invalid publish arguments")
+		} else {
+			("NetStream.Play.Failed", "Invalid play arguments")
+		};
+		let error = |session: &mut Self, (code, description)| {
+			let packet = session.create_error_packet(code, description, transaction_id, stream_id, timestamp)?;
+			Ok(vec![ServerSessionResult::OutboundResponse(packet)])
+		};
+		let Some(Value::Utf8String(stream_key)) = arguments.next() else {
+			return error(self, invalid_args);
+		};
 		let Some(app_name) = self.app_name() else {
-			let packet = self.create_error_packet(
-				"NetStream.Publish.Start",
-				"Can't publish before connecting",
-				transaction_id,
-				stream_id,
-				outbound_timestamp,
-			)?;
-			return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
+			return error(
+				self,
+				if publish {
+					("NetStream.Publish.Failed", "Can't publish before connecting")
+				} else {
+					("NetStream.Play.Failed", "Can't play before connecting")
+				},
+			);
 		};
-
-		if !matches!(
-			self.active_stream.as_ref().filter(|_| stream_id == 1),
-			Some(ActiveStream {
-				current_state: StreamState::Created
-			})
-		) {
-			let packet = self.create_error_packet(
-				"NetStream.Publish.Failed",
-				"create one stream before requesting publish or play",
-				transaction_id,
-				stream_id,
-				outbound_timestamp,
-			)?;
-			return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
-		}
-
-		let stream_key = match arguments.next().unwrap() {
-			Value::Utf8String(stream_key) => stream_key.to_owned(),
-			_ => {
-				let packet = self.create_error_packet(
-					"NetStream.Publish.Start",
-					"Invalid publish arguments",
-					transaction_id,
-					stream_id,
-					outbound_timestamp,
-				)?;
-				return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
-			}
-		};
-
-		let mode = match arguments.next().unwrap() {
-			Value::Utf8String(raw_mode) => match raw_mode.to_lowercase().as_ref() {
-				"live" => PublishMode::Live,
-				"append" => PublishMode::Append,
-				"record" => PublishMode::Record,
-				_ => {
-					let error_properties =
-						create_status_object("error", "NetStream.Publish.Start", "Invalid publish mode given");
-					let packet = self.create_error_response(
-						transaction_id,
-						Amf0Value::Null,
-						vec![Amf0Value::Object(error_properties)],
-						stream_id,
-						outbound_timestamp,
-					)?;
-
-					return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
-				}
-			},
-
-			_ => {
-				let packet = self.create_error_packet(
-					"NetStream.Publish.Start",
-					"Invalid publish arguments",
-					transaction_id,
-					stream_id,
-					outbound_timestamp,
-				)?;
-				return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
-			}
-		};
-
-		let request = OutstandingRequest::PublishRequested {
-			stream_key: stream_key.clone(),
-			stream_id,
-		};
-
-		self.active_stream.as_mut().unwrap().current_state = StreamState::Requested;
-		let request_number = request.id();
-		self.request = Some(request);
-
-		let event = ServerSessionEvent::PublishStreamRequested {
-			request_id: request_number,
-			app_name,
-			stream_key,
-			mode,
-		};
-
-		Ok(vec![ServerSessionResult::RaisedEvent(event)])
-	}
-
-	fn handle_command_play(
-		&mut self,
-		stream_id: u32,
-		transaction_id: f64,
-		mut arguments: Values<'_>,
-		outbound_timestamp: RtmpTimestamp,
-	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		if arguments.len() == 0 {
-			let packet = self.create_error_packet(
-				"NetStream.Play.Start",
-				"Invalid play arguments",
-				transaction_id,
-				stream_id,
-				outbound_timestamp,
-			)?;
-			return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
-		}
-
-		let Some(app_name) = self.app_name() else {
-			let packet = self.create_error_packet(
-				"NetStream.Play.Start",
-				"Can't play before connecting",
-				transaction_id,
-				stream_id,
-				outbound_timestamp,
-			)?;
-			return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
-		};
-
-		if !matches!(
-			self.active_stream.as_ref().filter(|_| stream_id == 1),
-			Some(ActiveStream {
-				current_state: StreamState::Created
-			})
-		) {
-			let packet = self.create_error_packet(
-				"NetStream.Play.Failed",
-				"create one stream before requesting publish or play",
-				transaction_id,
-				stream_id,
-				outbound_timestamp,
-			)?;
-			return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
-		}
-
-		let stream_key = match arguments.next().unwrap() {
-			Value::Utf8String(stream_key) => stream_key.to_owned(),
-			_ => {
-				let packet = self.create_error_packet(
-					"NetStream.Play.Start",
-					"Invalid play arguments",
-					transaction_id,
-					stream_id,
-					outbound_timestamp,
-				)?;
-				return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
-			}
-		};
-
-		let start_at = if arguments.len() > 0 {
-			match arguments.next().unwrap() {
-				Value::Number(x) => {
-					if x == -2.0 {
-						PlayStartValue::LiveOrRecorded
-					} else if x == -1.0 {
-						PlayStartValue::LiveOnly
-					} else if x >= 0.0 {
-						PlayStartValue::StartTimeInSeconds(x as u32)
+		let Some(stream) = self
+			.active_stream
+			.as_mut()
+			.filter(|s| stream_id == 1 && matches!(s.current_state, StreamState::Created))
+		else {
+			return error(
+				self,
+				(
+					if publish {
+						"NetStream.Publish.Failed"
 					} else {
-						PlayStartValue::LiveOrRecorded // Invalid value so return default
-					}
-				}
-
+						"NetStream.Play.Failed"
+					},
+					"create one stream before requesting publish or play",
+				),
+			);
+		};
+		let (request, event) = if publish {
+			let Some(Value::Utf8String(raw_mode)) = arguments.next() else {
+				return error(self, ("NetStream.Publish.Failed", "Invalid publish arguments"));
+			};
+			let mode = if raw_mode.eq_ignore_ascii_case("live") {
+				PublishMode::Live
+			} else if raw_mode.eq_ignore_ascii_case("record") {
+				PublishMode::Record
+			} else if raw_mode.eq_ignore_ascii_case("append") {
+				PublishMode::Append
+			} else {
+				let properties =
+					create_status_object("error", "NetStream.Publish.Failed", "Invalid publish mode given");
+				let packet = self.create_error_response(
+					transaction_id,
+					Amf0Value::Null,
+					vec![Amf0Value::Object(properties)],
+					stream_id,
+					timestamp,
+				)?;
+				return Ok(vec![ServerSessionResult::OutboundResponse(packet)]);
+			};
+			let request = OutstandingRequest::PublishRequested {
+				stream_key: stream_key.to_owned(),
+				stream_id,
+			};
+			let event = ServerSessionEvent::PublishStreamRequested {
+				request_id: request.id(),
+				app_name,
+				stream_key: stream_key.to_owned(),
+				mode,
+			};
+			(request, event)
+		} else {
+			let start_at = match arguments.next() {
+				Some(Value::Number(-1.0)) => PlayStartValue::LiveOnly,
+				Some(Value::Number(x)) if x >= 0.0 => PlayStartValue::StartTimeInSeconds(x as u32),
 				_ => PlayStartValue::LiveOrRecorded,
-			}
-		} else {
-			PlayStartValue::LiveOrRecorded
-		};
-
-		let duration = if arguments.len() > 0 {
-			match arguments.next().unwrap() {
-				Value::Number(x) => {
-					if x >= 0.0 {
-						Some(x as u32)
-					} else {
-						None
-					}
-				}
-
+			};
+			let duration = match arguments.next() {
+				Some(Value::Number(x)) if x >= 0.0 => Some(x as u32),
 				_ => None,
-			}
-		} else {
-			None
+			};
+			let reset = matches!(arguments.next(), Some(Value::Boolean(true)));
+			let request = OutstandingRequest::PlayRequested {
+				stream_key: stream_key.to_owned(),
+				stream_id,
+			};
+			let event = ServerSessionEvent::PlayStreamRequested {
+				request_id: request.id(),
+				app_name,
+				stream_key: stream_key.to_owned(),
+				start_at,
+				duration,
+				reset,
+				stream_id,
+			};
+			(request, event)
 		};
-
-		let reset = if arguments.len() > 0 {
-			match arguments.next().unwrap() {
-				Value::Boolean(x) => x,
-				_ => false,
-			}
-		} else {
-			false
-		};
-
-		let request = OutstandingRequest::PlayRequested {
-			stream_key: stream_key.clone(),
-			stream_id,
-		};
-
-		self.active_stream.as_mut().unwrap().current_state = StreamState::Requested;
-		let request_number = request.id();
+		stream.current_state = StreamState::Requested;
 		self.request = Some(request);
-
-		let event = ServerSessionEvent::PlayStreamRequested {
-			request_id: request_number,
-			app_name,
-			stream_key,
-			start_at,
-			duration,
-			reset,
-			stream_id,
-		};
-
 		Ok(vec![ServerSessionResult::RaisedEvent(event)])
 	}
 
@@ -927,6 +739,17 @@ impl ServerSession {
 		vec![ServerSessionResult::RaisedEvent(event)]
 	}
 
+	fn media_event(
+		&self,
+		stream_id: u32,
+		event: impl FnOnce(String, String) -> ServerSessionEvent,
+	) -> Vec<ServerSessionResult> {
+		match self.publishing(stream_id) {
+			Some((app, key)) => vec![ServerSessionResult::RaisedEvent(event(app, key))],
+			None => Vec::new(),
+		}
+	}
+
 	/// The app and stream key `stream_id` is publishing, if it is the publishing stream.
 	fn publishing(&self, stream_id: u32) -> Option<(String, String)> {
 		let app_name = self.app_name()?;
@@ -936,50 +759,15 @@ impl ServerSession {
 		}
 	}
 
-	fn handle_audio_data(
-		&self,
-		data: Bytes,
-		stream_id: u32,
-		timestamp: RtmpTimestamp,
-	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		// Audio outside the publishing stream, or before it publishes, is ignored.
-		let Some((app_name, stream_key)) = self.publishing(stream_id) else {
-			return Ok(Vec::new());
-		};
-		let event = ServerSessionEvent::AudioDataReceived {
-			stream_key,
-			app_name,
-			timestamp,
-			data,
-		};
-		Ok(vec![ServerSessionResult::RaisedEvent(event)])
-	}
-
-	fn handle_set_chunk_size(&mut self, size: u32) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		self.deserializer.set_max_chunk_size(size as usize)?;
-		Ok(Vec::new())
-	}
-
-	fn handle_set_peer_bandwidth(
-		&self,
-		_size: u32,
-		_limit_type: PeerBandwidthLimitType,
-	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		Ok(Vec::new())
-	}
-
 	fn handle_user_control(
 		&mut self,
 		event: UserControlEvent,
 		outbound_timestamp: RtmpTimestamp,
 	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
 		match event {
-			UserControlEvent::PingRequest(timestamp) => {
-				let message = RtmpMessage::UserControl(UserControlEvent::PingResponse(timestamp));
-				let payload = message.into_message_payload(outbound_timestamp, 0)?;
-				let response = self.serializer.serialize(&payload, false, false)?;
-				Ok(vec![ServerSessionResult::OutboundResponse(response)])
-			}
+			UserControlEvent::PingRequest(timestamp) => Ok(vec![ServerSessionResult::OutboundResponse(
+				self.pong(timestamp, outbound_timestamp)?,
+			)]),
 
 			UserControlEvent::PingResponse(timestamp) => {
 				let event = ServerSessionEvent::PingResponseReceived { timestamp };
@@ -988,30 +776,6 @@ impl ServerSession {
 
 			_ => Ok(Vec::new()),
 		}
-	}
-
-	fn handle_video_data(
-		&self,
-		data: Bytes,
-		stream_id: u32,
-		timestamp: RtmpTimestamp,
-	) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		// Video outside the publishing stream, or before it publishes, is ignored.
-		let Some((app_name, stream_key)) = self.publishing(stream_id) else {
-			return Ok(Vec::new());
-		};
-		let event = ServerSessionEvent::VideoDataReceived {
-			stream_key,
-			app_name,
-			timestamp,
-			data,
-		};
-		Ok(vec![ServerSessionResult::RaisedEvent(event)])
-	}
-
-	fn handle_window_acknowledgement(&mut self, size: u32) -> Result<Vec<ServerSessionResult>, ServerSessionError> {
-		self.peer_window_ack_size = Some(size);
-		Ok(Vec::new())
 	}
 
 	/// The app name a connect accepted, while connected.
@@ -1049,8 +813,7 @@ impl ServerSession {
 			additional_arguments: vec![Amf0Value::Object(additional_properties)],
 		};
 
-		let payload = message.into_message_payload(outbound_timestamp, 0)?;
-		let packet = self.serializer.serialize(&payload, false, false)?;
+		let packet = self.send(message, outbound_timestamp, 0, false, false)?;
 
 		Ok(vec![ServerSessionResult::OutboundResponse(packet)])
 	}
@@ -1080,8 +843,7 @@ impl ServerSession {
 
 		let stream_begin_message = RtmpMessage::UserControl(UserControlEvent::StreamBegin(stream_id));
 
-		let stream_begin_payload = stream_begin_message.into_message_payload(outbound_timestamp, stream_id)?;
-		let stream_begin_packet = self.serializer.serialize(&stream_begin_payload, false, false)?;
+		let stream_begin_packet = self.send(stream_begin_message, outbound_timestamp, stream_id, false, false)?;
 
 		let status_object = create_status_object("status", "NetStream.Publish.Start", description.as_ref());
 		let publish_start_message = RtmpMessage::Amf0Command {
@@ -1091,8 +853,7 @@ impl ServerSession {
 			additional_arguments: vec![Amf0Value::Object(status_object)],
 		};
 
-		let publish_start_payload = publish_start_message.into_message_payload(outbound_timestamp, stream_id)?;
-		let publish_packet = self.serializer.serialize(&publish_start_payload, false, false)?;
+		let publish_packet = self.send(publish_start_message, outbound_timestamp, stream_id, false, false)?;
 
 		Ok(vec![
 			ServerSessionResult::OutboundResponse(stream_begin_packet),
@@ -1162,20 +923,15 @@ impl ServerSession {
 		};
 
 		// Chunk headers can refer to earlier packets, so serialize in send order.
-		let reset_payload = reset_message.into_message_payload(outbound_timestamp, stream_id)?;
-		let reset_packet = self.serializer.serialize(&reset_payload, false, false)?;
+		let reset_packet = self.send(reset_message, outbound_timestamp, stream_id, false, false)?;
 
-		let stream_begin_payload = stream_begin_message.into_message_payload(outbound_timestamp, stream_id)?;
-		let stream_begin_packet = self.serializer.serialize(&stream_begin_payload, false, false)?;
+		let stream_begin_packet = self.send(stream_begin_message, outbound_timestamp, stream_id, false, false)?;
 
-		let start_payload = start_message.into_message_payload(outbound_timestamp, stream_id)?;
-		let start_packet = self.serializer.serialize(&start_payload, false, false)?;
+		let start_packet = self.send(start_message, outbound_timestamp, stream_id, false, false)?;
 
-		let data1_payload = data1_message.into_message_payload(outbound_timestamp, stream_id)?;
-		let data1_packet = self.serializer.serialize(&data1_payload, false, false)?;
+		let data1_packet = self.send(data1_message, outbound_timestamp, stream_id, false, false)?;
 
-		let data2_payload = data2_message.into_message_payload(outbound_timestamp, stream_id)?;
-		let data2_packet = self.serializer.serialize(&data2_payload, false, false)?;
+		let data2_packet = self.send(data2_message, outbound_timestamp, stream_id, false, false)?;
 
 		Ok(vec![
 			ServerSessionResult::OutboundResponse(reset_packet),
@@ -1201,9 +957,7 @@ impl ServerSession {
 			additional_arguments,
 		};
 
-		let payload = message.into_message_payload(outbound_timestamp, stream_id)?;
-		let packet = self.serializer.serialize(&payload, false, false)?;
-		Ok(packet)
+		self.send(message, outbound_timestamp, stream_id, false, false)
 	}
 
 	fn create_error_response(
@@ -1221,9 +975,7 @@ impl ServerSession {
 			additional_arguments,
 		};
 
-		let payload = message.into_message_payload(outbound_timestamp, stream_id)?;
-		let packet = self.serializer.serialize(&payload, false, false)?;
-		Ok(packet)
+		self.send(message, outbound_timestamp, stream_id, false, false)
 	}
 
 	fn create_error_packet(
@@ -1272,7 +1024,7 @@ mod clock_tests {
 			};
 			let payload = decoder.get_next_message(&packet.bytes).unwrap().unwrap();
 			assert_eq!(payload.timestamp.value, 0);
-			if let RtmpMessage::SetChunkSize { size } = payload.to_rtmp_message().unwrap() {
+			if let RtmpMessage::SetChunkSize { size } = payload.decode_for_test().unwrap() {
 				decoder.set_max_chunk_size(size as usize).unwrap();
 			}
 		}
@@ -1300,15 +1052,15 @@ mod ack_tests {
 	#[test]
 	fn maximal_window_acks_the_cumulative_count() {
 		let mut session = ServerSession::new(ServerSessionConfig::new()).unwrap().0;
-		session.peer_window_ack_size = Some(u32::MAX);
-		session.bytes_received = (1 << 32) + 5;
-		session.bytes_received_at_last_ack = 8;
+		session.connection.peer_window_ack_size = Some(u32::MAX);
+		session.connection.bytes_received = (1 << 32) + 5;
+		session.connection.bytes_received_at_last_ack = 8;
 		// Two bytes of an incomplete chunk header: no message, only the ack.
 		let results = session.handle_input(&[0x03, 0x00], Duration::ZERO).unwrap();
 		let [ServerSessionResult::OutboundResponse(packet)] = results.as_slice() else {
 			panic!("expected only an ack, got {results:?}");
 		};
-		assert_eq!(session.bytes_received_at_last_ack, (1 << 32) + 7);
+		assert_eq!(session.connection.bytes_received_at_last_ack, (1 << 32) + 7);
 		// The ack's 4-byte payload ends the packet and carries the cumulative count modulo 2^32:
 		// (2^32 + 5 + 2) mod 2^32.
 		assert!(packet.bytes.ends_with(&7u32.to_be_bytes()), "{:?}", packet.bytes);

@@ -70,7 +70,7 @@ fn sessions_discard_dense_script_data_without_materializing_values() {
 				peak <= 4 * length,
 				"listener allocated {peak} bytes for {length} input bytes"
 			);
-			let (mut client, _) = ClientSession::new(ClientSessionConfig::new()).unwrap();
+			let mut client = ClientSession::new(ClientSessionConfig::new());
 			let (_, peak) = measure(|| client.handle_input(&packet.bytes, Duration::ZERO).unwrap());
 			assert!(
 				peak <= 4 * length,
