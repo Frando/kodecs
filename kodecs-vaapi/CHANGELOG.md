@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Parses and writes H.264 with kodecs-h264 0.2, which is MIT OR Apache-2.0. The encoder's headers are unchanged byte for byte. The H.264 decoder drops its interlaced (field) reference handling: interlaced streams were already refused, and now fail at their SPS, as do streams outside progressive 8-bit 4:2:0 up to High profile and streams beyond their level's limits. A malformed NAL unit fails the access unit instead of silently ending it.
 - **Breaking:** `Image` is read-only (`AsRef` only); write through `ImageMut::create_uninitialized(&mut surface, format)` and finish with `put`. `Image::derive_from` borrows its surface mutably, since the view is the surface's own memory, and `Picture::derive_image` is gone.
 - **Breaking:** `encode::Config::gop` is a `NonZeroU32`, and `Encoder::new` refuses an odd or empty frame size.
 - Moved into [moq-dev/moq](https://github.com/moq-dev/moq) from [moq-dev/vaapi](https://github.com/moq-dev/vaapi), whose history covers 0.2.1 and earlier.
