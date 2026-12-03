@@ -155,17 +155,19 @@ jobs:
           tool: just@1.59.0,cargo-shear@1.14.1,cargo-sort@2.1.4
 
       # Windows has no Nix, so the release binary stands in for the flake's quest.
-      # A pin a bot bump of flake.lock left behind fails here instead of testing
-      # with a different quest than the merge queue. The checksum is the release
-      # asset's SHA256SUMS entry.
+      # The flake tracks quest's default branch, so flake.lock can sit on an
+      # untagged commit with no Windows asset; the step warns when the pinned
+      # release is not the locked rev instead of failing. The checksum is the
+      # release asset's SHA256SUMS entry.
       - name: Install quest
         env:
           QUEST_TAG: v0.33.0
-          QUEST_REV: 7f7bdef44108ff79d1d4b9e10804eb83a43ed44c
           QUEST_SHA256: 882cbddc9c929a8e319139a4de69fe0a861c0d44993d59f2a4253660e9bd6e1d
         run: |
-          jq -e --arg rev "$QUEST_REV" '.nodes.quest.locked.rev == $rev' flake.lock >/dev/null \
-            || { echo "::error::flake.lock's quest is not $QUEST_REV ($QUEST_TAG); update the pin in this step" >&2; exit 1; }
+          tag_rev=$(git ls-remote https://github.com/kixel-ai/quest "refs/tags/$QUEST_TAG" "refs/tags/$QUEST_TAG^{}" | tail -1 | cut -f1)
+          lock_rev=$(jq -r '.nodes[.nodes.root.inputs.quest].locked.rev' flake.lock)
+          [[ -n "$tag_rev" && "$tag_rev" == "$lock_rev" ]] \
+            || echo "::warning::Windows tests quest $QUEST_TAG ($tag_rev), but flake.lock locks $lock_rev; pin the release for it in this step"
           curl -fsSLo quest.zip "https://github.com/kixel-ai/quest/releases/download/$QUEST_TAG/quest-x86_64-pc-windows-msvc.zip"
           echo "$QUEST_SHA256  quest.zip" | sha256sum -c
           mkdir -p "$RUNNER_TEMP/quest"
