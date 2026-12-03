@@ -10,5 +10,7 @@ mod error;
 pub(crate) mod math;
 pub mod packet;
 pub(crate) mod range;
+mod silk;
+pub mod silk_only;
 
 pub use error::Error;

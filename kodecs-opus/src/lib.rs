@@ -22,6 +22,7 @@ pub use safe::Error;
 #[doc(hidden)]
 pub mod unstable {
 	pub use crate::safe::packet;
+	pub use crate::safe::silk_only::SilkOnlyDecoder;
 }
 pub use multistream::{Decoder, Mapping};
 
