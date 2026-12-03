@@ -17,7 +17,9 @@ still needs until [encoder](/quest/m1/opus-safe/encoder.md) finishes.
   (`src/opus_decoder.c`, `src/opus_multistream_decoder.c`,
   `src/opus_multistream.c`, `src/opus.c` soft-clipping, DTX 1-byte packet
   handling, and redundancy/hybrid switching) using owned `SilkDecoder` and
-  `CeltDecoder` fields instead of byte-offset allocations.
+  `CeltDecoder` fields instead of byte-offset allocations. Hybrid redundancy
+  shrinks the CELT layer's length, so give the safe CELT decoder a range decoder
+  over `len - redundancy_bytes`, as libopus shrinks `dec.storage`.
 - Wire `kodecs_opus::Decoder`, `kodecs_opus::Mapping`, and
   `kodecs_opus::packet` to the safe 1.6.1 implementation without changing the
   public API.

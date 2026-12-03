@@ -147,9 +147,10 @@ fn random_packets_match_libopus() {
 				let packet: Vec<u8> = if roll % 10 == 0 {
 					Vec::new()
 				} else {
-					// A CELT config (16 to 31) with either channel count and a single frame.
-					let toc = (16 + (roll >> 8) % 16) << 3 | ((roll >> 16) & 1) << 2;
-					let len = (roll >> 24) as usize % 200;
+					// A CELT config (16 to 31) with either channel count and any frame count code,
+					// mostly short but sometimes up to the largest frame.
+					let toc = ((16 + (roll >> 8) % 16) << 3) | (((roll >> 16) & 1) << 2) | ((roll >> 17) & 3);
+					let len = (roll >> 24) as usize % if roll >> 40 & 7 == 0 { 1276 } else { 200 };
 					std::iter::once(toc as u8)
 						.chain((0..len).map(|_| next() as u8))
 						.collect()

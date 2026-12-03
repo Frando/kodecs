@@ -37,8 +37,9 @@ impl Decoder {
 
 	/// Decode `packet` into interleaved `pcm`, returning the samples per channel written.
 	///
-	/// An empty `packet` was lost, and conceals as many samples as `pcm` holds. Packets
-	/// that are not CELT-only are [`Error::Unimplemented`].
+	/// An empty `packet` was lost, and conceals as many samples as `pcm` holds up to 120 ms,
+	/// which must be a multiple of 2.5 ms. Packets that are not CELT-only are
+	/// [`Error::Unimplemented`].
 	pub fn decode_float(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize, Error> {
 		let rate = self.rate as usize;
 		// Bounds the scratch libopus allocates, at 120 ms.

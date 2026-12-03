@@ -103,6 +103,8 @@ pub(super) fn iir(xy: &mut [f32], den: &[f32; super::LPC_ORDER], mem: &mut [f32;
 		xy[i + 3] = sum[3];
 		i += 4;
 	}
+	// libopus's remainder keeps the opposite sign convention for `y`; concealment lengths are
+	// multiples of 4, so it never runs, but it stays as written to match C on any length.
 	while i < n {
 		let mut sum = xy[i];
 		for j in 0..ORD {
