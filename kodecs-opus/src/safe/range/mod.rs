@@ -7,8 +7,11 @@ mod encoder;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use decoder::Decoder;
-pub(crate) use encoder::Encoder;
+#[allow(
+	unused_imports,
+	reason = "the staged range coder gains callers in the CELT and SILK ports"
+)]
+pub(crate) use {decoder::Decoder, encoder::Encoder};
 
 const SYMBOL_BITS: u32 = u8::BITS;
 const CODE_TOP: u32 = 1 << (u32::BITS - 1);
@@ -18,6 +21,7 @@ const CODE_EXTRA: u32 = (u32::BITS - 2) % SYMBOL_BITS + 1;
 const UINT_BITS: u32 = 8;
 const MAX_RAW_BITS: u32 = 25;
 
+/// Fractional bit counts are measured in units of one eighth of a bit.
 pub(crate) const BIT_RESOLUTION: u32 = 3;
 
 fn ilog(value: u32) -> u32 {

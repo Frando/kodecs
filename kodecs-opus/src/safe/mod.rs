@@ -1,7 +1,9 @@
 //! Scalar, non-ML Opus core, ported from libopus 1.6.1.
 #![forbid(unsafe_code)]
-// The staged core gains its first codec callers as the CELT and SILK ports land.
-#![allow(dead_code)]
+#![allow(
+	dead_code,
+	reason = "the staged core gains codec callers as the CELT and SILK ports land"
+)]
 
 mod config;
 mod error;
