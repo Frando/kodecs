@@ -42,9 +42,12 @@ fn main() {
 	}
 
 	// opus_compare is a program of its own; configure builds it with the library's flags.
+	let manifest = manifest_dir.join("opus_compare.manifest");
+	println!("cargo:rerun-if-changed={}", manifest.display());
 	let compare = target.program(
 		&inputs.unpacked("libopus-1.3.1").join("src/opus_compare.c"),
 		&out.join("opus-compare"),
+		&manifest,
 	);
 	println!("cargo:rustc-env=OPUS_COMPARE={}", compare.display());
 
@@ -236,7 +239,7 @@ impl Target {
 	}
 
 	/// Build the single C file `source` into a program of the same name under `out`.
-	fn program(&self, source: &Path, out: &Path) -> PathBuf {
+	fn program(&self, source: &Path, out: &Path, manifest: &Path) -> PathBuf {
 		let mut build = self.build(&out.join("obj"));
 		let objects = build.file(source).compile_intermediates();
 		let program = out
@@ -244,7 +247,10 @@ impl Target {
 			.with_extension(if self.windows { "exe" } else { "" });
 		let mut link = self.linker(&build);
 		if self.msvc {
-			link.arg("/NOLOGO").arg(format!("/OUT:{}", program.display()));
+			// opus_compare uses narrow argv and fopen, including for paths outside the system code page.
+			link.args(["/NOLOGO", "/MANIFEST:EMBED"])
+				.arg(format!("/MANIFESTINPUT:{}", manifest.display()))
+				.arg(format!("/OUT:{}", program.display()));
 		} else {
 			link.arg("-o").arg(&program);
 		}

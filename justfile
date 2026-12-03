@@ -8,7 +8,8 @@ default:
 
 # Download and unpack the hash-pinned inputs inputs.txt lists into the shared cache, skipping
 # any already there. Builds and tests read them offline, and fail without them.
-fetch:
+[positional-arguments]
+fetch manifest="inputs.txt":
 	#!/usr/bin/env bash
 	set -euo pipefail
 	# build.rs's cache_dir() computes the same path; on Windows it reads USERPROFILE.
@@ -32,7 +33,7 @@ fetch:
 		mv -T "$tmp/tree" "$cache/$sha256" 2> /dev/null || [[ -d $cache/$sha256 ]]
 		rm -rf "$tmp"
 		tmp=
-	done < inputs.txt
+	done < "$1"
 
 # Lint, format-check, and compile every crate.
 check: fetch
@@ -100,7 +101,19 @@ nvidia:
 # Cargo's after `--`, such as `just bench main -- -p kodecs-rtmp`.
 [positional-arguments]
 bench *args: fetch
-	nix develop .#bench --command swole bench "$@"
+	#!/usr/bin/env bash
+	set -euo pipefail
+	run=(nix develop .#bench --command swole bench)
+	if [[ -n ${1:-} && $1 != -* ]]; then
+		base=$(git rev-parse --verify --end-of-options "$1^{commit}")
+		if git cat-file -e "$base:inputs.txt" 2>/dev/null; then
+			git show "$base:inputs.txt" | just fetch /dev/stdin
+		elif git cat-file -e "$base:kodecs-opus-harness" 2>/dev/null; then
+			# Before inputs.txt the baseline loaded libopus from its Nix shell.
+			exec nix develop "git+file:.?rev=$base&shallow=1" --command "${run[@]}" "$@"
+		fi
+	fi
+	exec "${run[@]}" "$@"
 
 # Prove kodecs-h264-spike's parsers and kernel contracts with Verus, in the flake's .#verus
 # shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
