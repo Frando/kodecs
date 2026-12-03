@@ -468,26 +468,20 @@ impl H264 {
 			}
 
 			// The parser frames the unit as sent again, charging its whole Annex B length,
-			// padding and leading zeros included, against the SPS it refers to.
+			// padding and leading zeros included, against the SPS it refers to. A refused SPS or
+			// PPS evicts the stored set of its id, so the slices meant for its replacement fail.
 			let mut sent = &before[..before.len() - stream.len()];
-			let unit = match self.parser.next(&mut sent) {
-				Ok(unit) => unit.expect("the unit framed above"),
-				Err(e) => {
-					// The cached set under a rejected one's id would otherwise go on decoding
-					// the slices meant for its replacement, so every set goes: slices fail
-					// until the stream sends them again.
-					if matches!(nal.type_, NaluType::Sps | NaluType::Pps) {
-						self.parser = Parser::new(usize::MAX);
-					}
-					return Err(match e {
-						kodecs_h264::Error::Unsupported => anyhow!(
-							"{:?} NAL unit: {e}: only progressive 8-bit 4:2:0 up to High profile decodes",
-							nal.type_
-						),
-						e => anyhow!(e).context(format!("parse a {:?} NAL unit", nal.type_)),
-					});
-				}
-			};
+			let unit = self
+				.parser
+				.next(&mut sent)
+				.map_err(|e| match e {
+					kodecs_h264::Error::Unsupported => anyhow!(
+						"{:?} NAL unit: {e}: only progressive 8-bit 4:2:0 up to High profile decodes",
+						nal.type_
+					),
+					e => anyhow!(e).context(format!("parse a {:?} NAL unit", nal.type_)),
+				})?
+				.expect("the unit framed above");
 			let Unit::Slice(header) = unit else {
 				continue;
 			};
@@ -2636,7 +2630,7 @@ mod tests {
 		let refused = decoder.decode(&high422, 1).expect_err("a 4:2:2 SPS decodes");
 		assert!(format!("{refused:#}").contains("unsupported"), "{refused:#}");
 
-		// The 4:2:0 sets that shared the refused SPS's id are gone with it.
+		// The 4:2:0 SPS that shared the refused one's id is gone with it, so its slices fail.
 		let stale = decoder
 			.decode(&units[1], 2)
 			.expect_err("a slice decoded against a replaced SPS");
@@ -2644,6 +2638,33 @@ mod tests {
 
 		// Sending them again recovers.
 		decoder.decode(&units[0], 3).expect("decode the resent IDR");
+	}
+
+	#[test]
+	#[ignore = "requires a VA-API H.264 decoder, and ffmpeg with libx264"]
+	fn a_refused_pps_leaves_the_other_sets_usable() {
+		let stream = software_encode(Codec::H264, (320, 240), 4, false).expect("no ffmpeg that encodes H.264");
+		let units = split_access_units(Codec::H264, &stream);
+
+		let mut decoder = Decoder::new(Config::new()).expect("no VA-API H.264 decoder");
+		let mut decoded = decoder.decode(&units[0], 0).expect("decode the IDR");
+		// PPS 1 naming SPS 1, which the stream never sent: pic_parameter_set_id and
+		// seq_parameter_set_id are both ue(v) 1 (`010`), then the stop bit.
+		let refused = decoder
+			.decode(&[0, 0, 0, 1, 0x68, 0b0100_1010], 1)
+			.expect_err("a PPS naming a missing SPS decodes");
+		assert!(format!("{refused:#}").contains("Pps"), "{refused:#}");
+
+		// SPS 0 and PPS 0, sent only with the IDR, still decode the rest.
+		for (timestamp, unit) in (2..).zip(&units[1..]) {
+			decoded.extend(
+				decoder
+					.decode(unit, timestamp)
+					.expect("decode a picture after the refused PPS"),
+			);
+		}
+		decoded.extend(decoder.flush().expect("flush the decoder"));
+		assert_eq!(decoded.len(), units.len());
 	}
 
 	/// Runs ffmpeg with `args`, returning its standard output, or `None` when

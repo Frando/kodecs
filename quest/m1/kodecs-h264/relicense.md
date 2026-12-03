@@ -6,7 +6,7 @@ kodecs-h264 0.2 is MIT OR Apache-2.0, its public API the clean parsers, writer,
 and builders, with the cros-codecs-derived code deleted. moq-dev/moq's moq-mux
 and moq-video (NVENC, VA-API, and OpenH264 paths), which still depend on the
 published 0.1, move onto the published 0.2 and the kodecs-vaapi release built
-on it, and build and pass their tests there, in moq-dev/moq's own bump PR.
+on it (after 0.2.0), and build and pass their tests there, in moq-dev/moq's own bump PR.
 
 ## Plan
 
@@ -23,5 +23,5 @@ on it, and build and pass their tests there, in moq-dev/moq's own bump PR.
 
 ## Waiting
 
-- Maintainer (action): merge the release-plz PR that publishes kodecs-h264 0.2.0 and the kodecs-vaapi release depending on it; `cargo info kodecs-h264` shows 0.2.0 and `cargo info kodecs-vaapi` lists `kodecs-h264 ^0.2`
+- Maintainer (action): merge the release-plz PR that publishes the kodecs-vaapi release built on kodecs-h264 0.2 (kodecs-h264 0.2.1 is out, but kodecs-vaapi 0.2.0 still depends on 0.1); `cargo info kodecs-vaapi` lists `kodecs-h264 ^0.2`
 - moq-dev/moq: the bump PR, opened once both crates publish
