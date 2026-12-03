@@ -13,5 +13,9 @@ release = false
 
 # The maintainer publishes the first version before configuring trusted publishing.
 [[package]]
+name = "kodecs-srt"
+release = false
+
+[[package]]
 name = "kodecs-vaapi"
 release = false
