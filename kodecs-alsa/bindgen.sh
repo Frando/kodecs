@@ -7,7 +7,7 @@ symbols=$(rg -o --no-filename 'snd_[a-z0-9_]+\(' src --glob '!alsa.rs' | tr -d '
 bindgen "$header" --allowlist-function "($symbols)" --allowlist-var 'SND_(PCM|CTL)_NONBLOCK|SND_PCM_AUDIO_TSTAMP_TYPE_.*' \
     --allowlist-type snd_pcm_audio_tstamp_type_t --no-prepend-enum-name --dynamic-loading Symbols --dynamic-link-require-all --wrap-unsafe-ops \
     --no-layout-tests --no-doc-comments --blocklist-type 'timespec|pollfd|ssize_t' \
-    --raw-line 'use libc::{timespec, pollfd};' \
+    --raw-line 'use libc::pollfd; use crate::pcm::timestamp::Buffer as timespec;' \
     -- -I"$(dirname "$(dirname "$header")")" > src/alsa.rs
 # bindgen 0.72 emits the libloading 0.8 path bound. Pass its OsStr to 0.9.
 sed -i 's/Library::new(path)/Library::new(path.as_ref())/' src/alsa.rs

@@ -1,6 +1,9 @@
 //! PCM streams, parameter negotiation and timestamped status.
 use crate::alsa;
-use libc::{c_int, c_short, c_uint, pollfd, timespec};
+pub(crate) mod timestamp;
+pub use timestamp::Timestamp;
+
+use libc::{c_int, c_short, c_uint, pollfd};
 
 use core::ffi::CStr;
 
@@ -913,20 +916,17 @@ impl Status {
 	pub fn get_avail(&self) -> UFrames {
 		unsafe { crate::loaded().snd_pcm_status_get_avail(self.0) }
 	}
-	pub fn get_htstamp(&self) -> timespec {
-		let mut ts = unsafe { std::mem::zeroed() };
-		unsafe { crate::loaded().snd_pcm_status_get_htstamp(self.0, &mut ts) };
-		ts
+	/// Return the status timestamp on the configured clock.
+	pub fn get_htstamp(&self) -> Timestamp {
+		Timestamp::read(|out| unsafe { crate::loaded().snd_pcm_status_get_htstamp(self.0, out) })
 	}
-	pub fn get_trigger_htstamp(&self) -> timespec {
-		let mut ts = unsafe { std::mem::zeroed() };
-		unsafe { crate::loaded().snd_pcm_status_get_trigger_htstamp(self.0, &mut ts) };
-		ts
+	/// Return the stream trigger timestamp.
+	pub fn get_trigger_htstamp(&self) -> Timestamp {
+		Timestamp::read(|out| unsafe { crate::loaded().snd_pcm_status_get_trigger_htstamp(self.0, out) })
 	}
-	pub fn get_audio_htstamp(&self) -> timespec {
-		let mut ts = unsafe { std::mem::zeroed() };
-		unsafe { crate::loaded().snd_pcm_status_get_audio_htstamp(self.0, &mut ts) };
-		ts
+	/// Return the audio hardware timestamp.
+	pub fn get_audio_htstamp(&self) -> Timestamp {
+		Timestamp::read(|out| unsafe { crate::loaded().snd_pcm_status_get_audio_htstamp(self.0, out) })
 	}
 }
 /// Select the audio timestamp clock for a status query.
@@ -1003,6 +1003,12 @@ impl<S: IoFormat> IO<'_, S> {
 #[cfg(test)]
 pub(crate) fn test_null() {
 	use crate::poll::Descriptors;
+	use std::time::Duration;
+	fn monotonic() -> Duration {
+		let mut now = unsafe { std::mem::zeroed() };
+		assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) }, 0);
+		Duration::new(now.tv_sec.try_into().unwrap(), now.tv_nsec.try_into().unwrap())
+	}
 	for direction in [Direction::Playback, Direction::Capture] {
 		let mut pcm = PCM::open(c"null", direction, false).unwrap();
 		let hw = HwParams::any(&pcm).unwrap();
@@ -1035,13 +1041,19 @@ pub(crate) fn test_null() {
 			}
 			Direction::Capture => assert_eq!(io.readi(&mut samples).unwrap(), 64),
 		}
+		let before = monotonic();
 		let status = StatusBuilder::new()
 			.audio_htstamp_config(AudioTstampType::Compat, false)
 			.build(&pcm)
 			.unwrap();
 		assert_eq!(status.get_state(), State::Running);
-		assert!(status.get_htstamp().tv_sec > 0);
-		status.get_audio_htstamp();
+		let after = monotonic();
+		let now = status.get_htstamp();
+		assert!(now.tv_nsec < 1_000_000_000);
+		assert!((before..=after).contains(&Duration::new(now.tv_sec.try_into().unwrap(), now.tv_nsec)));
+		let trigger = status.get_trigger_htstamp();
+		assert!(trigger.tv_nsec < 1_000_000_000 && trigger <= now);
+		assert_eq!(status.get_audio_htstamp(), Timestamp { tv_sec: 0, tv_nsec: 0 });
 		pcm.drop().unwrap();
 	}
 	assert!(
