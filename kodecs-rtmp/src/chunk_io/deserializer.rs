@@ -213,6 +213,39 @@ impl ChunkDeserializer {
 		self.max_chunk_size
 	}
 
+	/// Panics if retained state escapes the limits that bound what a peer can make it hold.
+	#[cfg(any(test, feature = "fuzz"))]
+	pub(crate) fn assert_bounded(&self) {
+		assert!(
+			self.buffer.len() <= MAX_INPUT_BYTES,
+			"{} undecoded bytes",
+			self.buffer.len()
+		);
+		assert!(
+			self.previous_headers.len() <= MAX_CHUNK_STREAMS,
+			"{} chunk streams",
+			self.previous_headers.len()
+		);
+		let mut charged = 0;
+		for assembly in self.assemblies.values() {
+			assert!(
+				assembly.data.len() < assembly.length,
+				"a complete message stayed buffered"
+			);
+			assert!(
+				assembly.data.capacity() <= assembly.length,
+				"an assembly outgrew its charge"
+			);
+			charged += assembly.length;
+		}
+		assert_eq!(charged, self.assembly_bytes, "assemblies disagree with their charge");
+		assert!(
+			self.assembly_bytes <= MAX_ASSEMBLY_BYTES,
+			"{} assembly bytes",
+			self.assembly_bytes
+		);
+	}
+
 	/// Discard an aborted CSID's incomplete payload while retaining its header history.
 	///
 	/// Call it on an `Abort` message's chunk stream ID before decoding the next message, as
