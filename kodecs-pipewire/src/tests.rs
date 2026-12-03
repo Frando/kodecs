@@ -361,7 +361,10 @@ fn video_stream_negotiates_and_flows() {
 				let data = &mut buffer.datas_mut()[0];
 				let size = data.chunk().size() as usize;
 				let bytes = &data.data().expect("mapped buffer")[..size];
-				received.set(Some((size, bytes[0], bytes.iter().all(|&b| b == bytes[0]))));
+				// Keep the first frame while the clock waits for the enumerated formats.
+				if received.get().is_none() {
+					received.set(Some((size, bytes[0], bytes.iter().all(|&b| b == bytes[0]))));
+				}
 			}
 		})
 		.register()

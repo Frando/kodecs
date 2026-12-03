@@ -881,8 +881,6 @@ pub struct Symbols {
 	pub pw_thread_loop_lock: unsafe extern "C" fn(loop_: *mut pw_thread_loop),
 	pub pw_thread_loop_unlock: unsafe extern "C" fn(loop_: *mut pw_thread_loop),
 	pub pw_thread_loop_wait: unsafe extern "C" fn(loop_: *mut pw_thread_loop),
-	pub pw_thread_loop_timed_wait:
-		unsafe extern "C" fn(loop_: *mut pw_thread_loop, wait_max_sec: ::std::os::raw::c_int) -> ::std::os::raw::c_int,
 	pub pw_thread_loop_get_time:
 		unsafe extern "C" fn(loop_: *mut pw_thread_loop, abstime: *mut timespec, timeout: i64) -> ::std::os::raw::c_int,
 	pub pw_thread_loop_timed_wait_full:
@@ -958,7 +956,6 @@ impl Symbols {
 		let pw_thread_loop_lock = unsafe { __library.get(b"pw_thread_loop_lock\0") }.map(|sym| *sym)?;
 		let pw_thread_loop_unlock = unsafe { __library.get(b"pw_thread_loop_unlock\0") }.map(|sym| *sym)?;
 		let pw_thread_loop_wait = unsafe { __library.get(b"pw_thread_loop_wait\0") }.map(|sym| *sym)?;
-		let pw_thread_loop_timed_wait = unsafe { __library.get(b"pw_thread_loop_timed_wait\0") }.map(|sym| *sym)?;
 		let pw_thread_loop_get_time = unsafe { __library.get(b"pw_thread_loop_get_time\0") }.map(|sym| *sym)?;
 		let pw_thread_loop_timed_wait_full =
 			unsafe { __library.get(b"pw_thread_loop_timed_wait_full\0") }.map(|sym| *sym)?;
@@ -1020,7 +1017,6 @@ impl Symbols {
 			pw_thread_loop_lock,
 			pw_thread_loop_unlock,
 			pw_thread_loop_wait,
-			pw_thread_loop_timed_wait,
 			pw_thread_loop_get_time,
 			pw_thread_loop_timed_wait_full,
 			pw_thread_loop_signal,
@@ -1252,13 +1248,6 @@ impl Symbols {
 	}
 	pub unsafe fn pw_thread_loop_wait(&self, loop_: *mut pw_thread_loop) {
 		unsafe { (self.pw_thread_loop_wait)(loop_) }
-	}
-	pub unsafe fn pw_thread_loop_timed_wait(
-		&self,
-		loop_: *mut pw_thread_loop,
-		wait_max_sec: ::std::os::raw::c_int,
-	) -> ::std::os::raw::c_int {
-		unsafe { (self.pw_thread_loop_timed_wait)(loop_, wait_max_sec) }
 	}
 	pub unsafe fn pw_thread_loop_get_time(
 		&self,

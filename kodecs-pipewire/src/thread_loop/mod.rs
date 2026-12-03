@@ -79,16 +79,13 @@ impl ThreadLoop {
 		}
 	}
 
-	/// Release the lock and wait a maximum of `wait_max_sec` seconds
+	/// Release the lock and wait a maximum of `timeout`
 	/// until some thread calls [`signal()`](`Self::signal`) or time out
-	pub fn timed_wait(&self, wait_max_sec: std::time::Duration) {
-		unsafe {
-			let wait_max_sec: i32 = wait_max_sec
-				.as_secs()
-				.try_into()
-				.expect("Provided timeout does not fit in a i32");
-			crate::loaded().pw_thread_loop_timed_wait(self.as_raw_ptr(), wait_max_sec);
-		}
+	pub fn timed_wait(&self, timeout: std::time::Duration) -> Result<(), crate::Error> {
+		// `pw_thread_loop_timed_wait` takes whole seconds, so build the deadline in nanoseconds.
+		let nanos = i64::try_from(timeout.as_nanos()).expect("Provided timeout does not fit in an i64 of nanoseconds");
+		self.timed_wait_full(self.get_time(nanos)?);
+		Ok(())
 	}
 
 	/// Get a timespec suitable for [`timed_wait_full()`](`Self::timed_wait_full`)
