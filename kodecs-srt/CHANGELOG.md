@@ -1,0 +1,75 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0]
+
+First release: the live-mode parts of srt-protocol 0.4.4 that moq-dev/moq's `moq-srt`
+uses, hardened for untrusted input. Drivers supply `Instant::from_elapsed(duration)` from one monotonic origin.
+
+### Removed
+
+- Rendezvous, file-mode congestion control, packet filters, socket groups, and the URI,
+  bind, caller, and listener option builders. A peer asking for any of them is refused
+  with libsrt's reject reason.
+- The `drop_delay`, `nak_report`, and `min_version` options, which nothing read.
+
+### Fixed
+
+- Malformed packets, unknown extensions, and post-handshake SRT control packets no
+  longer panic.
+- Key material a listener can't use is refused with libsrt's reason instead of
+  panicking: keys sent to a listener without a passphrase, a response in place of a
+  request, or a key size other than the listener's own, which it now takes as libsrt
+  does.
+- Key refreshes reuse the connection's passphrase key rather than deriving it again.
+- An unknown handshake extension is skipped, and a zero command or an overrunning block
+  ends them, as libsrt does, rather than dropping the handshake.
+- A NAK naming a huge range costs no more than the send buffer, and one spanning half
+  the sequence space no longer puts unsent packets in the loss list.
+- A backwards drop request no longer panics, and drop requests and too-late drops work
+  across the sequence-number wrap.
+- A peer's maximum packet size below 76 bytes is refused instead of looping forever.
+- The listener answers inductions with keyed, stateless SYN cookies and expires sessions
+  that go silent, so unanswered handshakes hold no state.
+- Every access control answer ends its handshake: a conclusion without a handshake
+  request is refused as rogue rather than left pending, and a verdict arriving after its
+  address's session reopened no longer panics.
+- The receive buffer is one window, as in libsrt 1.5.6. A forward packet past it is
+  refused while buffered media drains, and closes an empty window when late drop is on.
+- A data packet larger than the negotiated MSS allows is refused before it is buffered.
+- A listener's handshake response advertises the latency both sides settle on, and times
+  the connection from the conclusion's arrival rather than access control's answer.
+- An empty stream id sends no SID extension.
+- Each listener session has its own socket id, so the listener's, which any induction
+  reveals, reaches no connection. A caller restarting from the same address replaces its
+  old session, and an ended session's conclusion can't reopen it while its cookie lasts.
+- On the peer idle timeout, or after a SHUTDOWN, a connection keeps releasing media it
+  already received, for up to twice the receive latency, instead of closing at once.
+- A sender keeps its last packet until it is acknowledged or the drain deadline passes,
+  resending it once when the data stream closes, and doesn't wake its pacing timer behind
+  a full flow window, which follows the receive space the peer's ACKs advertise.
+- Each slot rejects the key its latest refresh replaced. Older refreshes can still be accepted.
+- Loss and sender drop statistics count packets and bytes, not NAK ranges, and an ACK2
+  measures its RTT once.
+- Debug logs show media's time and length, not its bytes.
+- Latencies above the handshake's 65,535 ms and a zero peer idle timeout are refused.
+
+### Changed
+
+- `Connect::new` takes a `StreamId`, so a stream id over 512 bytes can't be sent.
+- `DuplexConnection::next_timer` takes whether the driver has room for released data, so
+  a driver waiting for that room isn't woken by the message it can't take yet.
+- `ConnInitSettings` is built with `TryFrom<SocketOptions>`, which validates the options.
+- A listener's `SessionId` carries a generation, so a late answer for an earlier handshake
+  from the same address is ignored.
+- An encrypted connection carries media one way, chosen by `KeySettings::direction`;
+  plaintext connections stay duplex. Packets are encrypted on their first send and
+  retransmitted as that ciphertext, and the connection closes before a key could repeat a
+  packet sequence number.
+- Local too-late drop is advertised on its own setting, and the sender drops late packets
+  only when the peer receives with too-late drop.
+- The peer idle timeout governs both the listener's route and the connection.
