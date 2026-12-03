@@ -175,6 +175,7 @@ the decoder's). By path:
 
 ## Reproducing
 
+Use the [original candidate checkout](https://github.com/moq-dev/kodecs/commit/d08c238243ce34ef931011f5c5f64b2d555bc913).
 Inside `nix develop`, which builds C libopus 1.3.1 and 1.6.1 without SIMD and fetches RFC
 8251's vectors:
 

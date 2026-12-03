@@ -228,6 +228,23 @@ fn patching_and_short_buffers_match_transpiled() {
 }
 
 #[test]
+fn icdf_assigns_division_remainder_to_the_first_symbol() {
+	const TABLE: [u8; 3] = [128, 100, 0];
+	let mut actual = [0; 4];
+	let mut expected = actual;
+	let mut ours = Encoder::new(&mut actual);
+	let mut theirs = reference_enc::ec_enc_init(&mut expected);
+	// A ternary symbol leaves a range that is not divisible by the table's total.
+	Operation::Interval { symbol: 1, total: 3 }.encode(&mut ours, &mut theirs);
+	ours.icdf(1, &TABLE, 7);
+	reference_enc::ec_enc_icdf(&mut theirs, 1, &TABLE, 7);
+	assert_eq!(ours.range(), theirs.rng);
+	let encoded = ours.finish().unwrap();
+	reference_enc::ec_enc_done(&mut theirs);
+	assert_eq!(encoded, &expected);
+}
+
+#[test]
 fn sixteen_bit_icdf_accepts_frequencies_above_a_byte() {
 	const TABLE: [u16; 3] = [800, 200, 0];
 	let mut buf = [0; 4];

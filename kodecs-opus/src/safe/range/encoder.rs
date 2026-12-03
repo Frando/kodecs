@@ -115,10 +115,18 @@ impl<'a> Encoder<'a> {
 	/// Encode from a descending inverse CDF ending in zero, in units of 2 to the power of `-bits`.
 	pub(crate) fn icdf(&mut self, index: usize, table: &[impl Copy + Into<u32>], bits: u32) {
 		assert!(bits < u32::BITS);
-		let total = 1 << bits;
-		let upper = total - table[index].into();
-		let lower = if index == 0 { 0 } else { total - table[index - 1].into() };
-		self.encode_bin(lower..upper, bits);
+		let unit = self.state.width >> bits;
+		assert_ne!(unit, 0, "table precision exceeds the coding interval");
+		let lower = table[index].into();
+		// Only symbol zero gets the remainder from dividing the range by the total.
+		if index == 0 {
+			self.state.width -= unit * lower;
+		} else {
+			let upper = table[index - 1].into();
+			self.value += self.state.width - unit * upper;
+			self.state.width = unit * (upper - lower);
+		}
+		self.normalize();
 	}
 
 	/// Encode a uniform integer below `total`.
