@@ -106,8 +106,8 @@ pub struct Config {
 	/// DRM render node to open (e.g. `/dev/dri/renderD128`).
 	///
 	/// `None`, the default, opens the first node whose driver can encode
-	/// [`codec`](Self::codec), and [`Encoder::config`] then names the node it
-	/// picked.
+	/// [`codec`](Self::codec) at this frame size, and [`Encoder::config`] then
+	/// names the node it picked.
 	pub device: Option<PathBuf>,
 	/// Color space written into the SPS, and the target of a conversion from RGB.
 	///
@@ -250,7 +250,7 @@ pub struct Encoder {
 }
 
 impl Encoder {
-	/// Opens [`Config::device`], or the first render node that encodes [`Config::codec`], and sets up an encode session for `config`.
+	/// Opens [`Config::device`], or the first render node that encodes [`Config::codec`] at the frame size, and sets up an encode session for `config`.
 	///
 	/// # Errors
 	///
