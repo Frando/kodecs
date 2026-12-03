@@ -11,11 +11,17 @@ PR lands.
 
 ## Plan
 
+- kodecs-vaapi moves to 0.2 in its own PR, which drops interlaced decode
+  (maintainer decision,
+  https://github.com/moq-dev/kodecs/pull/90#issuecomment-7369654057; rejected:
+  porting it in the relicense PR, teaching 0.2's parser field pictures). Until
+  then it stays on the published 0.1.
 - kodecs-vaapi's encoder maps directly onto `SpsBuilder`, `PpsBuilder`,
   `SliceHeaderBuilder`, and the writers. Its decoder (`decode.rs`,
   `codec/h264/dpb.rs`, `codec/h264/picture.rs`) uses the derived parser's
-  `Slice`, `Field`, `RefPicMarking`, `MaxLongTermFrameIdx`, `Profile`, and
-  `Level`, and decodes interlaced streams the 0.2 parser refuses.
+  `Slice`, `Field`, `RefPicMarking`, and `MaxLongTermFrameIdx`, which 0.2
+  replaces or drops, and decodes interlaced streams the 0.2 parser refuses.
+  `NaluType`, `Profile`, and `Level` stay enums in 0.2.
 - moq-mux reads catalog fields from interlaced SPSs: use `SpsMetadata`. Its MPEG-TS
   timing keeps an `Arc<Parser>` per stream for picture order counts, and its
   Annex B helpers use `BitReader::ebsp` and the lenient `unescape`.
@@ -24,9 +30,3 @@ PR lands.
   with `cargo clippy` and `cargo nextest` on moq-mux, moq-video (with
   `nvidia`), and the VA-API paths on Linux.
 
-## Waiting
-
-- Maintainer: kodecs-vaapi's H.264 decoder handles interlaced streams through kodecs-h264 0.1's derived parser, which kodecs-h264 0.2 deletes; 0.2 parses only progressive 8-bit 4:2:0 and returns `Unsupported` otherwise. How should kodecs-vaapi move to 0.2?
-  - Port it in its own PR and drop interlaced decode (Recommended) - one parser for every path, and the relicense lands now with kodecs-vaapi on the published 0.1 until then
-  - Port it in the relicense PR - kodecs-h264 0.2 and kodecs-vaapi move together, but a 4k-line decoder port joins a parser PR and holds it
-  - Extend 0.2's parser to field pictures first - keeps interlaced VA-API decode, but takes on field syntax the decoder's scope rules out

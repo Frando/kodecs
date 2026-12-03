@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   builders for them. Parsing covers progressive 8-bit 4:2:0 up to High profile, refuses
   input over its level's limits, and bounds raw NAL sizes; `SpsMetadata` reads catalog
   fields of any SPS. See [MIGRATE.md](MIGRATE.md).
+- `Profile` and `Level` name every value, with `Unknown` for the rest, and type the SPS's
+  `profile` and `level`. `Profile` adds the 4:4:4, scalable, multiview, and depth profiles.
 - Licensed MIT OR Apache-2.0, as the derived code is gone.
 
 ### Removed

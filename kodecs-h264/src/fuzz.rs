@@ -1,6 +1,6 @@
 //! The fuzz target's body, which the tests also run over the fixtures.
 
-use crate::{Nalu, NaluHeader, Parser, Sps, SpsMetadata, Unit, escape, unescape};
+use crate::{Nalu, NaluHeader, NaluType, Parser, Sps, SpsMetadata, Unit, escape, unescape};
 
 /// The raw NAL budget: larger than any level's, so the levels bound what parses.
 const MAX_BYTES: usize = 1 << 24;
@@ -16,9 +16,9 @@ pub fn stream(data: &[u8]) {
 			Ok(None) => break,
 			Err(_) => continue,
 		};
-		let mut raw = vec![nal.header.ref_idc << 5 | nal.header.unit_type];
+		let mut raw = vec![nal.header.ref_idc << 5 | nal.header.type_.value()];
 		raw.extend_from_slice(nal.payload);
-		if nal.header.unit_type == 7 {
+		if nal.header.type_ == NaluType::Sps {
 			let _ = SpsMetadata::parse(&raw, MAX_BYTES);
 		}
 		match parser.parse(&raw) {

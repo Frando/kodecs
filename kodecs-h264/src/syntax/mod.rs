@@ -17,13 +17,14 @@ mod sps;
 mod write;
 
 pub use bits::{BitReader, Error, escape, unescape};
-pub use nal::{Nalu, NaluHeader};
+pub use nal::{Nalu, NaluHeader, NaluType};
 pub use parser::{Parser, Unit};
 pub use pps::Pps;
 pub use scaling::Matrix;
 pub use slice::{Marking, Mmco, Modification, SliceHeader, SliceType, Weight, WeightTable};
 pub use sps::{
-	AspectRatio, Colour, Cpb, Crop, Hrd, Limits, PicOrderCnt, Restriction, Sps, SpsMetadata, Timing, VideoSignal, Vui,
+	AspectRatio, Colour, Cpb, Crop, Hrd, Level, Limits, PicOrderCnt, Profile, Restriction, Sps, SpsMetadata, Timing,
+	VideoSignal, Vui,
 };
 #[cfg(not(verus_keep_ghost))]
 pub use write::{PpsBuilder, SliceHeaderBuilder, SpsBuilder};

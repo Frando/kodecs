@@ -3,11 +3,11 @@
 //! only return what the parsers accept.
 
 use super::bits::{Error, escape};
-use super::nal::NaluHeader;
+use super::nal::{NaluHeader, NaluType};
 use super::pps::Pps;
 use super::scaling::Matrix;
 use super::slice::{Marking, Mmco, Modification, SliceHeader, SliceType, Weight, WeightTable};
-use super::sps::{Crop, Hrd, Limits, PicOrderCnt, Sps, Vui, chroma_format_present};
+use super::sps::{Crop, Hrd, Level, Limits, PicOrderCnt, Profile, Sps, Vui, chroma_format_present};
 
 /// The start code every written NAL unit begins with.
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
@@ -82,19 +82,20 @@ impl BitWriter {
 
 /// Appends a start code, the NAL header byte, and the escaped RBSP.
 fn nal(header: NaluHeader, rbsp: &[u8], out: &mut Vec<u8>) -> Result<(), Error> {
-	if header.ref_idc > 3 || header.unit_type > 31 {
+	let unit_type = header.type_.value();
+	if header.ref_idc > 3 || unit_type > 31 {
 		return Err(Error::Range);
 	}
 	out.extend_from_slice(&START_CODE);
-	out.push(header.ref_idc << 5 | header.unit_type);
+	out.push(header.ref_idc << 5 | unit_type);
 	escape(rbsp, out);
 	Ok(())
 }
 
 /// The header of a parameter set, which must be a reference (7.4.1).
-fn parameter_set(ref_idc: u8, unit_type: u8) -> Result<NaluHeader, Error> {
+fn parameter_set(ref_idc: u8, type_: NaluType) -> Result<NaluHeader, Error> {
 	match ref_idc {
-		1..=3 => Ok(NaluHeader { ref_idc, unit_type }),
+		1..=3 => Ok(NaluHeader { ref_idc, type_ }),
 		_ => Err(Error::Range),
 	}
 }
@@ -209,11 +210,11 @@ fn crop_units(samples: u32) -> Result<u32, Error> {
 
 fn sps_rbsp(sps: &Sps) -> Result<Vec<u8>, Error> {
 	let mut w = BitWriter::default();
-	w.bits(8, sps.profile_idc.into())?;
+	w.bits(8, sps.profile.value().into())?;
 	w.bits(8, sps.constraint_flags.into())?;
-	w.bits(8, sps.level_idc.into())?;
+	w.bits(8, sps.level.value().into())?;
 	w.ue(sps.id.into())?;
-	if chroma_format_present(sps.profile_idc) {
+	if chroma_format_present(sps.profile) {
 		// 4:2:0 (chroma_format_idc 1), 8-bit luma and chroma, no transform bypass.
 		w.ue(1)?;
 		w.ue(0)?;
@@ -266,7 +267,7 @@ fn sps_rbsp(sps: &Sps) -> Result<Vec<u8>, Error> {
 impl Sps {
 	/// Appends this SPS as an Annex B NAL unit with a nonzero `nal_ref_idc`.
 	pub fn write(&self, ref_idc: u8, out: &mut Vec<u8>) -> Result<(), Error> {
-		nal(parameter_set(ref_idc, 7)?, &sps_rbsp(self)?, out)
+		nal(parameter_set(ref_idc, NaluType::Sps)?, &sps_rbsp(self)?, out)
 	}
 }
 
@@ -304,7 +305,7 @@ fn pps_rbsp(pps: &Pps) -> Result<Vec<u8>, Error> {
 impl Pps {
 	/// Appends this PPS as an Annex B NAL unit with a nonzero `nal_ref_idc`.
 	pub fn write(&self, ref_idc: u8, out: &mut Vec<u8>) -> Result<(), Error> {
-		nal(parameter_set(ref_idc, 8)?, &pps_rbsp(self)?, out)
+		nal(parameter_set(ref_idc, NaluType::Pps)?, &pps_rbsp(self)?, out)
 	}
 }
 
@@ -405,9 +406,9 @@ fn marking(w: &mut BitWriter, marking: &Marking, idr: bool) -> Result<(), Error>
 
 /// Writes a slice header's syntax, returning it unpadded.
 fn slice_bits(header: &SliceHeader, nal: NaluHeader, sps: &Sps, pps: &Pps) -> Result<BitWriter, Error> {
-	let idr = match nal.unit_type {
-		1 => false,
-		5 => true,
+	let idr = match nal.type_ {
+		NaluType::Slice => false,
+		NaluType::SliceIdr => true,
 		_ => return Err(Error::Unsupported),
 	};
 	if header.pps_id != pps.id || pps.sps_id != sps.id || header.slice_type_raw % 5 != header.slice_type as u8 {
@@ -517,12 +518,12 @@ pub struct SpsBuilder {
 impl SpsBuilder {
 	/// An SPS with id 0, 4-bit `frame_num` and POC LSBs, one reference frame, direct 8x8
 	/// inference, and no VUI.
-	pub fn new(profile_idc: u8, level_idc: u8) -> Self {
+	pub fn new(profile: Profile, level: Level) -> Self {
 		Self {
 			sps: Sps {
-				profile_idc,
+				profile,
 				constraint_flags: 0,
-				level_idc,
+				level,
 				limits: Limits {
 					max_fs: 0,
 					max_dpb_mbs: 0,
@@ -765,8 +766,8 @@ impl<'a> SliceHeaderBuilder<'a> {
 	/// it reports.
 	pub fn build(mut self, nal: NaluHeader) -> Result<SliceHeader, Error> {
 		if self.header.marking.is_none() && nal.ref_idc != 0 {
-			self.header.marking = Some(match nal.unit_type {
-				5 => Marking::Idr(false, false),
+			self.header.marking = Some(match nal.type_ {
+				NaluType::SliceIdr => Marking::Idr(false, false),
 				_ => Marking::Sliding,
 			});
 		}
@@ -816,7 +817,7 @@ mod tests {
 	/// The encoder's usual stream: an IDR and a P slice of a cropped 1080p Main profile SPS.
 	#[test]
 	fn builds_parameter_sets_and_slices() {
-		let sps = SpsBuilder::new(77, 40)
+		let sps = SpsBuilder::new(Profile::Main, Level::L4)
 			.resolution(1920, 1080)
 			.log2_max_frame_num(8)
 			.pic_order_cnt(PicOrderCnt::Lsb { log2_max_lsb: 9 })
@@ -831,7 +832,7 @@ mod tests {
 			.unwrap();
 		let idr = NaluHeader {
 			ref_idc: 3,
-			unit_type: 5,
+			type_: NaluType::SliceIdr,
 		};
 		let header = SliceHeaderBuilder::new(&sps, &pps, SliceType::I)
 			.idr_pic_id(1)
@@ -840,7 +841,7 @@ mod tests {
 		assert_eq!(header.marking, Some(Marking::Idr(false, false)));
 		let p = NaluHeader {
 			ref_idc: 1,
-			unit_type: 1,
+			type_: NaluType::Slice,
 		};
 		let header = SliceHeaderBuilder::new(&sps, &pps, SliceType::P)
 			.frame_num(1)
@@ -858,16 +859,27 @@ mod tests {
 	#[test]
 	fn builders_refuse_invalid_values() {
 		// Without a resolution.
-		assert_eq!(SpsBuilder::new(77, 40).build(), Err(Error::Range));
-		assert_eq!(SpsBuilder::new(77, 40).resolution(641, 480).build(), Err(Error::Range));
-		assert_eq!(SpsBuilder::new(77, 7).resolution(640, 480).build(), Err(Error::Range));
-		let sps = SpsBuilder::new(66, 30).resolution(640, 480).build().unwrap();
+		assert_eq!(SpsBuilder::new(Profile::Main, Level::L4).build(), Err(Error::Range));
+		assert_eq!(
+			SpsBuilder::new(Profile::Main, Level::L4).resolution(641, 480).build(),
+			Err(Error::Range)
+		);
+		assert_eq!(
+			SpsBuilder::new(Profile::Main, Level::Unknown(7))
+				.resolution(640, 480)
+				.build(),
+			Err(Error::Range)
+		);
+		let sps = SpsBuilder::new(Profile::Baseline, Level::L3)
+			.resolution(640, 480)
+			.build()
+			.unwrap();
 		assert_eq!(PpsBuilder::new(&sps).pic_init_qp(52).build(), Err(Error::Range));
 		let pps = PpsBuilder::new(&sps).build().unwrap();
 		// An IDR without its idr_pic_id.
 		let idr = NaluHeader {
 			ref_idc: 3,
-			unit_type: 5,
+			type_: NaluType::SliceIdr,
 		};
 		assert_eq!(
 			SliceHeaderBuilder::new(&sps, &pps, SliceType::I).build(idr),
@@ -876,7 +888,7 @@ mod tests {
 		// frame_num past MaxFrameNum.
 		let p = NaluHeader {
 			ref_idc: 1,
-			unit_type: 1,
+			type_: NaluType::Slice,
 		};
 		let header = SliceHeaderBuilder::new(&sps, &pps, SliceType::P).frame_num(16);
 		assert_eq!(header.build(p), Err(Error::Range));

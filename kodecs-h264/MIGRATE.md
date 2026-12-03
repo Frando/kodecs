@@ -43,9 +43,10 @@ without a start code is `Ok(None)`. The `Result` alias is gone.
 - `Nalu::new(nal, max_bytes)` and `Nalu::next(&mut remaining, max_bytes)`
   replace the `Cursor`-based framing. A budget error discards the remaining
   Annex B input without searching it.
-- `NaluHeader { ref_idc, unit_type }` holds the type as its `u8`.
-  `NaluType`, its `From<u8>` and `is_slice`, and `NaluHeader::len` (always 1)
-  are gone.
+- `NaluHeader { ref_idc, type_ }` keeps its fields. `NaluType` keeps its
+  variants, `new`, and `value`. Its `From<u8>`, `is_slice`, and
+  `NaluHeader::{new, idr_pic_flag, is_end, len}` are gone. `Unit::Other`
+  carries the `NaluType`.
 
 ### Fields
 
@@ -56,7 +57,7 @@ without a start code is `Ok(None)`. The `Result` alias is gone.
 | `pic_width_in_mbs_minus1`, `pic_height_in_map_units_minus1` | `width_mbs`, `height_mbs` |
 | `log2_max_frame_num_minus4`, `log2_max_pic_order_cnt_lsb_minus4` | `log2_max_frame_num`, `PicOrderCnt::Lsb { log2_max_lsb }` |
 | `pic_order_cnt_type` and its fields | `pic_order_cnt: PicOrderCnt` |
-| `Profile`, `Level` | `profile_idc`, `level_idc`, and `Limits::new` for the level's limits |
+| `profile_idc: u8`, `level_idc: u8`, `Sps::level()` | `profile: Profile`, `level: Level`, and `Limits::new(profile, constraint_set3, level)` for the level's limits |
 | `*_flag` booleans | the name without `_flag`, such as `entropy_coding_mode` |
 | `vui_parameters_present_flag` and `vui_parameters` | `vui: Option<Vui>`, whose parts are each an `Option` |
 | `Pps::sps` | `Pps::sps_id`, looked up with `Parser::sps` |
@@ -71,6 +72,16 @@ gone, as are the slice header's `n_emulation_prevention_bytes`,
 `RefPicListModification::abs_diff_view_idx_minus1` (MVC) was never parsed or
 written and is gone.
 
+### Profiles and levels
+
+`Profile` and `Level` hold every value: `Profile::new(profile_idc)` and
+`Level::new(level_idc)` return `Unknown(value)` for a value no other variant
+names, where `TryFrom<u8>` refused it, and `value()` replaces `as u8`.
+`Profile` adds `High444P`, `Cavlc444Intra`, and the scalable, multiview, MFC,
+and depth profiles. `Level::L2_0` is now `L2`. `Level` no longer derives
+`Default`, `PartialOrd`, or `Ord`; compare `Limits` instead. `Limits::new`
+returns `Range` for an unknown level.
+
 ### Writing
 
 - `Sps::write(ref_idc, &mut out)` and `Pps::write(ref_idc, &mut out)` append
@@ -80,8 +91,9 @@ written and is gone.
   both parameter sets, and returns the padding bit count as before. A header
   ending in two zero bytes gets no trailing emulation prevention byte, since
   the slice data decides whether one is needed.
-- `SpsBuilder::new(profile_idc, level_idc)` requires `resolution(width,
-  height)` and sets `id`, `constraint_flags`, `log2_max_frame_num`,
+- `SpsBuilder::new(profile, level)` replaces the `profile_idc` and
+  `level_idc` setters. The builder requires `resolution(width, height)` and
+  sets `id`, `constraint_flags`, `log2_max_frame_num`,
   `pic_order_cnt`, `max_num_ref_frames`, `direct_8x8_inference`, and `vui`.
   `PpsBuilder::new(&sps)` sets `id`, `entropy_coding_mode`,
   `num_ref_idx_l0_default_active`, `pic_init_qp`,

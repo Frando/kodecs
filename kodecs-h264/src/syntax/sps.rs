@@ -5,6 +5,7 @@
 use vstd::prelude::*;
 
 use super::bits::{BitReader, Error};
+use super::nal::NaluType;
 use super::scaling::{self, Matrix};
 
 /// The largest `MaxFS`, in macroblocks, of any level (6 to 6.2).
@@ -38,42 +39,240 @@ impl Limits {
 }
 }
 
+/// `profile_idc` (Annex A, G, H, and I).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Profile {
+	/// Baseline, 66, which Constrained Baseline shares.
+	Baseline,
+	/// Main, 77.
+	Main,
+	/// Extended, 88.
+	Extended,
+	/// High, 100.
+	High,
+	/// High 10, 110.
+	High10,
+	/// High 4:2:2, 122.
+	High422P,
+	/// High 4:4:4 Predictive, 244.
+	High444P,
+	/// CAVLC 4:4:4 Intra, 44.
+	Cavlc444Intra,
+	/// Scalable Baseline, 83.
+	ScalableBaseline,
+	/// Scalable High, 86.
+	ScalableHigh,
+	/// Multiview High, 118.
+	MultiviewHigh,
+	/// Stereo High, 128.
+	StereoHigh,
+	/// MFC High, 134.
+	MfcHigh,
+	/// MFC Depth High, 135.
+	MfcDepthHigh,
+	/// Multiview Depth High, 138.
+	MultiviewDepthHigh,
+	/// Enhanced Multiview Depth High, 139.
+	EnhancedMultiviewDepthHigh,
+	/// A value no other variant names.
+	Unknown(u8),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Profile {
+	/// The profile `profile_idc` names.
+	pub fn new(profile_idc: u8) -> Self {
+		match profile_idc {
+			66 => Self::Baseline,
+			77 => Self::Main,
+			88 => Self::Extended,
+			100 => Self::High,
+			110 => Self::High10,
+			122 => Self::High422P,
+			244 => Self::High444P,
+			44 => Self::Cavlc444Intra,
+			83 => Self::ScalableBaseline,
+			86 => Self::ScalableHigh,
+			118 => Self::MultiviewHigh,
+			128 => Self::StereoHigh,
+			134 => Self::MfcHigh,
+			135 => Self::MfcDepthHigh,
+			138 => Self::MultiviewDepthHigh,
+			139 => Self::EnhancedMultiviewDepthHigh,
+			other => Self::Unknown(other),
+		}
+	}
+
+	/// The `profile_idc` value.
+	pub fn value(self) -> u8 {
+		match self {
+			Self::Baseline => 66,
+			Self::Main => 77,
+			Self::Extended => 88,
+			Self::High => 100,
+			Self::High10 => 110,
+			Self::High422P => 122,
+			Self::High444P => 244,
+			Self::Cavlc444Intra => 44,
+			Self::ScalableBaseline => 83,
+			Self::ScalableHigh => 86,
+			Self::MultiviewHigh => 118,
+			Self::StereoHigh => 128,
+			Self::MfcHigh => 134,
+			Self::MfcDepthHigh => 135,
+			Self::MultiviewDepthHigh => 138,
+			Self::EnhancedMultiviewDepthHigh => 139,
+			Self::Unknown(value) => value,
+		}
+	}
+}
+
+/// `level_idc` (Table A-1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Level {
+	/// Level 1b as the High profiles code it, 9. Baseline, Main, and Extended code 1b as
+	/// [`Level::L1_1`] with `constraint_set3_flag` (A.3.1).
+	L1B,
+	/// Level 1.
+	L1,
+	/// Level 1.1, or 1b in Baseline, Main, and Extended with `constraint_set3_flag`.
+	L1_1,
+	/// Level 1.2.
+	L1_2,
+	/// Level 1.3.
+	L1_3,
+	/// Level 2.
+	L2,
+	/// Level 2.1.
+	L2_1,
+	/// Level 2.2.
+	L2_2,
+	/// Level 3.
+	L3,
+	/// Level 3.1.
+	L3_1,
+	/// Level 3.2.
+	L3_2,
+	/// Level 4.
+	L4,
+	/// Level 4.1.
+	L4_1,
+	/// Level 4.2.
+	L4_2,
+	/// Level 5.
+	L5,
+	/// Level 5.1.
+	L5_1,
+	/// Level 5.2.
+	L5_2,
+	/// Level 6.
+	L6,
+	/// Level 6.1.
+	L6_1,
+	/// Level 6.2.
+	L6_2,
+	/// A value no other variant names.
+	Unknown(u8),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Level {
+	/// The level `level_idc` names.
+	pub fn new(level_idc: u8) -> Self {
+		match level_idc {
+			9 => Self::L1B,
+			10 => Self::L1,
+			11 => Self::L1_1,
+			12 => Self::L1_2,
+			13 => Self::L1_3,
+			20 => Self::L2,
+			21 => Self::L2_1,
+			22 => Self::L2_2,
+			30 => Self::L3,
+			31 => Self::L3_1,
+			32 => Self::L3_2,
+			40 => Self::L4,
+			41 => Self::L4_1,
+			42 => Self::L4_2,
+			50 => Self::L5,
+			51 => Self::L5_1,
+			52 => Self::L5_2,
+			60 => Self::L6,
+			61 => Self::L6_1,
+			62 => Self::L6_2,
+			other => Self::Unknown(other),
+		}
+	}
+
+	/// The `level_idc` value.
+	pub fn value(self) -> u8 {
+		match self {
+			Self::L1B => 9,
+			Self::L1 => 10,
+			Self::L1_1 => 11,
+			Self::L1_2 => 12,
+			Self::L1_3 => 13,
+			Self::L2 => 20,
+			Self::L2_1 => 21,
+			Self::L2_2 => 22,
+			Self::L3 => 30,
+			Self::L3_1 => 31,
+			Self::L3_2 => 32,
+			Self::L4 => 40,
+			Self::L4_1 => 41,
+			Self::L4_2 => 42,
+			Self::L5 => 50,
+			Self::L5_1 => 51,
+			Self::L5_2 => 52,
+			Self::L6 => 60,
+			Self::L6_1 => 61,
+			Self::L6_2 => 62,
+			Self::Unknown(value) => value,
+		}
+	}
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Limits {
-	/// The limits of `level_idc`, which for 11 depends on the profile (level 1b, A.3.1).
+	/// The limits of `level`, which for [`Level::L1_1`] depends on the profile (level 1b, A.3.1).
+	/// An unknown level, or [`Level::L1B`] in a profile that codes 1b otherwise, is `Range`.
 	#[cfg_attr(verus_keep_ghost, verus_spec(r =>
 		ensures
 			r matches Ok(l) ==> l.wf(),
 	))]
-	pub fn new(profile_idc: u8, constraint_set3: bool, level_idc: u8) -> Result<Limits, Error> {
-		let level_1b_uses_constraint = matches!(profile_idc, 66 | 77 | 88);
-		let (max_fs, max_dpb_mbs, max_cpb): (u32, u32, usize) = match level_idc {
-			9 if !level_1b_uses_constraint => (99, 396, 350),
-			10 => (99, 396, 175),
-			11 if constraint_set3 && level_1b_uses_constraint => (99, 396, 350),
-			11 => (396, 900, 500),
-			12 => (396, 2376, 1000),
-			13 | 20 => (396, 2376, 2000),
-			21 => (792, 4752, 4000),
-			22 => (1620, 8100, 4000),
-			30 => (1620, 8100, 10000),
-			31 => (3600, 18000, 14000),
-			32 => (5120, 20480, 20000),
-			40 => (8192, 32768, 25000),
-			41 => (8192, 32768, 62500),
-			42 => (8704, 34816, 62500),
-			50 => (22080, 110400, 135000),
-			51 | 52 => (36864, 184320, 240000),
-			60 => (139264, 696320, 240000),
-			61 => (139264, 696320, 480000),
-			62 => (139264, 696320, 800000),
+	pub fn new(profile: Profile, constraint_set3: bool, level: Level) -> Result<Limits, Error> {
+		let level_1b_uses_constraint = matches!(profile, Profile::Baseline | Profile::Main | Profile::Extended);
+		let (max_fs, max_dpb_mbs, max_cpb): (u32, u32, usize) = match level {
+			Level::L1B if !level_1b_uses_constraint => (99, 396, 350),
+			Level::L1 => (99, 396, 175),
+			Level::L1_1 if constraint_set3 && level_1b_uses_constraint => (99, 396, 350),
+			Level::L1_1 => (396, 900, 500),
+			Level::L1_2 => (396, 2376, 1000),
+			Level::L1_3 | Level::L2 => (396, 2376, 2000),
+			Level::L2_1 => (792, 4752, 4000),
+			Level::L2_2 => (1620, 8100, 4000),
+			Level::L3 => (1620, 8100, 10000),
+			Level::L3_1 => (3600, 18000, 14000),
+			Level::L3_2 => (5120, 20480, 20000),
+			Level::L4 => (8192, 32768, 25000),
+			Level::L4_1 => (8192, 32768, 62500),
+			Level::L4_2 => (8704, 34816, 62500),
+			Level::L5 => (22080, 110400, 135000),
+			Level::L5_1 | Level::L5_2 => (36864, 184320, 240000),
+			Level::L6 => (139264, 696320, 240000),
+			Level::L6_1 => (139264, 696320, 480000),
+			Level::L6_2 => (139264, 696320, 800000),
 			_ => return Err(Error::Range),
 		};
 		// cpbBrNalFactor in bits. Divide the product to retain the half byte per High unit.
-		let factor = match profile_idc {
-			66 | 77 | 88 => 1200,
-			110 => 3600,
-			44 | 122 | 244 => 4800,
+		let factor = match profile {
+			Profile::Baseline | Profile::Main | Profile::Extended => 1200,
+			Profile::High10 => 3600,
+			Profile::Cavlc444Intra | Profile::High422P | Profile::High444P => 4800,
 			_ => 1500,
 		};
 		Ok(Limits {
@@ -471,12 +670,12 @@ fn crop_axis(first: u32, last: u32, unit: u32, extent: u32) -> Result<(u32, u32)
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpsMetadata {
-	/// AVC profile, constraint flags and level from the SPS header.
-	pub profile_idc: u8,
+	/// `profile_idc`.
+	pub profile: Profile,
 	/// Constraint flags in bits 7 through 2.
 	pub constraint_flags: u8,
-	/// AVC level indication.
-	pub level_idc: u8,
+	/// `level_idc`.
+	pub level: Level,
 	/// Sequence parameter set ID.
 	pub id: u8,
 	/// Width after cropping, in luma samples.
@@ -498,7 +697,7 @@ impl SpsMetadata {
 	/// Reads catalog fields independently of decoder admission, retaining them on a VUI error.
 	pub fn parse(nal: &[u8], max_bytes: usize) -> Result<Self, Error> {
 		let unit = super::nal::Nalu::new(nal, max_bytes)?;
-		if unit.header.unit_type != 7 {
+		if unit.header.type_ != NaluType::Sps {
 			return Err(Error::Range);
 		}
 		let (rbsp, status) = super::bits::unescape_prefix(unit.payload);
@@ -511,8 +710,8 @@ impl SpsMetadata {
 			// With a damaged tail, the prefix ends on data rather than a known stop bit.
 			Err(err) => (BitReader::new(&rbsp)?, Err(err)),
 		};
-		let (profile_idc, constraint_flags, level_idc) = profile(&mut r)?;
-		let sps = Prefix::parse(&mut r, profile_idc, false)?;
+		let (profile, constraint_flags, level) = profile_level(&mut r)?;
+		let sps = Prefix::parse(&mut r, profile, false)?;
 		let vui = match (r.flag(), tail) {
 			(Ok(present), Ok(())) => Vui::optional(&mut r, present),
 			(Err(err), _) | (_, Err(err)) => Err(err),
@@ -524,9 +723,9 @@ impl SpsMetadata {
 			height -= crop.top + crop.bottom;
 		}
 		Ok(Self {
-			profile_idc,
+			profile,
 			constraint_flags,
-			level_idc,
+			level,
 			id: sps.id,
 			width,
 			height,
@@ -543,11 +742,11 @@ impl SpsMetadata {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sps {
 	/// `profile_idc`.
-	pub profile_idc: u8,
+	pub profile: Profile,
 	/// `constraint_set0_flag` to `constraint_set5_flag` in bits 7 to 2, and `reserved_zero_2bits`.
 	pub constraint_flags: u8,
 	/// `level_idc`.
-	pub level_idc: u8,
+	pub level: Level,
 	/// The level's limits.
 	pub limits: Limits,
 	/// `seq_parameter_set_id`, up to 31.
@@ -638,7 +837,7 @@ impl Sps {
 	#[cfg_attr(verus_keep_ghost, verus_spec(res => ensures res matches Ok(sps) ==> sps.wf(),))]
 	pub fn parse(nal: &[u8], max_bytes: usize) -> Result<Self, Error> {
 		let unit = super::nal::Nalu::new(nal, max_bytes)?;
-		if unit.header.unit_type != 7 {
+		if unit.header.type_ != NaluType::Sps {
 			return Err(Error::Range);
 		}
 		let rbsp = super::bits::unescape(unit.payload, max_bytes)?;
@@ -652,9 +851,9 @@ impl Sps {
 	))]
 	pub(super) fn from_rbsp(rbsp: &[u8]) -> Result<Sps, Error> {
 		let mut reader = BitReader::rbsp(rbsp, false)?;
-		let (profile_idc, constraint_flags, level_idc) = profile(&mut reader)?;
-		let limits = Limits::new(profile_idc, constraint_flags & 0x10 != 0, level_idc)?;
-		let p = Prefix::parse(&mut reader, profile_idc, true)?;
+		let (profile, constraint_flags, level) = profile_level(&mut reader)?;
+		let limits = Limits::new(profile, constraint_flags & 0x10 != 0, level)?;
+		let p = Prefix::parse(&mut reader, profile, true)?;
 		let width_mbs = p.width_mbs;
 		let height_mbs = p.height_mbs;
 		proof! {
@@ -709,9 +908,9 @@ impl Sps {
 			}
 		}
 		Ok(Self {
-			profile_idc,
+			profile,
 			constraint_flags,
-			level_idc,
+			level,
 			limits,
 			id: p.id,
 			scaling: p.scaling,
@@ -732,30 +931,33 @@ impl Sps {
 /// Codec identification precedes all profile-dependent SPS syntax (7.3.2.1.1).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(requires old(r).wf(), ensures final(r).wf(),))]
-fn profile(r: &mut BitReader) -> Result<(u8, u8, u8), Error> {
-	let profile_idc = r.read_bits(8)? as u8;
+fn profile_level(r: &mut BitReader) -> Result<(Profile, u8, Level), Error> {
+	let profile = Profile::new(r.read_bits(8)? as u8);
 	let constraint_flags = r.read_bits(8)? as u8;
-	let level_idc = r.read_bits(8)? as u8;
-	Ok((profile_idc, constraint_flags, level_idc))
+	let level = Level::new(r.read_bits(8)? as u8);
+	Ok((profile, constraint_flags, level))
 }
 
-/// Whether `profile_idc` brings `chroma_format_idc`, the bit depths, and the scaling matrix
+/// Whether `profile` brings `chroma_format_idc`, the bit depths, and the scaling matrix
 /// (7.3.2.1.1).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) fn chroma_format_present(profile_idc: u8) -> bool {
-	profile_idc == 100
-		|| profile_idc == 110
-		|| profile_idc == 122
-		|| profile_idc == 244
-		|| profile_idc == 44
-		|| profile_idc == 83
-		|| profile_idc == 86
-		|| profile_idc == 118
-		|| profile_idc == 128
-		|| profile_idc == 138
-		|| profile_idc == 139
-		|| profile_idc == 134
-		|| profile_idc == 135
+pub(super) fn chroma_format_present(profile: Profile) -> bool {
+	matches!(
+		profile,
+		Profile::High
+			| Profile::High10
+			| Profile::High422P
+			| Profile::High444P
+			| Profile::Cavlc444Intra
+			| Profile::ScalableBaseline
+			| Profile::ScalableHigh
+			| Profile::MultiviewHigh
+			| Profile::StereoHigh
+			| Profile::MultiviewDepthHigh
+			| Profile::EnhancedMultiviewDepthHigh
+			| Profile::MfcHigh
+			| Profile::MfcDepthHigh
+	)
 }
 
 /// Fields before the VUI, prior to profile and level admission.
@@ -793,12 +995,12 @@ impl Prefix {
 	#[cfg_attr(verus_keep_ghost, verus_spec(res => requires old(r).wf(), ensures
 		final(r).wf(), res matches Ok(s) ==> s.wf(),
 	))]
-	fn parse(r: &mut BitReader, profile_idc: u8, decoder: bool) -> Result<Self, Error> {
+	fn parse(r: &mut BitReader, profile: Profile, decoder: bool) -> Result<Self, Error> {
 		let id = r.read_ue_max(31)? as u8;
 
 		let mut scaling = None;
 		let mut chroma_array_type = 1;
-		if chroma_format_present(profile_idc) {
+		if chroma_format_present(profile) {
 			let chroma_format_idc = r.read_ue_max(3)?;
 			if decoder && chroma_format_idc != 1 {
 				return Err(Error::Unsupported);
