@@ -304,9 +304,8 @@ impl Encoder {
 			anyhow::bail!("a {width}x{height} frame, which 4:2:0 chroma needs nonzero and even");
 		}
 		// libva reads a zero ceiling as unset, so 0..=0 would lift the ceiling.
-		// Only the bounds are read: `is_empty` would also refuse an exhausted range.
-		let (min_qp, max_qp) = (*config.qp.start(), *config.qp.end());
-		if min_qp > max_qp || !(1..=MAX_QP).contains(&max_qp) {
+		// `is_empty` also refuses an exhausted range, whose bounds are unspecified.
+		if config.qp.is_empty() || !(1..=MAX_QP).contains(config.qp.end()) {
 			anyhow::bail!(
 				"a QP range of {:?}, which needs a floor at or below a ceiling of 1 to {MAX_QP}",
 				config.qp
