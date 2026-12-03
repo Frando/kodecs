@@ -49,8 +49,6 @@ pub(super) struct Decoder {
 	/// NoRaslOutputFlag of the last IRAP picture, which decides whether the
 	/// RASL pictures after it can be decoded at all.
 	irap_no_rasl_output_flag: bool,
-	/// The header a dependent slice segment inherits.
-	last_independent_slice_header: Option<SliceHeader>,
 	/// VA state for the active sequence, rebuilt when the SPS changes something
 	/// the config, context, or surface pool depends on.
 	pub(super) sequence: Option<Sequence>,
@@ -163,7 +161,6 @@ impl Decoder {
 			first_picture_in_bitstream: true,
 			first_picture_after_eos: true,
 			irap_no_rasl_output_flag: false,
-			last_independent_slice_header: None,
 			sequence: None,
 			ready: Vec::new(),
 			display,
@@ -172,7 +169,8 @@ impl Decoder {
 
 	/// Decodes one access unit into the ready queue, returning how many NAL units it held.
 	pub(super) fn submit(&mut self, access_unit: &[u8], timestamp: u64) -> anyhow::Result<usize> {
-		let mut current: Option<CurrentPicture> = None;
+		// A skipped RASL still owns its dependent segments until the picture ends.
+		let mut current: Option<(SliceHeader, Arc<Pps>, Option<CurrentPicture>)> = None;
 		let mut count = 0usize;
 
 		for nalu in nalus(access_unit) {
@@ -209,35 +207,39 @@ impl Decoder {
 						.parse_slice_header(nalu)
 						.map_err(|e| anyhow!("parse slice header: {e}"))?;
 
-					if slice.header.dependent_slice_segment_flag {
-						let header = self
-							.last_independent_slice_header
-							.clone()
-							.context("invalid stream: a dependent slice segment with no independent one before it")?;
-						slice.replace_header(header).map_err(|e| anyhow!("{e}"))?;
-					} else {
-						self.last_independent_slice_header = Some(slice.header.clone());
-					}
-
-					// An access unit normally holds one picture, but nothing
-					// forces that: the first segment of a picture ends the one in
-					// flight.
 					if slice.header.first_slice_segment_in_pic_flag {
-						if let Some(picture) = current.take() {
+						if let Some((_, _, Some(picture))) = current.take() {
 							self.finish_picture(picture)?;
 						}
 					}
-					if current.is_none() {
-						current = self.begin_picture(&slice, timestamp)?;
+					let pps = self
+						.parser
+						.get_pps(slice.header.pic_parameter_set_id)
+						.context("slice refers to an unknown PPS")?
+						.clone();
+					if let Some((header, active_pps, _)) = current.as_mut() {
+						if slice.header.dependent_slice_segment_flag {
+							if !Arc::ptr_eq(&pps, active_pps) {
+								bail!("dependent slice segment changes PPS");
+							}
+							slice.replace_header(header.clone()).map_err(|e| anyhow!("{e}"))?;
+						} else {
+							*header = slice.header.clone();
+							*active_pps = pps;
+						}
+					} else {
+						if slice.header.dependent_slice_segment_flag {
+							bail!("dependent slice segment without an independent segment in this picture");
+						}
+						let picture = self.begin_picture(&slice, timestamp)?;
+						current = Some((slice.header.clone(), pps, picture));
 					}
-					// `None` is a RASL picture that cannot be decoded, skipped
-					// one slice at a time.
-					if let Some(picture) = current.as_mut() {
+					if let Some((_, _, Some(picture))) = current.as_mut() {
 						self.decode_slice(picture, &slice)?;
 					}
 				}
 				NaluType::Eos => {
-					if let Some(picture) = current.take() {
+					if let Some((_, _, Some(picture))) = current.take() {
 						self.finish_picture(picture)?;
 					}
 					// What follows decodes without reference to anything before,
@@ -246,7 +248,7 @@ impl Decoder {
 					self.first_picture_after_eos = true;
 				}
 				NaluType::Eob => {
-					if let Some(picture) = current.take() {
+					if let Some((_, _, Some(picture))) = current.take() {
 						self.finish_picture(picture)?;
 					}
 					self.drain();
@@ -258,7 +260,7 @@ impl Decoder {
 
 		// Finishing here rather than on the next unit's first slice keeps the
 		// hardware from holding a half-submitted picture between calls.
-		if let Some(picture) = current.take() {
+		if let Some((_, _, Some(picture))) = current.take() {
 			self.finish_picture(picture)?;
 		}
 
@@ -271,7 +273,6 @@ impl Decoder {
 		self.drain();
 		self.prev_tid0_pic = None;
 		self.first_picture_after_eos = true;
-		self.last_independent_slice_header = None;
 	}
 
 	/// Moves everything left in the DPB to the ready queue.
@@ -334,7 +335,7 @@ impl Decoder {
 			return Ok(None);
 		}
 
-		let rps = self.derive_rps(slice, &sps, &pic, max_pic_order_cnt_lsb);
+		let rps = self.derive_rps(slice, &sps, &pic, max_pic_order_cnt_lsb)?;
 		self.update_dpb_before_decoding(&pic, &sps);
 
 		let references = self.dpb.get_all_references();
@@ -371,7 +372,13 @@ impl Decoder {
 
 	/// 8.3.2: derives the current picture's reference picture set and marks the
 	/// DPB to match it.
-	fn derive_rps(&mut self, slice: &Slice, sps: &Sps, pic: &PictureData, max_pic_order_cnt_lsb: i32) -> RefPicSet {
+	fn derive_rps(
+		&mut self,
+		slice: &Slice,
+		sps: &Sps,
+		pic: &PictureData,
+		max_pic_order_cnt_lsb: i32,
+	) -> anyhow::Result<RefPicSet> {
 		let hdr = &slice.header;
 
 		if pic.nalu_type.is_irap() && pic.no_rasl_output_flag {
@@ -426,7 +433,9 @@ impl Decoder {
 			let st = if hdr.curr_rps_idx == sps.num_short_term_ref_pic_sets {
 				&hdr.short_term_ref_pic_set
 			} else {
-				&sps.short_term_ref_pic_set[usize::from(hdr.curr_rps_idx)]
+				sps.short_term_ref_pic_set
+					.get(usize::from(hdr.curr_rps_idx))
+					.context("unknown short-term reference picture set")?
 			};
 			let find_short_term = |poc: i32| {
 				let found = self.dpb.find_short_term_ref_by_poc(poc);
@@ -464,7 +473,7 @@ impl Decoder {
 			}
 		}
 
-		rps
+		Ok(rps)
 	}
 
 	/// C.5.2.2: empties the DPB at a picture that starts the stream over, and

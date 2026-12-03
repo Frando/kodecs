@@ -292,11 +292,11 @@ impl PictureData {
 		}
 	}
 
-	pub fn long_term_pic_num_f(&self, max_long_term_frame_idx: MaxLongTermFrameIdx) -> u32 {
+	pub fn long_term_pic_num_f(&self, max_long_term_frame_idx: MaxLongTermFrameIdx) -> u64 {
 		if matches!(self.reference(), Reference::LongTerm) {
-			self.long_term_pic_num
+			u64::from(self.long_term_pic_num)
 		} else {
-			2 * max_long_term_frame_idx.to_value_plus1()
+			2 * u64::from(max_long_term_frame_idx.to_value_plus1())
 		}
 	}
 

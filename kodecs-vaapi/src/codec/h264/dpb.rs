@@ -636,7 +636,8 @@ impl<T: Clone> Dpb<T> {
 	}
 
 	pub fn mmco_op_1(&mut self, pic: &PictureData, marking: &RefPicMarkingInner) -> Result<(), MmcoError> {
-		let pic_num_x = pic.pic_num - (marking.difference_of_pic_nums_minus1 as i32 + 1);
+		let pic_num_x = i32::try_from(i64::from(pic.pic_num) - i64::from(marking.difference_of_pic_nums_minus1) - 1)
+			.map_err(|_| MmcoError::NoShortTermPic)?;
 
 		tracing::debug!("MMCO op 1 for pic_num_x {}", pic_num_x);
 		tracing::trace!("Dpb state before MMCO=1: {:#?}", self);
@@ -671,7 +672,8 @@ impl<T: Clone> Dpb<T> {
 	}
 
 	pub fn mmco_op_3(&mut self, pic: &PictureData, marking: &RefPicMarkingInner) -> Result<(), MmcoError> {
-		let pic_num_x = pic.pic_num - (marking.difference_of_pic_nums_minus1 as i32 + 1);
+		let pic_num_x = i32::try_from(i64::from(pic.pic_num) - i64::from(marking.difference_of_pic_nums_minus1) - 1)
+			.map_err(|_| MmcoError::NoShortTermPic)?;
 
 		tracing::debug!("MMCO op 3 for pic_num_x {}", pic_num_x);
 		tracing::trace!("Dpb state before MMCO=3: {:#?}", self);

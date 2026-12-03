@@ -852,6 +852,9 @@ impl H264 {
 		pic_num_pred: &mut i32,
 		ref_idx: &mut usize,
 	) -> anyhow::Result<()> {
+		if modification.abs_diff_pic_num_minus1 >= max_pic_num as u32 {
+			bail!("short-term picture number difference exceeds MaxPicNum");
+		}
 		let abs_diff_pic_num = modification.abs_diff_pic_num_minus1 as i32 + 1;
 
 		let pic_num_no_wrap = if idc == 0 {
@@ -903,7 +906,7 @@ impl H264 {
 			.with_context(|| format!("no long-term reference with long_term_pic_num {long_term_pic_num}"))?;
 
 		Self::insert_modification(list, entry, num_ref_idx_active_minus1, ref_idx, |target| {
-			target.long_term_pic_num_f(max_long_term_frame_idx) != long_term_pic_num
+			target.long_term_pic_num_f(max_long_term_frame_idx) != u64::from(long_term_pic_num)
 		});
 
 		Ok(())

@@ -142,18 +142,11 @@ impl<T: Clone> Dpb<T> {
 
 	/// Find the lowest POC in the DPB that can be bumped.
 	fn find_lowest_poc_for_bumping(&self) -> Option<DpbEntry<T>> {
-		let lowest = self
-			.pictures()
-			.filter(|pic| pic.needed_for_output)
-			.min_by_key(|pic| pic.pic_order_cnt_val)?;
-
-		let position = self
-			.entries
+		self.entries
 			.iter()
-			.position(|handle| handle.0.borrow().pic_order_cnt_val == lowest.pic_order_cnt_val)
-			.unwrap();
-
-		Some(self.entries[position].clone())
+			.filter(|entry| entry.0.borrow().needed_for_output)
+			.min_by_key(|entry| entry.0.borrow().pic_order_cnt_val)
+			.cloned()
 	}
 
 	/// See C.5.2.4 "Bumping process".
@@ -268,5 +261,22 @@ impl<T: Clone> std::fmt::Debug for Dpb<T> {
 			.field("pictures", &pics)
 			.field("max_num_pics", &self.max_num_pics)
 			.finish()
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn bump_selects_the_entry_waiting_for_output() {
+		let mut dpb = Dpb::default();
+		for needed in [false, true] {
+			let mut picture = PictureData::default();
+			picture.needed_for_output = needed;
+			dpb.entries.push(DpbEntry(Rc::new(RefCell::new(picture)), needed));
+		}
+		assert!(dpb.bump(false).unwrap().1);
+		assert!(dpb.bump(false).is_none());
 	}
 }
