@@ -42,15 +42,16 @@ impl<'a> Nalu<'a> {
 			return Err(Error::Range);
 		}
 		let unit_type = nal[0] & 0x1f;
+		let ref_idc = (nal[0] >> 5) & 3;
+		if ref_idc == 0 && (unit_type == 7 || unit_type == 8) {
+			return Err(Error::Range);
+		}
 		// end_of_seq_rbsp() and end_of_stream_rbsp() contain no syntax (7.3.2.5-6).
 		if (unit_type == 10 || unit_type == 11) && end != 1 {
 			return Err(Error::Range);
 		}
 		Ok(Self {
-			header: NaluHeader {
-				ref_idc: (nal[0] >> 5) & 3,
-				unit_type,
-			},
+			header: NaluHeader { ref_idc, unit_type },
 			payload: &nal[1..end],
 		})
 	}

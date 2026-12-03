@@ -215,3 +215,39 @@ fn escape_preserves_final_cabac_words() {
 	let nal = Nalu::next(&mut stream.as_slice(), stream.len()).unwrap().unwrap();
 	assert_eq!(unescape(nal.payload, stream.len()).unwrap(), rbsp);
 }
+
+#[test]
+fn parameter_set_headers() {
+	use kodecs_h264::syntax::{Error, Nalu};
+	for header in [7, 8] {
+		assert_eq!(Nalu::new(&[header], 1), Err(Error::Range));
+		for reference in 1..=3 {
+			assert!(Nalu::new(&[header | reference << 5], 1).is_ok());
+		}
+	}
+}
+
+#[test]
+fn level_1b_signaling() {
+	use kodecs_h264::syntax::{Error, Limits};
+	for profile in [66, 77, 88] {
+		assert_eq!(Limits::new(profile, false, 9), Err(Error::Range));
+		assert_eq!(Limits::new(profile, true, 11).unwrap().max_nal_bytes, 52_500);
+	}
+	assert_eq!(Limits::new(100, false, 9).unwrap().max_nal_bytes, 65_625);
+}
+
+#[test]
+fn vui_motion_vector_bounds() {
+	use kodecs_h264::syntax::{Error, Sps};
+	// One Baseline macroblock with both VUI denominators set to 16.
+	// Horizontal 15, vertical 15.
+	let nal = [0x67, 0x42, 0x0, 0xa, 0xfb, 0xd0, 0xc, 0x22, 0x11, 0x8, 0x4, 0x38];
+	assert!(Sps::parse(&nal, nal.len()).is_ok());
+	// Horizontal 16, vertical 15.
+	let nal = [0x67, 0x42, 0x0, 0xa, 0xfb, 0xd0, 0xc, 0x22, 0x11, 0x8, 0x84, 0x38];
+	assert_eq!(Sps::parse(&nal, nal.len()), Err(Error::Range));
+	// Horizontal 15, vertical 16.
+	let nal = [0x67, 0x42, 0x0, 0xa, 0xfb, 0xd0, 0xc, 0x22, 0x11, 0x8, 0x4, 0x78];
+	assert_eq!(Sps::parse(&nal, nal.len()), Err(Error::Range));
+}

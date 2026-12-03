@@ -46,10 +46,11 @@ impl Limits {
 			r matches Ok(l) ==> l.wf(),
 	))]
 	pub fn new(profile_idc: u8, constraint_set3: bool, level_idc: u8) -> Result<Limits, Error> {
+		let level_1b_uses_constraint = matches!(profile_idc, 66 | 77 | 88);
 		let (max_fs, max_dpb_mbs, max_cpb): (u32, u32, usize) = match level_idc {
-			9 => (99, 396, 350),
+			9 if !level_1b_uses_constraint => (99, 396, 350),
 			10 => (99, 396, 175),
-			11 if constraint_set3 && (profile_idc == 66 || profile_idc == 77 || profile_idc == 88) => (99, 396, 350),
+			11 if constraint_set3 && level_1b_uses_constraint => (99, 396, 350),
 			11 => (396, 900, 500),
 			12 => (396, 2376, 1000),
 			13 | 20 => (396, 2376, 2000),
@@ -409,8 +410,8 @@ impl Vui {
 			let motion_vectors_over_pic_boundaries = r.flag()?;
 			let max_bytes_per_pic_denom = r.read_ue_max(16)? as u8;
 			let max_bits_per_mb_denom = r.read_ue_max(16)? as u8;
-			let log2_max_mv_length_horizontal = r.read_ue_max(16)? as u8;
-			let log2_max_mv_length_vertical = r.read_ue_max(16)? as u8;
+			let log2_max_mv_length_horizontal = r.read_ue_max(15)? as u8;
+			let log2_max_mv_length_vertical = r.read_ue_max(15)? as u8;
 			// Checked against the DPB size by the caller, which knows it.
 			let max_num_reorder_frames = r.read_ue_max(16)? as u8;
 			let max_dec_frame_buffering = r.read_ue_max(16)? as u8;

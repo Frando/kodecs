@@ -21,7 +21,6 @@ one of the kinds below, which `tests/common/mod.rs` recognizes and skips.
 
 Bugs in the new parsers, fixed:
 
-- `log2_max_mv_length` limited to 15 instead of 16 (E.2.1).
 - The forbidden three-byte sequences of 7.4.1 (`0x000000`-`0x000002`, and
   `0x000003` followed by a byte over 3) accepted.
 - A slice header that ends at the stop bit, with no slice data, accepted.
@@ -46,13 +45,14 @@ Bugs in the new parsers, fixed:
 
 Spec violations the old parser accepts:
 
-- `forbidden_zero_bit` set.
+- `forbidden_zero_bit` set or an SPS/PPS with zero `nal_ref_idc` (7.4.1).
+- VUI motion-vector length exponents above 15 (E.2.1).
 - The derived escape helper omits the final emulation-prevention byte after a
   CABAC zero word. Annex B would strip the unprotected zeros (7.4.1).
 - Bytes after an end-of-sequence or end-of-stream header (7.3.2.5-6).
 - Forbidden three-byte sequences after the syntax it reads.
 - `abs_diff_pic_num_minus1` reaching `MaxPicNum`.
-- A `level_idc` outside Table A-1.
+- A `level_idc` outside Table A-1 or a level 1b encoding invalid for the profile.
 - A slice header that runs into the stop bit.
 
 Scope, where the new parsers return `Unsupported` and the old ones parse:

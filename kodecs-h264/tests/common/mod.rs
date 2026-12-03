@@ -66,14 +66,15 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 		index += 1;
 		let at = |mismatch: String| format!("NAL {index}: {mismatch}");
 		let bytes = nalu.as_ref();
+		let invalid_header = bytes[0] & 128 != 0 || matches!(bytes[0], 7 | 8);
 		match framed {
 			Ok(Some(nal))
 				if nal.header.unit_type == bytes[0] & 31
 					&& nal.header.ref_idc == bytes[0] >> 5
 					&& nal.payload == &bytes[1..] => {}
-			// The derived framer ignores forbidden_zero_bit and discards any bytes after
+			// The derived framer ignores invalid header bits and discards any bytes after
 			// an end-of-sequence or end-of-stream header (7.3.2.5-6).
-			Err(Error::Range) if bytes[0] & 128 != 0 => {}
+			Err(Error::Range) if invalid_header => {}
 			Err(Error::Range)
 				if nalu.header.is_end()
 					&& data[cursor.position() as usize + 1..data.len() - remaining.len()]
@@ -96,11 +97,10 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 			};
 			if sps_id
 				.and_then(|id| new.sps(id))
-				.is_some_and(|sps| raw_len > sps.limits.max_nal_bytes)
+				.is_none_or(|sps| raw_len <= sps.limits.max_nal_bytes)
 			{
-				break;
+				return Err("unexpected referenced SPS budget rejection".into());
 			}
-			return Err("unexpected referenced SPS budget rejection".into());
 		}
 		if nalu.header.type_ == old::NaluType::Sps {
 			let metadata = syntax::SpsMetadata::parse(bytes, budget);
@@ -123,12 +123,13 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 		let kind = nalu.header.type_;
 		// The old parser ignores forbidden_zero_bit, and reads only as far as the syntax it
 		// parses, so accepts forbidden sequences where they fall after it, as in slice data.
-		if bytes[0] & 0x80 != 0 || forbidden(&bytes[1..]) {
-			if unit != Err(Error::Range) {
-				return Err(format!(
-					"NAL {index} ({kind:?}): parsed despite breaking 7.4.1: {unit:?}"
-				));
-			}
+		let invalid_nal = invalid_header || forbidden(&bytes[1..]);
+		if invalid_nal && unit != Err(Error::Range) {
+			return Err(format!(
+				"NAL {index} ({kind:?}): parsed despite breaking 7.4.1: {unit:?}"
+			));
+		}
+		if invalid_nal || unit == Err(Error::Budget) {
 			if kind == old::NaluType::Sps
 				&& let Ok(theirs) = old.parse_sps(&nalu)
 			{
@@ -846,6 +847,9 @@ fn explain_sps(err: Error, theirs: &old::Sps) -> bool {
 				|| (theirs.vui_parameters_present_flag
 					&& vui.timing_info_present_flag
 					&& (vui.num_units_in_tick == 0 || vui.time_scale == 0))
+				|| (theirs.vui_parameters_present_flag
+					&& vui.bitstream_restriction_flag
+					&& (vui.log2_max_mv_length_horizontal > 15 || vui.log2_max_mv_length_vertical > 15))
 				|| (theirs.vui_parameters_present_flag && hrd_conflict(vui))
 		}
 		Error::Unsupported => {
