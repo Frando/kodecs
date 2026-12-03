@@ -10,6 +10,7 @@ pub mod video;
 
 /// Different parameter types that can be queried
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[repr(transparent)]
 pub struct ParamType(pub crate::spa::sys::spa_param_type);
 
 #[allow(non_upper_case_globals, reason = "pipewire-rs API names")]

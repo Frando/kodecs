@@ -326,21 +326,25 @@ pub type __syscall_slong_t = ::std::os::raw::c_long;
 #[derive(Debug, Copy, Clone)]
 pub struct pw_proxy {
 	_unused: [u8; 0],
+	_marker: ::core::marker::PhantomData<(*mut u8, ::core::marker::PhantomPinned)>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct pw_context {
 	_unused: [u8; 0],
+	_marker: ::core::marker::PhantomData<(*mut u8, ::core::marker::PhantomPinned)>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct pw_core {
 	_unused: [u8; 0],
+	_marker: ::core::marker::PhantomData<(*mut u8, ::core::marker::PhantomPinned)>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct pw_registry {
 	_unused: [u8; 0],
+	_marker: ::core::marker::PhantomData<(*mut u8, ::core::marker::PhantomPinned)>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -539,11 +543,13 @@ pub struct pw_permission {
 #[derive(Debug, Copy, Clone)]
 pub struct pw_main_loop {
 	_unused: [u8; 0],
+	_marker: ::core::marker::PhantomData<(*mut u8, ::core::marker::PhantomPinned)>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct pw_node {
 	_unused: [u8; 0],
+	_marker: ::core::marker::PhantomData<(*mut u8, ::core::marker::PhantomPinned)>,
 }
 pub const PW_NODE_STATE_ERROR: pw_node_state = -1;
 pub const PW_NODE_STATE_CREATING: pw_node_state = 0;
@@ -623,6 +629,7 @@ pub struct pw_node_methods {
 #[derive(Debug, Copy, Clone)]
 pub struct pw_stream {
 	_unused: [u8; 0],
+	_marker: ::core::marker::PhantomData<(*mut u8, ::core::marker::PhantomPinned)>,
 }
 pub const PW_STREAM_STATE_ERROR: pw_stream_state = -1;
 pub const PW_STREAM_STATE_UNCONNECTED: pw_stream_state = 0;
@@ -713,11 +720,13 @@ pub type pw_stream_flags = ::std::os::raw::c_uint;
 #[derive(Debug, Copy, Clone)]
 pub struct pw_thread_loop {
 	_unused: [u8; 0],
+	_marker: ::core::marker::PhantomData<(*mut u8, ::core::marker::PhantomPinned)>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct pw_metadata {
 	_unused: [u8; 0],
+	_marker: ::core::marker::PhantomData<(*mut u8, ::core::marker::PhantomPinned)>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -810,7 +819,6 @@ pub struct Symbols {
 	pub pw_main_loop_destroy: unsafe extern "C" fn(loop_: *mut pw_main_loop),
 	pub pw_main_loop_run: unsafe extern "C" fn(loop_: *mut pw_main_loop) -> ::std::os::raw::c_int,
 	pub pw_main_loop_quit: unsafe extern "C" fn(loop_: *mut pw_main_loop) -> ::std::os::raw::c_int,
-	pub pw_node_info_free: unsafe extern "C" fn(info: *mut pw_node_info),
 	pub pw_stream_new: unsafe extern "C" fn(
 		core: *mut pw_core,
 		name: *const ::std::os::raw::c_char,
@@ -923,7 +931,6 @@ impl Symbols {
 		let pw_main_loop_destroy = unsafe { __library.get(b"pw_main_loop_destroy\0") }.map(|sym| *sym)?;
 		let pw_main_loop_run = unsafe { __library.get(b"pw_main_loop_run\0") }.map(|sym| *sym)?;
 		let pw_main_loop_quit = unsafe { __library.get(b"pw_main_loop_quit\0") }.map(|sym| *sym)?;
-		let pw_node_info_free = unsafe { __library.get(b"pw_node_info_free\0") }.map(|sym| *sym)?;
 		let pw_stream_new = unsafe { __library.get(b"pw_stream_new\0") }.map(|sym| *sym)?;
 		let pw_stream_destroy = unsafe { __library.get(b"pw_stream_destroy\0") }.map(|sym| *sym)?;
 		let pw_stream_add_listener = unsafe { __library.get(b"pw_stream_add_listener\0") }.map(|sym| *sym)?;
@@ -986,7 +993,6 @@ impl Symbols {
 			pw_main_loop_destroy,
 			pw_main_loop_run,
 			pw_main_loop_quit,
-			pw_node_info_free,
 			pw_stream_new,
 			pw_stream_destroy,
 			pw_stream_add_listener,
@@ -1130,9 +1136,6 @@ impl Symbols {
 	}
 	pub unsafe fn pw_main_loop_quit(&self, loop_: *mut pw_main_loop) -> ::std::os::raw::c_int {
 		unsafe { (self.pw_main_loop_quit)(loop_) }
-	}
-	pub unsafe fn pw_node_info_free(&self, info: *mut pw_node_info) {
-		unsafe { (self.pw_node_info_free)(info) }
 	}
 	pub unsafe fn pw_stream_new(
 		&self,

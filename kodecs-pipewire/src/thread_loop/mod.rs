@@ -92,12 +92,11 @@ impl ThreadLoop {
 	}
 
 	/// Get a timespec suitable for [`timed_wait_full()`](`Self::timed_wait_full`)
-	pub fn get_time(&self, timeout: i64) -> libc::timespec {
-		unsafe {
-			let mut abstime = MaybeUninit::<libc::timespec>::uninit();
-			crate::loaded().pw_thread_loop_get_time(self.as_raw_ptr(), abstime.as_mut_ptr(), timeout);
-			abstime.assume_init()
-		}
+	pub fn get_time(&self, timeout: i64) -> Result<libc::timespec, crate::Error> {
+		let mut abstime = MaybeUninit::<libc::timespec>::uninit();
+		let res = unsafe { crate::loaded().pw_thread_loop_get_time(self.as_raw_ptr(), abstime.as_mut_ptr(), timeout) };
+		crate::spa::utils::result::SpaResult::from_c(res).into_sync_result()?;
+		Ok(unsafe { abstime.assume_init() })
 	}
 
 	/// Release the lock and wait up to abs seconds until some
@@ -116,11 +115,9 @@ impl ThreadLoop {
 		}
 	}
 
-	/// Check if inside the thread
-	pub fn in_thread(&self) {
-		unsafe {
-			crate::loaded().pw_thread_loop_in_thread(self.as_raw_ptr());
-		}
+	/// Whether the caller runs on the loop's thread.
+	pub fn in_thread(&self) -> bool {
+		unsafe { crate::loaded().pw_thread_loop_in_thread(self.as_raw_ptr()) }
 	}
 }
 

@@ -1,31 +1,44 @@
-//! PipeWire streaming through `libpipewire-0.3.so.0` loaded at runtime.
-//!
-//! A trimmed fork of [`pipewire-rs`](https://gitlab.freedesktop.org/pipewire/pipewire-rs) 0.10
-//! that needs no PipeWire headers, `pkg-config`, or C compiler to build and links no
-//! PipeWire library. Call [`load`] at setup to choose the PipeWire path; once it succeeds,
-//! the rest of the API matches upstream's. Loading needs libpipewire 0.3.50 or newer.
-//!
-//! ```no_run
-//! use kodecs_pipewire::{context::ContextRc, main_loop::MainLoopRc};
-//!
-//! fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     kodecs_pipewire::load()?;
-//!     kodecs_pipewire::init();
-//!     let mainloop = MainLoopRc::new(None)?;
-//!     let context = ContextRc::new(&mainloop, None)?;
-//!     let core = context.connect_rc(None)?;
-//!     let registry = core.get_registry_rc()?;
-//!     let _listener = registry
-//!         .add_listener_local()
-//!         .global(|global| println!("new global: {global:?}"))
-//!         .register();
-//!     mainloop.run();
-//!     Ok(())
-//! }
-//! ```
-//!
-//! Objects are not [`Send`]; drive a [`main_loop::MainLoop`] on its own thread and talk to
-//! it through a [`channel`].
+// The crate is empty off Linux, so its docs, whose links and example need the
+// API, apply only there.
+#![cfg_attr(not(target_os = "linux"), doc = "PipeWire streaming, available only on Linux.")]
+#![cfg_attr(
+	target_os = "linux",
+	doc = r#"PipeWire streaming through `libpipewire-0.3.so.0` loaded at runtime.
+
+A trimmed fork of [`pipewire-rs`](https://gitlab.freedesktop.org/pipewire/pipewire-rs) 0.10
+that needs no PipeWire headers, `pkg-config`, or C compiler to build and links no
+PipeWire library. Call [`load`] at setup to choose the PipeWire path; once it succeeds,
+the rest of the API matches upstream's. Loading needs libpipewire 0.3.50 or newer.
+
+```no_run
+use kodecs_pipewire::{context::ContextRc, main_loop::MainLoopRc};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    kodecs_pipewire::load()?;
+    kodecs_pipewire::init();
+    let mainloop = MainLoopRc::new(None)?;
+    let context = ContextRc::new(&mainloop, None)?;
+    let core = context.connect_rc(None)?;
+    let registry = core.get_registry_rc()?;
+    let _listener = registry
+        .add_listener_local()
+        .global(|global| println!("new global: {global:?}"))
+        .register();
+    mainloop.run();
+    Ok(())
+}
+```
+
+Objects are not [`Send`]; drive a [`main_loop::MainLoop`] on its own thread and talk to
+it through a [`channel`].
+
+## Smart pointers to PipeWire objects
+
+`*Box` types borrow the objects they depend on, such as a core's context, so lifetimes
+keep those alive. `*Rc` types instead hold a reference to them, for when lifetimes get in
+the way.
+"#
+)]
 #![cfg(target_os = "linux")]
 
 pub mod buffer;
@@ -67,22 +80,24 @@ pub use loader::{LoadError, load};
 )]
 pub mod sys;
 
+static INITIALIZED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
 /// Initialize PipeWire once per process, reading `PIPEWIRE_DEBUG` for logging.
 ///
 /// A no-op until [`load`] succeeds, so it never fails where PipeWire is absent.
 pub fn init() {
-	use std::sync::OnceLock;
-	static INITIALIZED: OnceLock<()> = OnceLock::new();
 	if let Ok(api) = loader::api() {
 		INITIALIZED.get_or_init(|| unsafe { api.pw_init(std::ptr::null_mut(), std::ptr::null_mut()) });
 	}
 }
 
-/// Deinitialize PipeWire.
+/// Deinitialize PipeWire, a no-op unless [`init`] initialized it.
 ///
 /// # Safety
-/// Call at most once per process, after [`init`], once no PipeWire threads run
-/// and every PipeWire resource is released.
+/// Call at most once per process, once no PipeWire threads run and every
+/// PipeWire resource is released.
 pub unsafe fn deinit() {
-	unsafe { loaded().pw_deinit() }
+	if INITIALIZED.get().is_some() {
+		unsafe { loaded().pw_deinit() }
+	}
 }

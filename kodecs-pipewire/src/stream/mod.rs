@@ -184,16 +184,15 @@ impl Stream {
 		flags: StreamFlags,
 		params: &mut [&crate::spa::pod::Pod],
 	) -> Result<(), Error> {
+		let mut raw = raw_pods(params);
 		let r = unsafe {
 			crate::loaded().pw_stream_connect(
 				self.as_raw_ptr(),
 				direction.as_raw(),
 				id.unwrap_or(crate::constants::ID_ANY),
 				flags.bits(),
-				// We cast from *mut [&crate::spa::pod::Pod] to *mut [*const crate::spa::sys::spa_pod] here,
-				// which is valid because crate::spa::pod::Pod is a transparent wrapper around crate::spa::sys::spa_pod
-				params.as_mut_ptr().cast(),
-				params.len() as u32,
+				raw.as_mut_ptr(),
+				raw.len().try_into().unwrap(),
 			)
 		};
 
@@ -207,8 +206,9 @@ impl Stream {
 	/// parameters for the stream.
 	// FIXME: high-level API for params
 	pub fn update_params(&self, params: &mut [&crate::spa::pod::Pod]) -> Result<(), Error> {
+		let mut raw = raw_pods(params);
 		let r = unsafe {
-			crate::loaded().pw_stream_update_params(self.as_raw_ptr(), params.as_mut_ptr().cast(), params.len() as u32)
+			crate::loaded().pw_stream_update_params(self.as_raw_ptr(), raw.as_mut_ptr(), raw.len().try_into().unwrap())
 		};
 
 		SpaResult::from_c(r).into_sync_result()?;
@@ -384,6 +384,11 @@ impl Stream {
 
 	// TODO: pw_stream_get_core()
 	// TODO: pw_stream_get_nsec() (since PipeWire 1.1.0, needs v1_1 feature)
+}
+
+/// The C array of pod pointers: `&Pod` is a fat pointer over the pod's bytes.
+fn raw_pods(params: &[&crate::spa::pod::Pod]) -> Vec<*const crate::spa::sys::spa_pod> {
+	params.iter().map(|pod| pod.as_raw_ptr().cast_const()).collect()
 }
 
 type ParamChangedCB<D> = dyn FnMut(&Stream, &mut D, u32, Option<&crate::spa::pod::Pod>);

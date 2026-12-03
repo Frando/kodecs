@@ -11,7 +11,6 @@
 
 use bitflags::bitflags;
 use libc::c_void;
-use std::ops::Deref;
 use std::pin::Pin;
 use std::{ffi::CStr, ptr};
 use std::{fmt, mem};
@@ -250,50 +249,6 @@ impl fmt::Debug for NodeInfoRef {
 	}
 }
 
-pub struct NodeInfo {
-	ptr: ptr::NonNull<crate::sys::pw_node_info>,
-}
-
-impl NodeInfo {
-	pub fn new(ptr: ptr::NonNull<crate::sys::pw_node_info>) -> Self {
-		Self { ptr }
-	}
-
-	/// Create a `NodeInfo` from a raw `crate::sys::pw_node_info`.
-	///
-	/// # Safety
-	/// `ptr` must point to a valid, well aligned `crate::sys::pw_node_info`.
-	pub fn from_raw(raw: *mut crate::sys::pw_node_info) -> Self {
-		Self {
-			ptr: ptr::NonNull::new(raw).expect("Provided pointer is null"),
-		}
-	}
-
-	pub fn into_raw(self) -> *mut crate::sys::pw_node_info {
-		std::mem::ManuallyDrop::new(self).ptr.as_ptr()
-	}
-}
-
-impl Drop for NodeInfo {
-	fn drop(&mut self) {
-		unsafe { crate::loaded().pw_node_info_free(self.ptr.as_ptr()) }
-	}
-}
-
-impl std::ops::Deref for NodeInfo {
-	type Target = NodeInfoRef;
-
-	fn deref(&self) -> &Self::Target {
-		unsafe { self.ptr.cast::<NodeInfoRef>().as_ref() }
-	}
-}
-
-impl AsRef<NodeInfoRef> for NodeInfo {
-	fn as_ref(&self) -> &NodeInfoRef {
-		self.deref()
-	}
-}
-
 bitflags! {
 	#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 	pub struct NodeChangeMask: u64 {
@@ -312,22 +267,6 @@ pub enum NodeState<'a> {
 	Suspended,
 	Idle,
 	Running,
-}
-
-impl fmt::Debug for NodeInfo {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		f.debug_struct("NodeInfo")
-			.field("id", &self.id())
-			.field("max-input-ports", &self.max_input_ports())
-			.field("max-output-ports", &self.max_output_ports())
-			.field("change-mask", &self.change_mask())
-			.field("n-input-ports", &self.n_input_ports())
-			.field("n-output-ports", &self.n_output_ports())
-			.field("state", &self.state())
-			.field("props", &self.props())
-			.field("params", &self.params())
-			.finish()
-	}
 }
 
 /// An owned listener for node events.

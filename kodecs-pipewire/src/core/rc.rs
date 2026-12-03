@@ -34,7 +34,11 @@ pub struct CoreRc {
 }
 
 impl CoreRc {
-	pub fn from_raw(ptr: ptr::NonNull<crate::sys::pw_core>, context: crate::context::ContextRc) -> Self {
+	/// Take ownership of a connected core.
+	///
+	/// # Safety
+	/// `ptr` must be a live `pw_core` that `context` created and nothing else owns.
+	pub unsafe fn from_raw(ptr: ptr::NonNull<crate::sys::pw_core>, context: crate::context::ContextRc) -> Self {
 		let core = unsafe { CoreBox::from_raw(ptr) };
 
 		Self {

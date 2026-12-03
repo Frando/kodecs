@@ -236,13 +236,13 @@ const SIZE: Rectangle = Rectangle { width: 64, height: 48 };
 const STRIDE: u32 = SIZE.width * 4;
 const FRAME: u32 = STRIDE * SIZE.height;
 
-fn video_format(size: Value) -> Vec<u8> {
+fn video_format(format: VideoFormat, size: Value) -> Vec<u8> {
 	serialize(pod::object!(
 		SpaTypes::ObjectParamFormat,
 		ParamType::EnumFormat,
 		pod::property!(F::MediaType, Id, MediaType::Video),
 		pod::property!(F::MediaSubtype, Id, MediaSubtype::Raw),
-		pod::property!(F::VideoFormat, Id, VideoFormat::BGRx),
+		pod::property!(F::VideoFormat, Id, format),
 		Property::new(F::VideoSize.as_raw(), size),
 		pod::property!(F::VideoFramerate, Fraction, Fraction { num: 30, denom: 1 }),
 	))
@@ -350,8 +350,8 @@ fn video_stream_negotiates_and_flows() {
 		.register()
 		.unwrap();
 
-	let fixed = video_format(Value::Rectangle(SIZE));
-	let range = video_format(Value::Choice(pod::ChoiceValue::Rectangle(Choice(
+	let fixed = video_format(VideoFormat::BGRx, Value::Rectangle(SIZE));
+	let range = Value::Choice(pod::ChoiceValue::Rectangle(Choice(
 		ChoiceFlags::empty(),
 		ChoiceEnum::Range {
 			default: Rectangle {
@@ -364,7 +364,9 @@ fn video_stream_negotiates_and_flows() {
 				height: 4096,
 			},
 		},
-	))));
+	)));
+	// Two offers prove the pod array reaches C intact: the sink's first is one the source lacks.
+	let sink_offers = [VideoFormat::NV12, VideoFormat::BGRx].map(|format| video_format(format, range.clone()));
 	// The source drives the graph, so it produces a frame only when triggered.
 	source
 		.connect(
@@ -378,7 +380,7 @@ fn video_stream_negotiates_and_flows() {
 		Direction::Input,
 		None,
 		StreamFlags::MAP_BUFFERS,
-		&mut [Pod::from_bytes(&range).unwrap()],
+		&mut sink_offers.each_ref().map(|offer| Pod::from_bytes(offer).unwrap()),
 	)
 	.unwrap();
 

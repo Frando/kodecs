@@ -13,7 +13,7 @@ bitflags! {
 		const R = crate::sys::PW_PERM_R;
 		/// An object with this permission can be modified by the client. This is usually done through a method that modifies the state of the object. Usually implies the [`X`](Self::X) permission.
 		const W = crate::sys::PW_PERM_W;
-		/// An object with this permission allows invoking methods on the object. Some of those methods will only query state, others will modify the object. Modifying the object through one of these methods requires the [`W`](Self:W) permission.
+		/// An object with this permission allows invoking methods on the object. Some of those methods will only query state, others will modify the object. Modifying the object through one of these methods requires the [`W`](Self::W) permission.
 		const X = crate::sys::PW_PERM_X;
 		/// An object this permission can be used as the subject in metadata.
 		const M = crate::sys::PW_PERM_M;

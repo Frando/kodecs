@@ -95,12 +95,16 @@ impl<T: 'static> Receiver<T> {
 		// Attach the pipe as an IO source to the loop.
 		// Whenever the pipe is written to, call the users callback with each message in the queue.
 		let iosource = loop_.add_io(readfd, IoFlags::IN, move |_| {
-			let mut channel = channel.lock().expect("Channel mutex lock poisoned");
+			let messages: Vec<T> = {
+				let mut channel = channel.lock().expect("Channel mutex lock poisoned");
 
-			// Read from the pipe to make it block until written to again.
-			let _ = (&channel.readfd).read(&mut [0]);
+				// Read from the pipe to make it block until written to again.
+				let _ = (&channel.readfd).read(&mut [0]);
 
-			channel.queue.drain(..).for_each(&callback);
+				channel.queue.drain(..).collect()
+			};
+			// Unlocked, so the callback may send on this channel.
+			messages.into_iter().for_each(&callback);
 		});
 
 		AttachedReceiver {
