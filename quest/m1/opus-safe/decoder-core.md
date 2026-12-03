@@ -23,7 +23,7 @@ the chosen path (c) rollout.
   [encoder-celt](/quest/m1/opus-safe/encoder-celt.md) and
   [encoder-silk](/quest/m1/opus-safe/encoder-silk.md)) can proceed in
   parallel.
-- Port from libopus 1.6.1 C sources (available in the dev shell tarball):
+- Port from libopus 1.6.1 C sources (the tarball `just fetch` unpacks):
   - Range coder (`celt/entcode.{h,c}`, `celt/entdec.{h,c}`, `celt/entenc.{h,c}`):
     read-only `&[u8]` buffer for the decoder and `&mut [u8]` buffer for the
     encoder, with no raw pointers or `&mut` aliasing over caller input.

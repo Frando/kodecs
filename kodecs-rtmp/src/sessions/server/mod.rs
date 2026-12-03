@@ -922,6 +922,9 @@ impl ServerSession {
 			],
 		};
 
+		// Chunk headers can refer to earlier packets, so serialize in send order.
+		let reset_packet = self.send(reset_message, outbound_timestamp, stream_id, false, false)?;
+
 		let stream_begin_packet = self.send(stream_begin_message, outbound_timestamp, stream_id, false, false)?;
 
 		let start_packet = self.send(start_message, outbound_timestamp, stream_id, false, false)?;
@@ -929,8 +932,6 @@ impl ServerSession {
 		let data1_packet = self.send(data1_message, outbound_timestamp, stream_id, false, false)?;
 
 		let data2_packet = self.send(data2_message, outbound_timestamp, stream_id, false, false)?;
-
-		let reset_packet = self.send(reset_message, outbound_timestamp, stream_id, false, false)?;
 
 		Ok(vec![
 			ServerSessionResult::OutboundResponse(reset_packet),
