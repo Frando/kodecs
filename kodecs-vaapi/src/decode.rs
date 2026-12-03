@@ -467,24 +467,33 @@ impl H264 {
 				}
 			}
 
-			// The unit as sent, from its header through its transport padding, which the parser
-			// charges against the budget of the SPS it refers to.
-			let start = nalu.payload.as_ptr() as usize - before.as_ptr() as usize - 1;
-			let raw = &before[start..before.len() - stream.len()];
-			let unit = self.parser.parse(raw).map_err(|e| match e {
-				kodecs_h264::Error::Unsupported => {
-					anyhow!(
-						"{:?} NAL unit: {e}: only progressive 8-bit 4:2:0 up to High profile decodes",
-						nal.type_
-					)
+			// The parser frames the unit as sent again, charging its whole Annex B length,
+			// padding and leading zeros included, against the SPS it refers to.
+			let mut sent = &before[..before.len() - stream.len()];
+			let unit = match self.parser.next(&mut sent) {
+				Ok(unit) => unit.expect("the unit framed above"),
+				Err(e) => {
+					// The cached set under a rejected one's id would otherwise go on decoding
+					// the slices meant for its replacement, so every set goes: slices fail
+					// until the stream sends them again.
+					if matches!(nal.type_, NaluType::Sps | NaluType::Pps) {
+						self.parser = Parser::new(usize::MAX);
+					}
+					return Err(match e {
+						kodecs_h264::Error::Unsupported => anyhow!(
+							"{:?} NAL unit: {e}: only progressive 8-bit 4:2:0 up to High profile decodes",
+							nal.type_
+						),
+						e => anyhow!(e).context(format!("parse a {:?} NAL unit", nal.type_)),
+					});
 				}
-				e => anyhow!(e).context(format!("parse a {:?} NAL unit", nal.type_)),
-			})?;
+			};
 			let Unit::Slice(header) = unit else {
 				continue;
 			};
 			// The slice data handed to the driver starts at the NAL header and ends before the padding.
-			let data = raw[..1 + nalu.payload.len()].to_vec();
+			let start = nalu.payload.as_ptr() as usize - before.as_ptr() as usize - 1;
+			let data = before[start..start + 1 + nalu.payload.len()].to_vec();
 			let slice = Slice { header, nal, data };
 
 			let mut picture = match current.take() {
@@ -2606,6 +2615,35 @@ mod tests {
 				"a picture was read back at the wrong size"
 			);
 		}
+	}
+
+	#[test]
+	#[ignore = "requires a VA-API H.264 decoder, and ffmpeg with libx264"]
+	fn a_refused_sps_leaves_no_stale_set_behind() {
+		let (width, height) = (320u32, 240u32);
+		let stream = software_encode(Codec::H264, (width, height), 4, false).expect("no ffmpeg that encodes H.264");
+		let units = split_access_units(Codec::H264, &stream);
+		let source = format!("testsrc2=size={width}x{height}:rate=30");
+		#[rustfmt::skip]
+		let high422 = ffmpeg(&[
+			"-f", "lavfi", "-i", &source, "-frames:v", "1", "-pix_fmt", "yuv422p",
+			"-c:v", "libx264", "-profile:v", "high422", "-f", "h264", "-",
+		])
+		.expect("no ffmpeg that encodes H.264 4:2:2");
+
+		let mut decoder = Decoder::new(Config::new()).expect("no VA-API H.264 decoder");
+		decoder.decode(&units[0], 0).expect("decode the IDR");
+		let refused = decoder.decode(&high422, 1).expect_err("a 4:2:2 SPS decodes");
+		assert!(format!("{refused:#}").contains("unsupported"), "{refused:#}");
+
+		// The 4:2:0 sets that shared the refused SPS's id are gone with it.
+		let stale = decoder
+			.decode(&units[1], 2)
+			.expect_err("a slice decoded against a replaced SPS");
+		assert!(format!("{stale:#}").contains("Slice"), "{stale:#}");
+
+		// Sending them again recovers.
+		decoder.decode(&units[0], 3).expect("decode the resent IDR");
 	}
 
 	/// Runs ffmpeg with `args`, returning its standard output, or `None` when
