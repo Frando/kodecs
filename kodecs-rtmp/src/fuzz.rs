@@ -79,8 +79,9 @@ pub fn amf0(data: &[u8]) -> bool {
 /// A peer's bytes through the handshake and then a session, every request accepted.
 ///
 /// The first byte picks the session: a server, a client that plays, or a client that publishes.
-/// The second sets how the rest splits into reads, with 0 keeping it whole. Returns whether the
-/// handshake completed and the session accepted every read.
+/// The second sets how the rest splits into reads, with 0 keeping it whole; a server given one read
+/// handles `createStream` before the connect is accepted, so only split reads reach publishing or
+/// playing. Returns whether the handshake completed and the session accepted every read.
 pub fn session(data: &[u8]) -> bool {
 	run(data).is_some()
 }
@@ -189,10 +190,10 @@ impl Side {
 							*reached = true;
 							request_id
 						}
-						ServerSessionResult::RaisedEvent(
-							ServerSessionEvent::ConnectionRequested { request_id, .. }
-							| ServerSessionEvent::ReleaseStreamRequested { request_id, .. },
-						) => request_id,
+						ServerSessionResult::RaisedEvent(ServerSessionEvent::ConnectionRequested {
+							request_id,
+							..
+						}) => request_id,
 						_ => continue,
 					};
 					// A later request in the same read replaces an earlier one, so this can fail.
@@ -283,12 +284,13 @@ pub struct Seed {
 }
 
 /// One side of captured connections, handshake included, each with the [`session`] mode that
-/// receives it. `fuzz/captures/README.md` says how they were recorded.
+/// receives it. `src/fuzz/captures/README.md` says how they were recorded; they sit under `src/`
+/// because the published crate leaves out the nested `fuzz/` package.
 const CAPTURES: &[(u8, &[u8])] = &[
-	(0, include_bytes!("../fuzz/captures/ffmpeg-publisher.bin")),
-	(0, include_bytes!("../fuzz/captures/ffmpeg-player.bin")),
-	(1, include_bytes!("../fuzz/captures/ffmpeg-server-play.bin")),
-	(2, include_bytes!("../fuzz/captures/ffmpeg-server-publish.bin")),
+	(0, include_bytes!("fuzz/captures/ffmpeg-publisher.bin")),
+	(0, include_bytes!("fuzz/captures/ffmpeg-player.bin")),
+	(1, include_bytes!("fuzz/captures/ffmpeg-server-play.bin")),
+	(2, include_bytes!("fuzz/captures/ffmpeg-server-publish.bin")),
 ];
 
 /// The starting corpus: the commands and metadata a publisher sends, one per message type, and

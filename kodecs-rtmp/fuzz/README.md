@@ -31,8 +31,11 @@ data, or AMF0 command); the rest is its body.
 
 For `session`, the first byte picks the session (a server, a client that plays, or a
 client that publishes), the second seeds how the rest splits into reads (0 keeps it
-whole), and the rest is the peer's bytes from the start of the handshake. The seeds are
-the real connections in `captures/`.
+whole, so a server stops at connect: the commands after it arrive before the target can
+accept it), and the rest is the peer's bytes from the start of the handshake. The seeds
+are the real connections in `src/fuzz/captures/`, under `src/` so the published crate
+carries them. The handshake fills its own packets with OS randomness, so libFuzzer may
+report a little unstable coverage there.
 
 ## What the targets assert
 
@@ -44,7 +47,7 @@ already-buffered bytes.
 reaches publishing and playing. After each read the handshake holds less than a packet,
 and the chunk decoder's buffered input, chunk streams, and incomplete messages stay
 within the limits it enforces on a peer. Every packet the session sends back decodes on
-a fresh peer decoder.
+a peer decoder fed everything the session sent.
 
 ## When something fails
 
