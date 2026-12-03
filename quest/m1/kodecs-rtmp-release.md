@@ -27,5 +27,4 @@ Public API: publishes the breaking `kodecs-rtmp` 0.2.0 release. Wire: none.
 ## Required
 
 - [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - dead API removal and shared connection plumbing
-- [kodecs-rtmp timestamp comparison](/quest/m1/kodecs-rtmp-timestamp-cmp.md) - removes non-transitive `Ord`/`PartialOrd` on `RtmpTimestamp`
 - [kodecs-rtmp typed user-control events](/quest/m1/kodecs-rtmp-user-control.md) - replaces optional `UserControl` fields with a typed enum

@@ -46,3 +46,16 @@ bind `video_fourccs` and `audio_fourccs` in the match arm. Both fields are
 The video info map takes precedence over the legacy `fourCcList`. The audio
 capabilities come only from the audio info map. The `caps_ex` field contains
 the server's Enhanced RTMP bitmask and defaults to zero.
+
+### Timestamp ordering
+
+Replace ordering operators and trait-based comparisons on `RtmpTimestamp`
+with `left.cmp_adjacent(right)` for timestamps known to be within
+2<sup>31</sup> - 1 milliseconds of each other. Wrap a raw operand with
+`RtmpTimestamp::new(raw)`. For example, replace `left < right` with a match
+that handles `Some(Ordering::Less)`, the other orderings, and `None` for an
+ambiguous half-cycle separation (0x8000_0000 milliseconds).
+
+For chronological sorting across a wider span, reconstruct a linear
+timeline using stream context. For numeric ordering of the encoded
+values, sort by `timestamp.value`.
