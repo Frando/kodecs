@@ -1014,7 +1014,7 @@ mod clock_tests {
 			};
 			let payload = decoder.get_next_message(&packet.bytes).unwrap().unwrap();
 			assert_eq!(payload.timestamp.value, 0);
-			if let RtmpMessage::SetChunkSize { size } = payload.to_rtmp_message().unwrap() {
+			if let RtmpMessage::SetChunkSize { size } = payload.decode_for_test().unwrap() {
 				decoder.set_max_chunk_size(size as usize).unwrap();
 			}
 		}
