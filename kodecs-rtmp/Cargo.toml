@@ -21,7 +21,7 @@ fuzz = []
 
 [dependencies]
 byteorder = "1"
-bytes = "1"
+bytes = "1.10"
 rand = "0.10.1"
 rind = { version = "0.4.0", default-features = false }
 thiserror = "2"

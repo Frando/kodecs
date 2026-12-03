@@ -742,7 +742,6 @@ impl ServerSession {
 		vec![ServerSessionResult::RaisedEvent(event)]
 	}
 
-	/// The app and stream key `stream_id` is publishing, if it is the publishing stream.
 	fn media_event(
 		&self,
 		stream_id: u32,
@@ -754,6 +753,7 @@ impl ServerSession {
 		}
 	}
 
+	/// The app and stream key `stream_id` is publishing, if it is the publishing stream.
 	fn publishing(&self, stream_id: u32) -> Option<(String, String)> {
 		let app_name = self.app_name()?;
 		match &self.active_stream.as_ref().filter(|_| stream_id == 1)?.current_state {

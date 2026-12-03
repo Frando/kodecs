@@ -23,7 +23,3 @@ on each landing). Once they have landed:
 - Confirm `cargo info kodecs-rtmp` shows `0.2.0` with no `kio` dependency.
 
 Public API: publishes the breaking `kodecs-rtmp` 0.2.0 release. Wire: none.
-
-## Required
-
-- [kodecs-rtmp trim](/quest/m1/kodecs-rtmp-trim.md) - dead API removal and shared connection plumbing
