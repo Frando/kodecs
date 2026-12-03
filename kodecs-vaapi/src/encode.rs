@@ -694,9 +694,10 @@ fn config_attribute(
 	attrs[0].value
 }
 
-/// Returns the lowest H.264 level, from 4 up, whose frame size and macroblock rate cover the stream.
+/// Returns the lowest H.264 level, from 4 up, whose frame size, frame shape, and macroblock rate
+/// cover the stream.
 ///
-/// Only those two limits: the level's maximum bitrate is not checked.
+/// Only those limits: the level's maximum bitrate is not checked.
 ///
 /// Level 4 is the floor because it was the fixed level before, and decoders
 /// take the DPB size from `max_dec_frame_buffering` rather than from the level,
@@ -714,11 +715,14 @@ fn level(width: u32, height: u32, framerate: u32) -> Level {
 		(Level::L6_1, 8_355_840, 139_264),
 		(Level::L6_2, 16_711_680, 139_264),
 	];
-	let frame = u64::from(width.div_ceil(16)) * u64::from(height.div_ceil(16));
+	let (width_mbs, height_mbs) = (u64::from(width.div_ceil(16)), u64::from(height.div_ceil(16)));
+	let frame = width_mbs * height_mbs;
 	let rate = frame * u64::from(framerate.max(1));
+	// A.3.1 also bounds each side: PicWidthInMbs² and FrameHeightInMbs² <= 8 * MaxFS.
+	let side = width_mbs.max(height_mbs);
 	LEVELS
 		.into_iter()
-		.find(|&(_, max_rate, max_frame)| frame <= max_frame && rate <= max_rate)
+		.find(|&(_, max_rate, max_frame)| frame <= max_frame && side * side <= 8 * max_frame && rate <= max_rate)
 		.map(|(level, _, _)| level)
 		.unwrap_or(Level::L6_2)
 }
@@ -1828,6 +1832,8 @@ mod tests {
 		assert_eq!(level(2560, 1440, 30), Level::L5);
 		assert_eq!(level(3840, 2160, 30), Level::L5_1);
 		assert_eq!(level(3840, 2160, 60), Level::L5_2);
+		// 4080 macroblocks fit level 4's MaxFS, but 272 macroblocks across do not.
+		assert_eq!(level(4352, 240, 30), Level::L5);
 	}
 
 	/// Returns the limited-range Y'CbCr of an RGB color, per BT.601 or BT.709.

@@ -354,9 +354,10 @@ impl Decoder {
 			Inner::H265(decoder) => decoder.submit(access_unit, timestamp)?,
 		};
 
-		// A decoder cannot tell a truncated unit from a complete one, so a
-		// caller that hands us the wrong container gets silence. Say so once per
-		// unit rather than leaving them to wonder where their pictures went.
+		// Length-prefixed input often holds no start code at all, which a
+		// decoder cannot tell from an empty unit, so it would otherwise get
+		// silence. Say so once per unit rather than leaving the caller to
+		// wonder where their pictures went.
 		if nalus == 0 && !access_unit.is_empty() {
 			tracing::warn!(
 				"access unit of {} bytes holds no Annex-B NAL unit; length-prefixed input has to be converted first",
@@ -448,7 +449,11 @@ impl H264 {
 		let mut current: Option<CurrentPicture> = None;
 		let mut nalus = 0usize;
 
-		while let Some(nalu) = Nalu::next(&mut stream, self.parser.max_nal_bytes()).context("frame a NAL unit")? {
+		loop {
+			let before = stream;
+			let Some(nalu) = Nalu::next(&mut stream, self.parser.max_nal_bytes()).context("frame a NAL unit")? else {
+				break;
+			};
 			nalus += 1;
 			let nal = nalu.header;
 			match nal.type_ {
@@ -462,11 +467,11 @@ impl H264 {
 				}
 			}
 
-			// The slice data handed to the driver starts at the NAL header.
-			let mut data = Vec::with_capacity(1 + nalu.payload.len());
-			data.push((nal.ref_idc << 5) | nal.type_.value());
-			data.extend_from_slice(nalu.payload);
-			let unit = self.parser.parse(&data).map_err(|e| match e {
+			// The unit as sent, from its header through its transport padding, which the parser
+			// charges against the budget of the SPS it refers to.
+			let start = nalu.payload.as_ptr() as usize - before.as_ptr() as usize - 1;
+			let raw = &before[start..before.len() - stream.len()];
+			let unit = self.parser.parse(raw).map_err(|e| match e {
 				kodecs_h264::Error::Unsupported => {
 					anyhow!(
 						"{:?} NAL unit: {e}: only progressive 8-bit 4:2:0 up to High profile decodes",
@@ -478,6 +483,8 @@ impl H264 {
 			let Unit::Slice(header) = unit else {
 				continue;
 			};
+			// The slice data handed to the driver starts at the NAL header and ends before the padding.
+			let data = raw[..1 + nalu.payload.len()].to_vec();
 			let slice = Slice { header, nal, data };
 
 			let mut picture = match current.take() {
