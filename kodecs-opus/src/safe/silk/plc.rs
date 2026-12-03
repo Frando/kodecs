@@ -113,7 +113,8 @@ impl Channel {
 
 		plc.prev_lpc_q12[..order].copy_from_slice(&control.pred_coef_q12[1][..order]);
 		plc.prev_ltp_scale_q14 = control.ltp_scale_q14 as i16;
-		plc.prev_gain_q16.copy_from_slice(&control.gains_q16[nb_subfr - 2..nb_subfr]);
+		plc.prev_gain_q16
+			.copy_from_slice(&control.gains_q16[nb_subfr - 2..nb_subfr]);
 		plc.subfr_length = subfr_length;
 		plc.nb_subfr = nb_subfr;
 	}
@@ -191,7 +192,11 @@ impl Channel {
 
 		// Rewhiten the LTP state.
 		let start = ltp_mem - lag - order - LTP_ORDER / 2;
-		lpc::analysis_filter(&mut s_ltp[start..ltp_mem], &self.out_buf[start..ltp_mem], &a_q12[..order]);
+		lpc::analysis_filter(
+			&mut s_ltp[start..ltp_mem],
+			&self.out_buf[start..ltp_mem],
+			&a_q12[..order],
+		);
 		let inv_gain_q30 = inverse32_varq(self.plc.prev_gain_q16[1], 46).min(i32::MAX >> 1);
 		for i in start + order..ltp_mem {
 			s_ltp_q14[i] = smulwb(inv_gain_q30, s_ltp[i].into());

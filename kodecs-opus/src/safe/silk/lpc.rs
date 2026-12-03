@@ -71,7 +71,7 @@ fn inverse_pred_gain_qa(a: &mut [i32]) -> i32 {
 /// `b_q12.len()` outputs.
 pub(super) fn analysis_filter(out: &mut [i16], input: &[i16], b_q12: &[i16]) {
 	let order = b_q12.len();
-	debug_assert!(order >= 6 && order % 2 == 0 && order <= input.len());
+	debug_assert!(order >= 6 && order.is_multiple_of(2) && order <= input.len());
 	for ix in order..input.len() {
 		// Two wraps can cancel each other; only invalid streams wrap at all.
 		let mut out32_q12 = 0i32;

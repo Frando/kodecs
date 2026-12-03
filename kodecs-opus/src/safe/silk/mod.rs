@@ -208,7 +208,7 @@ impl Decoder {
 		// Each channel's frame, with two samples of history in front for the stereo filter.
 		let mut frames = [[0i16; MAX_FRAME_LENGTH + 2]; 2];
 		let mut samples = 0;
-		for n in 0..internal {
+		for (n, frame) in frames.iter_mut().enumerate().take(internal) {
 			if n == 0 || has_side {
 				let index = self.channels[0].frames_decoded as isize - n as isize;
 				let coding = if index <= 0 {
@@ -219,9 +219,9 @@ impl Decoder {
 				} else {
 					Coding::Conditional
 				};
-				samples = self.channels[n].decode_frame(range.as_deref_mut(), &mut frames[n][2..], coding);
+				samples = self.channels[n].decode_frame(range.as_deref_mut(), &mut frame[2..], coding);
 			} else {
-				frames[n][2..2 + samples].fill(0);
+				frame[2..2 + samples].fill(0);
 			}
 			self.channels[n].frames_decoded += 1;
 		}
@@ -242,8 +242,14 @@ impl Decoder {
 		let mut resampled = [0i16; MAX_API_FRAME_LENGTH];
 		let resampled = &mut resampled[..out_samples];
 		let api = control.api_channels;
-		for n in 0..api.min(internal) {
-			self.channels[n].resample(resampled, &frames[n][1..1 + samples]);
+		for (n, (channel, frame)) in self
+			.channels
+			.iter_mut()
+			.zip(&frames)
+			.enumerate()
+			.take(api.min(internal))
+		{
+			channel.resample(resampled, &frame[1..1 + samples]);
 			for (out, &sample) in out.iter_mut().skip(n).step_by(api).zip(resampled.iter()) {
 				*out = to_float(sample);
 			}
@@ -258,7 +264,7 @@ impl Decoder {
 					*out = to_float(sample);
 				}
 			} else {
-				for pair in out[..2 * out_samples].chunks_exact_mut(2) {
+				for pair in out[..2 * out_samples].as_chunks_mut::<2>().0 {
 					pair[1] = pair[0];
 				}
 			}

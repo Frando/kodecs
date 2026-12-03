@@ -36,7 +36,13 @@ pub(super) fn decode(
 		}
 	}
 
-	for (block, &sum) in pulses.chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH).zip(&sums).take(blocks) {
+	for (block, &sum) in pulses
+		.as_chunks_mut::<SHELL_CODEC_FRAME_LENGTH>()
+		.0
+		.iter_mut()
+		.zip(&sums)
+		.take(blocks)
+	{
 		if sum > 0 {
 			shell_decode(block, range, sum);
 		} else {
@@ -46,7 +52,9 @@ pub(super) fn decode(
 
 	// Low bits.
 	for ((block, sum), &lshift) in pulses
-		.chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH)
+		.as_chunks_mut::<SHELL_CODEC_FRAME_LENGTH>()
+		.0
+		.iter_mut()
 		.zip(&mut sums)
 		.zip(&lshifts)
 		.take(blocks)
@@ -115,7 +123,13 @@ fn decode_signs(
 ) {
 	let signs = &SIGN_ICDF[7 * (quant_offset_type + ((signal_type as usize) << 1))..];
 	let blocks = (frame_length + SHELL_CODEC_FRAME_LENGTH / 2) >> 4;
-	for (block, &sum) in pulses.chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH).zip(sums).take(blocks) {
+	for (block, &sum) in pulses
+		.as_chunks_mut::<SHELL_CODEC_FRAME_LENGTH>()
+		.0
+		.iter_mut()
+		.zip(sums)
+		.take(blocks)
+	{
 		if sum == 0 {
 			continue;
 		}

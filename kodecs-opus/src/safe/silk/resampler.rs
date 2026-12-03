@@ -29,8 +29,9 @@ const COEFS_2_3: [i16; 2 + 2 * DOWN_ORDER_FIR0 / 2] = [
 	-14457, -14019, 64, 128, -122, 36, 310, -768, 584, 9267, 17733, 12, 128, 18, -142, 288, -117, -865, 4123, 14459,
 ];
 /// 1:2 downsampling: two AR2 coefficients, then half of a symmetric FIR.
-const COEFS_1_2: [i16; 2 + DOWN_ORDER_FIR1 / 2] =
-	[616, -14323, -10, 39, 58, -46, -84, 120, 184, -315, -541, 1284, 5380, 9024];
+const COEFS_1_2: [i16; 2 + DOWN_ORDER_FIR1 / 2] = [
+	616, -14323, -10, 39, 58, -46, -84, 120, 184, -315, -541, 1284, 5380, 9024,
+];
 
 /// Interpolation fractions of 1/24, 3/24, ..., 23/24.
 const FRAC_FIR_12: [[i16; ORDER_FIR_12 / 2]; 12] = [
@@ -55,7 +56,9 @@ enum Method {
 	/// Allpass-based 2x upsampling.
 	Up2,
 	/// 2x upsampling followed by FIR interpolation.
-	IirFir { fir: [i16; ORDER_FIR_12] },
+	IirFir {
+		fir: [i16; ORDER_FIR_12],
+	},
 	/// An AR2 filter followed by FIR interpolation.
 	DownFir {
 		fir: [i32; MAX_DOWN_ORDER],
@@ -163,7 +166,14 @@ impl Resampler {
 				up2_hq(&mut self.iir, tail, rest);
 			}
 			Method::IirFir { fir } => {
-				iir_fir(&mut self.iir, fir, self.batch, self.inv_ratio_q16, head, &delay[..in_khz]);
+				iir_fir(
+					&mut self.iir,
+					fir,
+					self.batch,
+					self.inv_ratio_q16,
+					head,
+					&delay[..in_khz],
+				);
 				iir_fir(&mut self.iir, fir, self.batch, self.inv_ratio_q16, tail, rest);
 			}
 			Method::DownFir {
@@ -189,7 +199,7 @@ impl Resampler {
 
 /// Upsample by 2 with allpass filters, writing `2 * input.len()` samples.
 fn up2_hq(s: &mut [i32; 6], out: &mut [i16], input: &[i16]) {
-	for (&x, out) in input.iter().zip(out.chunks_exact_mut(2)) {
+	for (&x, out) in input.iter().zip(out.as_chunks_mut::<2>().0) {
 		let x = i32::from(x) << 10;
 		out[0] = allpass_chain(&mut s[..3], x, &UP2_HQ_0);
 		out[1] = allpass_chain(&mut s[3..], x, &UP2_HQ_1);

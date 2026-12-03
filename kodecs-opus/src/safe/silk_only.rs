@@ -9,6 +9,7 @@ use super::{range, silk, Error};
 /// Decodes one mono or stereo stream of SILK-only packets to float.
 ///
 /// DTX packets, CELT redundancy, and hybrid or CELT packets return [`Error::Unimplemented`].
+#[derive(Clone)]
 pub struct SilkOnlyDecoder {
 	rate: SampleRate,
 	channels: usize,
@@ -85,7 +86,7 @@ impl SilkOnlyDecoder {
 	/// Conceal `pcm`, which must hold a whole number of 2.5 ms frames.
 	fn conceal(&mut self, pcm: &mut [f32]) -> Result<usize, Error> {
 		let frame_size = pcm.len() / self.channels;
-		if frame_size % (self.rate as usize / 400) != 0 {
+		if !frame_size.is_multiple_of(self.rate as usize / 400) {
 			return Err(Error::BadArg);
 		}
 		let mut written = 0;

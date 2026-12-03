@@ -103,8 +103,8 @@ impl Codebook {
 		for i in 0..self.order {
 			// The residual is stored as 16 bits before weighting.
 			let residual = i32::from(residual_q10[i] as i16);
-			let value = ((residual << 14) / i32::from(self.cb1_weights_q9[base + i]))
-				+ (i32::from(self.cb1_q8[base + i]) << 7);
+			let value =
+				((residual << 14) / i32::from(self.cb1_weights_q9[base + i])) + (i32::from(self.cb1_q8[base + i]) << 7);
 			nlsf_q15[i] = value.clamp(0, 32767) as i16;
 		}
 		stabilize(&mut nlsf_q15[..self.order], self.delta_min_q15);

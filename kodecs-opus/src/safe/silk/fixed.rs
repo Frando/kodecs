@@ -193,7 +193,11 @@ pub(super) fn sum_sqr_shift(x: &[i16]) -> (i32, i32) {
 
 /// Clamp `a` between two limits given in either order.
 pub(super) fn limit(a: i32, limit1: i32, limit2: i32) -> i32 {
-	let (low, high) = if limit1 > limit2 { (limit2, limit1) } else { (limit1, limit2) };
+	let (low, high) = if limit1 > limit2 {
+		(limit2, limit1)
+	} else {
+		(limit1, limit2)
+	};
 	a.clamp(low, high)
 }
 

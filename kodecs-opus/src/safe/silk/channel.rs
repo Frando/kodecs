@@ -11,8 +11,8 @@ use super::resampler::Resampler;
 use super::tables::*;
 use super::{cng, lpc, nlsf, plc, pulses, range};
 use super::{
-	LTP_ORDER, MAX_FRAME_LENGTH, MAX_FRAMES_PER_PACKET, MAX_LPC_ORDER, MAX_LTP_MEM_LENGTH, MAX_NB_SUBFR,
-	MAX_SUB_FRAME_LENGTH, Rate,
+	Rate, LTP_ORDER, MAX_FRAMES_PER_PACKET, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_LTP_MEM_LENGTH, MAX_NB_SUBFR,
+	MAX_SUB_FRAME_LENGTH,
 };
 
 /// `BWE_AFTER_LOSS_Q16`: the bandwidth expansion after a loss.
@@ -283,11 +283,14 @@ impl Channel {
 		}
 
 		// NLSFs.
-		let first = range.icdf(&codebook.cb1_icdf[indices.signal_type.voiced_index() * codebook.vectors..], 8);
+		let first = range.icdf(
+			&codebook.cb1_icdf[indices.signal_type.voiced_index() * codebook.vectors..],
+			8,
+		);
 		indices.nlsf[0] = first as i8;
 		let (ec_ix, _) = codebook.unpack(first);
-		for i in 0..codebook.order {
-			let mut ix = range.icdf(&codebook.ec_icdf[ec_ix[i]..], 8) as i32;
+		for (i, &ec) in ec_ix[..codebook.order].iter().enumerate() {
+			let mut ix = range.icdf(&codebook.ec_icdf[ec..], 8) as i32;
 			if ix == 0 {
 				ix -= range.icdf(&NLSF_EXT_ICDF, 8) as i32;
 			} else if ix == 2 * NLSF_QUANT_MAX_AMPLITUDE as i32 {
@@ -393,7 +396,13 @@ impl Channel {
 				1 => &LTP_GAIN_VQ_1,
 				_ => &LTP_GAIN_VQ_2,
 			};
-			for (coefs, &index) in control.ltp_coef_q14.chunks_exact_mut(LTP_ORDER).zip(&self.indices.ltp[..nb_subfr]) {
+			for (coefs, &index) in control
+				.ltp_coef_q14
+				.as_chunks_mut::<LTP_ORDER>()
+				.0
+				.iter_mut()
+				.zip(&self.indices.ltp[..nb_subfr])
+			{
 				let vector = &codebook[usize::try_from(index).expect("LTP indices are unsigned")];
 				for (coef, &value) in coefs.iter_mut().zip(vector) {
 					*coef = i16::from(value) << 7;

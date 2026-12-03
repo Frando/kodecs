@@ -3,7 +3,9 @@
 
 use super::fixed::{rshift_round, sat16, smlabb, smlawb, smulbb, smulwb};
 use super::range;
-use super::tables::{STEREO_ONLY_CODE_MID_ICDF, STEREO_PRED_JOINT_ICDF, STEREO_PRED_QUANT_Q13, UNIFORM3_ICDF, UNIFORM5_ICDF};
+use super::tables::{
+	STEREO_ONLY_CODE_MID_ICDF, STEREO_PRED_JOINT_ICDF, STEREO_PRED_QUANT_Q13, UNIFORM3_ICDF, UNIFORM5_ICDF,
+};
 use super::{Rate, Stereo, MAX_FRAME_LENGTH};
 
 /// `SILK_FIX_CONST(0.5 / STEREO_QUANT_SUB_STEPS, 16)`.
@@ -25,7 +27,10 @@ pub(super) fn decode_pred(range: &mut range::Decoder<'_>) -> [i32; 2] {
 	for (pred, row) in pred_q13.iter_mut().zip(&mut ix) {
 		row[0] += 3 * row[2];
 		let low_q13 = i32::from(STEREO_PRED_QUANT_Q13[row[0]]);
-		let step_q13 = smulwb(i32::from(STEREO_PRED_QUANT_Q13[row[0] + 1]) - low_q13, HALF_SUB_STEP_Q16);
+		let step_q13 = smulwb(
+			i32::from(STEREO_PRED_QUANT_Q13[row[0] + 1]) - low_q13,
+			HALF_SUB_STEP_Q16,
+		);
 		*pred = smlabb(low_q13, step_q13, 2 * row[1] as i32 + 1);
 	}
 	// Subtracting the second from the first helps when applying them.
