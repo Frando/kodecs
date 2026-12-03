@@ -165,7 +165,8 @@ fn registry_and_default_metadata() {
 		.add_listener_local()
 		.global({
 			let registry = registry.downgrade();
-			let (types, changes, bound, mainloop) = (types.clone(), changes.clone(), bound.clone(), mainloop.downgrade());
+			let (types, changes, bound, mainloop) =
+				(types.clone(), changes.clone(), bound.clone(), mainloop.downgrade());
 			move |global| {
 				types.borrow_mut().push(global.type_.clone());
 				let name = global.props.and_then(|props| props.get("metadata.name"));
@@ -189,7 +190,12 @@ fn registry_and_default_metadata() {
 						}
 					})
 					.register();
-				metadata.set_property(0, "default.audio.sink", Some("Spa:String:JSON"), Some(r#"{"name":"kodecs"}"#));
+				metadata.set_property(
+					0,
+					"default.audio.sink",
+					Some("Spa:String:JSON"),
+					Some(r#"{"name":"kodecs"}"#),
+				);
 				*bound.borrow_mut() = Some((metadata, listener));
 			}
 		})
@@ -314,7 +320,9 @@ fn video_stream_negotiates_and_flows() {
 	let received = Rc::new(Cell::new(None));
 	let _source = listen(&source, "source")
 		.process(|stream, side| {
-			let Some(mut buffer) = stream.dequeue_buffer() else { return };
+			let Some(mut buffer) = stream.dequeue_buffer() else {
+				return;
+			};
 			side.frames += 1;
 			let data = &mut buffer.datas_mut()[0];
 			data.data_mut().expect("mapped buffer").fill(side.frames as u8);
@@ -329,7 +337,9 @@ fn video_stream_negotiates_and_flows() {
 		.process({
 			let (received, mainloop) = (received.clone(), mainloop.downgrade());
 			move |stream, _| {
-				let Some(mut buffer) = stream.dequeue_buffer() else { return };
+				let Some(mut buffer) = stream.dequeue_buffer() else {
+					return;
+				};
 				let data = &mut buffer.datas_mut()[0];
 				let size = data.chunk().size() as usize;
 				let bytes = &data.data().expect("mapped buffer")[..size];
@@ -344,7 +354,10 @@ fn video_stream_negotiates_and_flows() {
 	let range = video_format(Value::Choice(pod::ChoiceValue::Rectangle(Choice(
 		ChoiceFlags::empty(),
 		ChoiceEnum::Range {
-			default: Rectangle { width: 320, height: 240 },
+			default: Rectangle {
+				width: 320,
+				height: 240,
+			},
 			min: Rectangle { width: 1, height: 1 },
 			max: Rectangle {
 				width: 4096,
