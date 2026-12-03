@@ -6,6 +6,12 @@ pub(crate) fn rbsp(payload: &[u8]) -> Result<Vec<u8>> {
 	kodecs_h264::unescape(payload, usize::MAX).map_err(|_| Error::Invalid("emulation_prevention_three_byte"))
 }
 
+/// The RBSP of `payload` up to any byte sequence 7.4.1 forbids, for syntax that precedes damage
+/// elsewhere in the NAL unit: a parameter set's id, or a slice's header before its data.
+pub(crate) fn rbsp_prefix(payload: &[u8]) -> Vec<u8> {
+	kodecs_h264::unescape_prefix(payload).0
+}
+
 /// The emulation prevention bytes in `payload` before the byte at `rbsp_offset` of its RBSP.
 pub(crate) fn epb_before(payload: &[u8], rbsp_offset: usize) -> usize {
 	let (mut zeros, mut read, mut epb) = (0, 0, 0);

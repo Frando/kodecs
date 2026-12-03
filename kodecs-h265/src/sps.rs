@@ -1,4 +1,4 @@
-use crate::bits::{BitReader, ensure, finish_with_extension_data, rbsp, ue_max};
+use crate::bits::{BitReader, ensure, finish_with_extension_data, rbsp, rbsp_prefix, ue_max};
 use crate::hrd::Hrd;
 use crate::ptl::{Level, MAX_SUB_LAYERS, ProfileTierLevel};
 use crate::rps::{MAX_PICS, ShortTermRefPicSet};
@@ -456,7 +456,7 @@ impl Sps {
 
 	/// Reads the `sps_seq_parameter_set_id` of an SPS payload (the NAL unit after its header).
 	pub(crate) fn peek_id(payload: &[u8]) -> Result<u8> {
-		let rbsp = rbsp(payload)?;
+		let rbsp = rbsp_prefix(payload);
 		let mut r = BitReader::new(&rbsp);
 		r.skip_bits(4)?;
 		let max_sub_layers_minus1 = r.read_bits(3)?;

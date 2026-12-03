@@ -47,8 +47,9 @@ What changed since #2 planned a standalone repository:
   cros-codecs parser moq-dev/moq's `moq-vaapi` carried, and is fuzzed for
   panics and round trips. It is BSD-3-Clause, the license cros-codecs
   requires. Per the decision below, the decoder builds on new parsers, and
-  the derived ones stay in normal builds, and serve as the differential
-  oracle, until relicense switches the public API and deletes them.
+  the derived ones served as the differential oracle until
+  https://github.com/moq-dev/kodecs/pull/90 deleted them and made the clean
+  parsers the crate's API.
 - The repository is public moq-dev/kodecs, so the Name and Home decisions
   below are settled history.
 

@@ -283,8 +283,8 @@ fn pps_rbsp(pps: &Pps) -> Result<Vec<u8>, Error> {
 	w.ue_minus(pps.num_ref_idx_l1_default_active.into(), 1)?;
 	w.bit(pps.weighted_pred);
 	w.bits(2, pps.weighted_bipred_idc.into())?;
-	w.se(pps.pic_init_qp - 26)?;
-	w.se(pps.pic_init_qs - 26)?;
+	w.se(pps.pic_init_qp.checked_sub(26).ok_or(Error::Range)?)?;
+	w.se(pps.pic_init_qs.checked_sub(26).ok_or(Error::Range)?)?;
 	w.se(pps.chroma_qp_index_offset)?;
 	w.bit(pps.deblocking_filter_control_present);
 	w.bit(pps.constrained_intra_pred);
@@ -480,7 +480,7 @@ fn slice_bits(header: &SliceHeader, nal: NaluHeader, sps: &Sps, pps: &Pps) -> Re
 	if pps.entropy_coding_mode && p {
 		w.ue(header.cabac_init_idc.into())?;
 	}
-	w.se(header.slice_qp - pps.pic_init_qp)?;
+	w.se(header.slice_qp.checked_sub(pps.pic_init_qp).ok_or(Error::Range)?)?;
 	if pps.deblocking_filter_control_present {
 		w.ue(header.disable_deblocking_filter_idc.into())?;
 		if header.disable_deblocking_filter_idc != 1 {
@@ -602,8 +602,9 @@ impl SpsBuilder {
 		let mbs = |samples: u32| samples.div_ceil(16);
 		self.sps.width_mbs = mbs(self.width);
 		self.sps.height_mbs = mbs(self.height);
-		let right = 16 * self.sps.width_mbs - self.width;
-		let bottom = 16 * self.sps.height_mbs - self.height;
+		// The samples the last macroblock overshoots, without computing 16 times the count.
+		let right = (16 - self.width % 16) % 16;
+		let bottom = (16 - self.height % 16) % 16;
 		self.sps.crop = (right != 0 || bottom != 0).then_some(Crop {
 			left: 0,
 			right,
@@ -870,11 +871,15 @@ mod tests {
 				.build(),
 			Err(Error::Range)
 		);
+		// Sizes whose macroblock count times 16 overflows, and QPs whose offsets do.
+		let huge = SpsBuilder::new(Profile::Main, Level::L4).resolution(u32::MAX - 1, 1080);
+		assert!(huge.build().is_err());
 		let sps = SpsBuilder::new(Profile::Baseline, Level::L3)
 			.resolution(640, 480)
 			.build()
 			.unwrap();
 		assert_eq!(PpsBuilder::new(&sps).pic_init_qp(52).build(), Err(Error::Range));
+		assert_eq!(PpsBuilder::new(&sps).pic_init_qp(i32::MIN).build(), Err(Error::Range));
 		let pps = PpsBuilder::new(&sps).build().unwrap();
 		// An IDR without its idr_pic_id.
 		let idr = NaluHeader {

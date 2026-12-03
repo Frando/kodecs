@@ -9,9 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Reads through kodecs-h264 0.2, which refuses a NAL unit holding a byte sequence 7.4.1
-  forbids (`0x000000` to `0x000002`, or `0x000003` followed by a byte over 3) as
-  `Error::Invalid("emulation_prevention_three_byte")`.
+- Reads through kodecs-h264 0.2, which refuses a parameter set holding a byte sequence
+  7.4.1 forbids (`0x000000` to `0x000002`, or `0x000003` followed by a byte over 3) as
+  `Error::Invalid("emulation_prevention_three_byte")`. A slice header still parses when
+  such a sequence follows it in the slice data.
 
 ## [0.1.0]
 

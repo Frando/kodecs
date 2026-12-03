@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::bits::{BitReader, rbsp};
+use crate::bits::{BitReader, rbsp, rbsp_prefix};
 
 use crate::{Error, Nalu, NaluType, Pps, Result, Slice, SliceHeader, Sps, Vps};
 
@@ -75,11 +75,7 @@ impl Parser {
 			Ok((syntax, pps))
 		});
 		let (syntax, pps) = parsed.inspect_err(|_| {
-			let id = payload
-				.as_deref()
-				.ok()
-				.and_then(|p| BitReader::new(p).read_ue_max(63).ok());
-			if let Some(id) = id {
+			if let Ok(id) = BitReader::new(&rbsp_prefix(nalu.payload())).read_ue_max(63) {
 				self.active_ppses.remove(&id);
 			}
 		})?;
@@ -129,7 +125,8 @@ impl Parser {
 		}
 		base_layer(&nalu)?;
 
-		let rbsp = rbsp(nalu.payload())?;
+		// The header alone must be intact: the decoder judges damage in the slice data.
+		let rbsp = rbsp_prefix(nalu.payload());
 		let mut r = BitReader::new(&rbsp);
 		// The PPS id, after `first_slice_segment_in_pic_flag` and `no_output_of_prior_pics_flag`.
 		let mut peek = r.clone();

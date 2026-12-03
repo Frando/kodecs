@@ -10,9 +10,10 @@ and trailing-zero trimming. NAL header parsing stays per-codec.
 ## Plan
 
 Decided 2026-12-02 (maintainer, /quest-import): ✅ expose the shared Annex B
-splitter from `kodecs-h264` after `relicense.md` lands (rejected: creating a
+splitter from `kodecs-h264` after the relicense
+(https://github.com/moq-dev/kodecs/pull/90) lands (rejected: creating a
 new shared workspace crate; sharing the deprecated BSD-3-Clause `nal.rs` before
-`relicense.md`).
+the relicense).
 
 - Context: `kodecs-h265` ([moq-dev/kodecs#63](https://github.com/moq-dev/kodecs/pull/63))
   already depends on `kodecs-h264` (for `BitReader`) and copies `nal.rs`'s

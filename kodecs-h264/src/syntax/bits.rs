@@ -10,6 +10,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(verus_keep_ghost), derive(thiserror::Error))]
+#[non_exhaustive]
 pub enum Error {
 	/// The RBSP ended before a syntax element it requires.
 	#[cfg_attr(not(verus_keep_ghost), error("the RBSP ended early"))]
@@ -334,10 +335,12 @@ pub fn unescape(ebsp: &[u8], max_bytes: usize) -> Result<Vec<u8>, Error> {
 	Ok(out)
 }
 
-/// Keeps the valid byte prefix so metadata readers can report damage confined to the VUI.
+/// Removes emulation prevention bytes as [`unescape`] does, but stops at the first sequence
+/// 7.4.1 forbids, returning the RBSP before it with the error, so a reader can use syntax that
+/// precedes the damage.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r.0.len() <= ebsp.len(),))]
-pub(super) fn unescape_prefix(ebsp: &[u8]) -> (Vec<u8>, Result<(), Error>) {
+pub fn unescape_prefix(ebsp: &[u8]) -> (Vec<u8>, Result<(), Error>) {
 	let mut out: Vec<u8> = Vec::with_capacity(ebsp.len());
 	// Zero bytes just written, saturating at two.
 	let mut zeros: u8 = 0;

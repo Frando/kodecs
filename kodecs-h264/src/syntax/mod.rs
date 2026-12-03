@@ -16,7 +16,7 @@ mod sps;
 #[cfg(not(verus_keep_ghost))]
 mod write;
 
-pub use bits::{BitReader, Error, escape, unescape};
+pub use bits::{BitReader, Error, escape, unescape, unescape_prefix};
 pub use nal::{Nalu, NaluHeader, NaluType};
 pub use parser::{Parser, Unit};
 pub use pps::Pps;

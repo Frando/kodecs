@@ -21,7 +21,7 @@ parsed VUI, an absent VUI, and an invalid VUI. This replaces
 
 ### Errors
 
-`Error` is a fieldless `Copy` enum: `Eof`, `NoStopBit`, `Golomb`, `Range`,
+`Error` is a fieldless, non-exhaustive `Copy` enum: `Eof`, `NoStopBit`, `Golomb`, `Range`,
 `Budget`, `Level`, `Unsupported`, and `Missing`. `Missing` replaces
 `MissingSps` and `MissingPps`. `Range` replaces `Range { .. }`, `Fit`, and
 `Invalid`. A NAL unit of the wrong type for the call is `Range`, and a stream
@@ -52,7 +52,8 @@ without a start code is `Ok(None)`. The `Result` alias is gone.
 
 | 0.1 | 0.2 |
 | --- | --- |
-| `Sps::width()`, `height()` | `16 * width_mbs` and `16 * height_mbs`, less the `crop` offsets, which are in luma samples |
+| `Sps::width()`, `height()` | `16 * width_mbs` and `16 * height_mbs` |
+| `Sps::visible_rectangle()` | those sizes less the `crop` offsets, which are in luma samples |
 | `seq_parameter_set_id`, `pic_parameter_set_id` | `id` |
 | `pic_width_in_mbs_minus1`, `pic_height_in_map_units_minus1` | `width_mbs`, `height_mbs` |
 | `log2_max_frame_num_minus4`, `log2_max_pic_order_cnt_lsb_minus4` | `log2_max_frame_num`, `PicOrderCnt::Lsb { log2_max_lsb }` |
@@ -79,7 +80,8 @@ written and is gone.
 names, where `TryFrom<u8>` refused it, and `value()` replaces `as u8`.
 `Profile` adds `High444P`, `Cavlc444Intra`, and the scalable, multiview, MFC,
 and depth profiles. `Level::L2_0` is now `L2`. `Level` no longer derives
-`Default`, `PartialOrd`, or `Ord`; compare `Limits` instead. `Limits::new`
+`Default`, `PartialOrd`, or `Ord`. Compare the `Limits` fields (`max_fs`,
+`max_dpb_mbs`, `max_nal_bytes`) instead. `Limits::new`
 returns `Range` for an unknown level.
 
 ### Writing
