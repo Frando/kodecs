@@ -9,7 +9,7 @@ use std::{error::Error, fmt, fmt::Debug, sync::Arc};
 
 use super::{
 	encoder::Encoder,
-	result::{EncodeError, ErrorKind},
+	result::{EncodeError, ErrorKind, StatusExt},
 };
 use crate::{
 	sys::nvEncodeAPI::{

@@ -25,6 +25,7 @@ Implementation guidance:
   - Unit-test missing-library behavior via a non-existent library path / injected loader returning `LoadError`.
   - Run a real Linux `dlopen` integration test opening ALSA's `null` PCM for playback and capture, negotiating hw/sw params, writing and reading frames, and querying status/timestamps.
 - Register `kodecs-alsa` in workspace `Cargo.toml` and root `README.md`.
+- Land with `release = false` for `kodecs-alsa` in `.release-plz.toml` until [its manual first publish and trusted publisher setup](/quest/m1/kodecs-alsa-trusted-publisher.md) are complete.
 - Cross-repo follow-up (in `moq-dev/moq`, after publish): update `quest/m3/cpal-alsa-runtime.md`, `quest/m3/capture-alsa-link.md`, `quest/m3/cli-packaging.md`, and `quest/m3/pulseaudio-capture-period.md` to switch Linux audio in `moq-audio` to `kodecs-pipewire` + pure-Rust `pulseaudio` + `kodecs-alsa`.
 
 ## Hosts

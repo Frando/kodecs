@@ -42,3 +42,7 @@ through it.
   binary is fine; kodecs-h264's library never depends on it.
 - Fuzzing runs locally and asynchronously, not in `just ci`: CI runs only the
   checked-in corpus as tests.
+
+## Related
+
+- [Nightly benches](/quest/m1/bench-nightly.md) - runs every bench target against the previous night's tree, which `just bench`'s own-regression check can reuse instead of a second mechanism

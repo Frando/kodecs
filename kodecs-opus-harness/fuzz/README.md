@@ -6,8 +6,6 @@ in a sample's bits is a finding. Packets come from the network, so the decoder i
 that faces hostile input.
 
 ```bash
-cargo install --locked cargo-fuzz
-rustup toolchain install nightly
 nix develop --command just fuzz opus_decode
 ```
 

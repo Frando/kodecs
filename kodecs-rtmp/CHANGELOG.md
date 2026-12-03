@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `ClientSession::publish_data` sends a raw AMF0 data payload on the publishing stream,
+  such as script data relayed from another session.
+
+### Changed
+
+- Client and server sessions take caller-supplied elapsed time on methods that
+  generate messages. The crate drops its normal and dev dependencies on `kio`.
+  See [MIGRATE.md](MIGRATE.md) for the new signatures.
+- `ServerSessionEvent::DataReceived { data, timestamp }` carries every data message on
+  the publishing stream as received, replacing `StreamMetadataChanged`.
+- `ClientSessionEvent::UnhandleableOnStatusCode` gains `error`, whether the status level
+  was `error`; an error level wins over any code, a start code included.
+- A repeated `NetStream.Publish.Start` while publishing is a no-op instead of a session
+  error.
+- `ClientSessionEvent::ConnectionRequestAccepted` is now a struct variant with
+  the server's Enhanced RTMP `caps_ex`, `video_fourccs`, and `audio_fourccs`.
+  See [MIGRATE.md](MIGRATE.md) for how to update match arms.
+
+### Fixed
+
+- The chunk writer sends a header for a message with an empty payload.
+- Encoding or decoding a `SetChunkSize` control message rejects zero, matching the chunk codec.
+
 ## [0.1.0]
 
 First release: the RTMP handshake, chunk codec, AMF0, and client and server session
