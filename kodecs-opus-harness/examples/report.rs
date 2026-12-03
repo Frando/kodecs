@@ -2,7 +2,7 @@
 //! decodes of moq-audio's streams under each loss pattern, RFC 8251's vectors under
 //! `opus_compare`, and encodes of the same input.
 //!
-//! Run with `cargo run --release -p kodecs-opus-harness --example report` inside the dev shell.
+//! Run with `cargo run --release -p kodecs-opus-harness --example report` after `just fetch`.
 
 use kodecs_opus_harness::stream::SPECS;
 use kodecs_opus_harness::{Diff, Implementation, Pattern, Version, decode, vectors};
@@ -50,6 +50,7 @@ fn main() {
 	// Created here and private, so it fails rather than write through anything already at the
 	// path, and no other user reads or swaps the decodes in it.
 	let scratch = std::env::temp_dir().join(format!("kodecs-opus-report-{}", std::process::id()));
+	#[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets the directory's mode"))]
 	let mut builder = std::fs::DirBuilder::new();
 	#[cfg(unix)]
 	std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);

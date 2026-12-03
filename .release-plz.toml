@@ -7,15 +7,7 @@ git_release_enable = false
 # Tags name the crate, so they stay distinct however many crates the workspace has.
 git_tag_name = "{{ package }}-v{{ version }}"
 
-[[package]]
-name = "kodecs-alsa"
-release = false
-
 # The maintainer publishes the first version before configuring trusted publishing.
 [[package]]
-name = "kodecs-srt"
-release = false
-
-[[package]]
-name = "kodecs-vaapi"
+name = "kodecs-alsa"
 release = false

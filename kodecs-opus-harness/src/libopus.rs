@@ -1,8 +1,7 @@
 //! C libopus, loaded at runtime.
 //!
-//! The Nix dev shell builds each release without SIMD or runtime CPU detection, as
-//! kodecs-opus's c2rust input was, and exports its shared library's path in
-//! `KODECS_LIBOPUS_1_3_1` or `KODECS_LIBOPUS_1_6_1`. Loading at runtime, each into its own
+//! The build script compiles each release into a shared library without SIMD or runtime CPU
+//! detection, as kodecs-opus's c2rust input was. Loading at runtime, each into its own
 //! namespace, lets both releases run beside each other in one process.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -50,32 +49,24 @@ impl Library {
 	///
 	/// # Panics
 	///
-	/// When the dev shell's variable is unset, or names a library of another release.
+	/// When the library the build script made is gone, or reports another release.
 	pub fn load(version: Version) -> &'static Self {
 		static V1_3_1: OnceLock<Library> = OnceLock::new();
 		static V1_6_1: OnceLock<Library> = OnceLock::new();
-		let (cell, var) = match version {
-			Version::V1_3_1 => (&V1_3_1, "KODECS_LIBOPUS_1_3_1"),
-			Version::V1_6_1 => (&V1_6_1, "KODECS_LIBOPUS_1_6_1"),
+		let (cell, path) = match version {
+			Version::V1_3_1 => (&V1_3_1, env!("LIBOPUS_1_3_1")),
+			Version::V1_6_1 => (&V1_6_1, env!("LIBOPUS_1_6_1")),
 		};
 		cell.get_or_init(|| {
-			let path = std::env::var_os(var).unwrap_or_else(|| {
-				panic!("{var} is unset: run inside `nix develop`, which builds C libopus {version}")
-			});
 			// SAFETY: libopus's initializers only set up its own static tables.
-			let library = unsafe { libloading::Library::new(&path) }
-				.unwrap_or_else(|err| panic!("loading {}: {err}", path.display()));
+			let library =
+				unsafe { libloading::Library::new(path) }.unwrap_or_else(|err| panic!("loading {path}: {err}"));
 			// SAFETY: opus_get_version_string takes nothing and returns a static C string.
 			let reported = unsafe {
 				let get: unsafe extern "C" fn() -> *const c_char = symbol(&library, "opus_get_version_string");
 				CStr::from_ptr(get()).to_string_lossy().into_owned()
 			};
-			assert_eq!(
-				reported,
-				format!("libopus {version}"),
-				"{var} names {}, another release",
-				path.display()
-			);
+			assert_eq!(reported, format!("libopus {version}"), "{path} is another release");
 			Self::bind(library)
 		})
 	}
