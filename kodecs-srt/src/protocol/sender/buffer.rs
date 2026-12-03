@@ -205,7 +205,10 @@ impl SendBuffer {
 	///
 	/// Works range by range, so a peer naming a huge range costs no more than one the size of
 	/// the send buffer.
-	pub(super) fn add_to_loss_list(&mut self, nak: CompressedLossList) -> impl Iterator<Item = (Loss, Range<SeqNumber>)> {
+	pub(super) fn add_to_loss_list(
+		&mut self,
+		nak: CompressedLossList,
+	) -> impl Iterator<Item = (Loss, Range<SeqNumber>)> {
 		use Loss::*;
 		// Modular sequence numbers only order transitively within half the space, and a peer's
 		// range can span that. So place everything by its offset from `base`, half the space

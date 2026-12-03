@@ -5,8 +5,8 @@
 
 use std::{net::SocketAddr, time::Duration};
 
-use bytes::Bytes;
 use crate::Instant;
+use bytes::Bytes;
 use proptest::prelude::*;
 
 use crate::{

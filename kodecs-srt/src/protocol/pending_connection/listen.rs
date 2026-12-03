@@ -405,7 +405,8 @@ mod test {
 
 		let a2 = ControlTypes::Ack2(FullAckSeqNumber::new(random::<u32>() + 1).unwrap());
 		assert_matches!(
-			l.handle_packet(Instant::ZERO,
+			l.handle_packet(
+				Instant::ZERO,
 				Ok((
 					Packet::Control(ControlPacket {
 						timestamp: TimeStamp::from_micros(0),
@@ -428,10 +429,7 @@ mod test {
 		let mut shake = test_induction();
 		shake.shake_type = ShakeType::Waveahand;
 		assert_matches!(
-			l.handle_packet(Instant::ZERO, Ok((
-				build_hs_pack(shake.clone()),
-				conn_addr()
-			))),
+			l.handle_packet(Instant::ZERO, Ok((build_hs_pack(shake.clone()), conn_addr()))),
 			NotHandled(ConnectError::ConclusionExpected)
 		)
 	}

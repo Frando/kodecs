@@ -6,9 +6,8 @@ use std::{cmp::min, str, time::Duration};
 
 use crate::Instant;
 
-
-use crate::options::PacketCount;
 use super::simulator::*;
+use crate::options::PacketCount;
 
 #[test]
 fn not_enough_latency() {

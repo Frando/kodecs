@@ -233,5 +233,4 @@ impl<'a> ReceiverContext<'a> {
 	}
 }
 
-impl DataPacketAction {
-}
+impl DataPacketAction {}

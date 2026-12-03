@@ -1,4 +1,3 @@
-
 use std::{cmp::min, net::SocketAddr, time::Duration};
 
 use crate::Instant;
@@ -212,7 +211,6 @@ fn lossy_connect() {
 fn do_lossy_connect(seed: u64) {
 	let c_sa: SocketAddr = ([127, 0, 0, 1], 2222).into();
 	let l_sa: SocketAddr = ([127, 0, 0, 1], 2224).into();
-
 
 	let r_sid = SocketId(1234);
 	let s_sid = SocketId(2234);

@@ -11,7 +11,6 @@ use log::{info, trace};
 use rand::{SeedableRng, distr::Bernoulli, rngs::StdRng};
 use rand_distr::Normal;
 
-
 use super::simulator::*;
 
 #[test]
