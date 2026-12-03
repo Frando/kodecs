@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Logs go through `tracing` instead of `log`. Connection and listener packet events
   carry the socket id or local address, the peer address, and the reason as fields.
 
+### Fixed
+
+- A connection that hit its close timeout no longer takes a late copy of a packet it
+  already acknowledged as new and delivers it again.
+- A full ACK no longer claims a byte receive rate the wire drops, which it carries only
+  after a link capacity.
+- A rejection no longer echoes the unsupported feature it refuses, which it never sent.
+
 ### Removed
 
 - `SocketOptions::new` and the `Valid` options builder; build `SocketOptions` as a struct

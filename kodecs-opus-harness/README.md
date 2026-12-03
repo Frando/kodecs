@@ -19,6 +19,8 @@ the safe Rust port.
   stereo, and decodes them exactly as C libopus 1.3.1 does.
 - `libopus::packet_tests`: the staged safe parser matches libopus 1.6.1 on packet framing
   and TOC metadata.
+- `tests/celt.rs`: the staged safe CELT decoder decodes the CELT-only streams, vectors, and
+  random CELT packets exactly as C libopus 1.6.1 does, at every output rate and channel count.
 - `tests/silk.rs`: the staged safe SILK decoder decodes SILK-only streams, RFC 8251's SILK
   vectors, and random SILK packets, clean and lost, exactly as C libopus 1.6.1 does.
 - `fuzz::tests`: the committed fuzz regressions and seeds decode alike in both.

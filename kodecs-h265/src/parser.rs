@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::bits::BitReader;
+use crate::bits::{BitReader, rbsp, rbsp_prefix};
 
 use crate::{Error, Nalu, NaluType, Pps, Result, Slice, SliceHeader, Sps, Vps};
 
@@ -14,7 +14,7 @@ use crate::{Error, Nalu, NaluType, Pps, Result, Slice, SliceHeader, Sps, Vps};
 pub struct Parser {
 	active_vpses: BTreeMap<u8, Arc<Vps>>,
 	active_spses: BTreeMap<u8, Arc<Sps>>,
-	/// Each PPS with its payload through its last syntax element, to read again when its SPS
+	/// Each PPS with its RBSP through its last syntax element, to read again when its SPS
 	/// changes. Extension data and trailing bytes are left out, so a PPS keeps a bounded size.
 	active_ppses: BTreeMap<u8, (Arc<[u8]>, Arc<Pps>)>,
 }
@@ -39,8 +39,11 @@ impl Parser {
 	}
 
 	/// Parses an SPS and makes it active, which makes the PPSes parsed against an earlier SPS
-	/// of its id read again when a slice next names them. One that fails to parse replaces any
-	/// SPS of its id with none, so the PPSes and slices that name it fail too.
+	/// of its id read again when a slice next names them.
+	///
+	/// A base-layer SPS that fails to parse replaces any SPS of its id with none, so the PPSes
+	/// and slices that name it fail too, if [`Sps::peek_id`] reads the id. A unit of another
+	/// type or layer, or one whose id `peek_id` cannot read, changes no SPS.
 	pub fn parse_sps(&mut self, nalu: &Nalu) -> Result<&Arc<Sps>> {
 		if nalu.header.type_ != NaluType::Sps {
 			return Err(Error::NalType(nalu.header.type_));
@@ -59,22 +62,26 @@ impl Parser {
 		Ok(&self.active_spses[&key])
 	}
 
-	/// Parses a PPS against the active SPS it names, and makes it active. One that fails to
-	/// parse replaces any PPS of its id with none.
+	/// Parses a PPS against the active SPS it names, and makes it active.
+	///
+	/// A base-layer PPS that fails to parse, including one whose SPS is missing, replaces any
+	/// PPS of its id with none, if [`Pps::peek_id`] reads the id. A unit of another type or
+	/// layer, or one whose id `peek_id` cannot read, changes no PPS.
 	pub fn parse_pps(&mut self, nalu: &Nalu) -> Result<&Arc<Pps>> {
 		if nalu.header.type_ != NaluType::Pps {
 			return Err(Error::NalType(nalu.header.type_));
 		}
 		base_layer(nalu)?;
-		let payload = nalu.payload();
-		let parsed = self.read_pps(payload).and_then(|(pps, r)| {
+		let payload = rbsp(nalu.payload());
+		let parsed = payload.as_deref().map_err(Clone::clone).and_then(|payload| {
+			let (pps, r) = self.read_pps(payload)?;
 			// The bytes holding every bit read, up to the extension data or trailing bits.
 			let syntax = &payload[..payload.len() - r.num_bits_left() / 8];
 			pps.finish(r)?;
 			Ok((syntax, pps))
 		});
 		let (syntax, pps) = parsed.inspect_err(|_| {
-			if let Ok(id) = BitReader::ebsp(payload).read_ue_max(63) {
+			if let Ok(id) = Pps::peek_id(nalu.payload()) {
 				self.active_ppses.remove(&id);
 			}
 		})?;
@@ -83,9 +90,9 @@ impl Parser {
 		Ok(&self.active_ppses[&key].1)
 	}
 
-	/// Reads a PPS payload through its last syntax element, returning the reader there.
-	fn read_pps<'a>(&self, payload: &'a [u8]) -> Result<(Pps, BitReader<'a>)> {
-		let mut r = BitReader::ebsp(payload);
+	/// Reads a PPS RBSP through its last syntax element, returning the reader there.
+	fn read_pps<'a>(&self, rbsp: &'a [u8]) -> Result<(Pps, BitReader<'a>)> {
+		let mut r = BitReader::new(rbsp);
 		// 7.4.3.3.1
 		let pps_id = r.read_ue_max(63)?;
 		let sps_id = r.read_ue_max(15)?;
@@ -124,7 +131,9 @@ impl Parser {
 		}
 		base_layer(&nalu)?;
 
-		let mut r = BitReader::ebsp(nalu.payload());
+		// The header alone must be intact: the decoder judges damage in the slice data.
+		let rbsp = rbsp_prefix(nalu.payload());
+		let mut r = BitReader::new(&rbsp);
 		// The PPS id, after `first_slice_segment_in_pic_flag` and `no_output_of_prior_pics_flag`.
 		let mut peek = r.clone();
 		peek.skip_bits(1 + usize::from(nalu.header.type_.is_irap()))?;
@@ -259,5 +268,47 @@ mod tests {
 		sps[0] = 0x44;
 		assert!(parser.parse_sps(&Nalu::new(&sps).unwrap()).is_err());
 		assert!(parser.get_sps(0).is_some());
+	}
+
+	/// A refused unit reports the id it dropped through `peek_id`, and one with no readable id
+	/// or of another layer drops nothing.
+	#[test]
+	fn peek_id_names_the_set_a_refusal_drops() {
+		let mut parser = active();
+		let sps = hex(SPS);
+		let refused = &sps[..sps.len() - 4];
+		assert!(parser.parse_sps(&Nalu::new(refused).unwrap()).is_err());
+		assert_eq!(Sps::peek_id(Nalu::new(refused).unwrap().payload()).unwrap(), 0);
+		assert!(parser.get_sps(0).is_none());
+
+		let mut parser = active();
+		let mut pps = hex(PPS);
+		*pps.last_mut().unwrap() = 0x80;
+		assert!(parser.parse_pps(&Nalu::new(&pps).unwrap()).is_err());
+		assert_eq!(Pps::peek_id(Nalu::new(&pps).unwrap().payload()).unwrap(), 0);
+		assert!(parser.get_pps(0).is_none());
+
+		// Too short to read an id: an error, and every set stays.
+		let mut parser = active();
+		let short_sps = &sps[..3];
+		assert!(Sps::peek_id(Nalu::new(short_sps).unwrap().payload()).is_err());
+		assert!(parser.parse_sps(&Nalu::new(short_sps).unwrap()).is_err());
+		let short_pps = &hex(PPS)[..2];
+		assert!(Pps::peek_id(Nalu::new(short_pps).unwrap().payload()).is_err());
+		assert!(parser.parse_pps(&Nalu::new(short_pps).unwrap()).is_err());
+		assert!(parser.get_sps(0).is_some());
+		assert!(parser.get_pps(0).is_some());
+
+		// An enhancement layer is refused before any id is read, though `peek_id` still reads one.
+		let mut sps = hex(SPS);
+		sps[1] |= 0x08;
+		assert!(Sps::peek_id(Nalu::new(&sps).unwrap().payload()).is_ok());
+		assert!(parser.parse_sps(&Nalu::new(&sps).unwrap()).is_err());
+		let mut pps = hex(PPS);
+		pps[1] |= 0x08;
+		assert!(Pps::peek_id(Nalu::new(&pps).unwrap().payload()).is_ok());
+		assert!(parser.parse_pps(&Nalu::new(&pps).unwrap()).is_err());
+		assert!(parser.get_sps(0).is_some());
+		assert!(parser.get_pps(0).is_some());
 	}
 }

@@ -4,7 +4,7 @@
 use vstd::prelude::*;
 
 use super::bits::{BitReader, Error};
-use super::nal::NaluHeader;
+use super::nal::{NaluHeader, NaluType};
 use super::pps::Pps;
 use super::sps::{PicOrderCnt, Sps};
 
@@ -179,9 +179,9 @@ impl SliceHeader {
 			res matches Ok(h) ==> h.wf(sps),
 	))]
 	pub(super) fn parse(rbsp: &[u8], nal: NaluHeader, sps: &Sps, pps: &Pps) -> Result<SliceHeader, Error> {
-		let idr = match nal.unit_type {
-			1 => false,
-			5 => true,
+		let idr = match nal.type_ {
+			NaluType::Slice => false,
+			NaluType::SliceIdr => true,
 			// Data partitioning (Extended profile) and the MVC and SVC extensions.
 			_ => return Err(Error::Unsupported),
 		};

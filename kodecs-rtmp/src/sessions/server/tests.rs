@@ -486,26 +486,20 @@ fn can_accept_connection_request() {
 }
 
 #[test]
-fn connect_request_strips_trailing_slash() {
-	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
+fn connect_request_reports_the_app_as_sent() {
+	for app in ["some_app", "some_app/", "some_app//"] {
+		let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 
-	let connect_payload = create_connect_message("some_app/".to_string(), 15, 0, 0.0);
-	let connect_packet = serializer.serialize(&connect_payload, true, false).unwrap();
-	let connect_results = session.handle_input(&connect_packet.bytes[..], Duration::ZERO).unwrap();
-	assert_eq!(
-		connect_results.len(),
-		1,
-		"Unexpected number of responses when handling connect request message"
-	);
+		let connect_payload = create_connect_message(app.to_string(), 15, 0, 0.0);
+		let connect_packet = serializer.serialize(&connect_payload, true, false).unwrap();
+		let connect_results = session.handle_input(&connect_packet.bytes[..], Duration::ZERO).unwrap();
 
-	let (_, events) = split_results(&mut deserializer, connect_results);
-	assert_eq!(events.len(), 1, "Unexpected number of events returned");
-	match events[0] {
-		ServerSessionEvent::ConnectionRequested { ref app_name, .. } => {
-			assert_eq!(app_name, "some_app", "Unexpected app name")
-		}
-		_ => panic!("First event was not as expected: {:?}", events[0]),
-	};
+		let (_, events) = split_results(&mut deserializer, connect_results);
+		match events[..] {
+			[ServerSessionEvent::ConnectionRequested { ref app_name, .. }] => assert_eq!(app_name, app),
+			_ => panic!("Events were not as expected: {events:?}"),
+		};
+	}
 }
 
 #[test]

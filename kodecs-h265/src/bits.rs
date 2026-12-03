@@ -1,76 +1,125 @@
 use crate::{Error, Result};
 
-/// kodecs-h264's reader, whose exp-Golomb and emulation prevention syntax H.265 shares, kept out
-/// of this crate's API so that replacing it is no breaking change here.
-#[derive(Clone)]
-pub(crate) struct BitReader<'a>(kodecs_h264::BitReader<'a>);
+/// The RBSP of a NAL unit payload, its emulation prevention bytes removed by kodecs-h264, whose
+/// exp-Golomb and emulation prevention syntax H.265 shares.
+pub(crate) fn rbsp(payload: &[u8]) -> Result<Vec<u8>> {
+	kodecs_h264::unescape(payload, usize::MAX).map_err(|_| Error::Invalid("emulation_prevention_three_byte"))
+}
+
+/// The RBSP of `payload` up to any byte sequence 7.4.1 forbids, for syntax that precedes damage
+/// elsewhere in the NAL unit: a parameter set's id, or a slice's header before its data.
+pub(crate) fn rbsp_prefix(payload: &[u8]) -> Vec<u8> {
+	kodecs_h264::unescape_prefix(payload).0
+}
+
+/// The emulation prevention bytes in `payload` before the byte at `rbsp_offset` of its RBSP.
+pub(crate) fn epb_before(payload: &[u8], rbsp_offset: usize) -> usize {
+	let (mut zeros, mut read, mut epb) = (0, 0, 0);
+	for &byte in payload {
+		if zeros == 2 && byte == 3 {
+			zeros = 0;
+			epb += 1;
+			continue;
+		}
+		if read == rbsp_offset {
+			break;
+		}
+		read += 1;
+		zeros = if byte == 0 { zeros + 1 } else { 0 };
+	}
+	epb
+}
+
+/// kodecs-h264's reader over an RBSP, kept out of this crate's API so that replacing it is no
+/// breaking change here.
+pub(crate) struct BitReader<'a> {
+	rbsp: &'a [u8],
+	inner: kodecs_h264::BitReader<'a>,
+}
 
 /// This crate's error for one the reader returns.
 fn error(err: kodecs_h264::Error) -> Error {
 	match err {
 		kodecs_h264::Error::Eof => Error::Eof,
 		kodecs_h264::Error::Golomb => Error::Golomb,
-		kodecs_h264::Error::Range { value, min, max } => Error::Range { value, min, max },
-		kodecs_h264::Error::Fit(value) => Error::Fit(value),
-		kodecs_h264::Error::Invalid(what) => Error::Invalid(what),
-		kodecs_h264::Error::Unsupported(what) => Error::Unsupported(what),
 		// The reader returns none of the H.264 parser's own errors.
 		_ => Error::Invalid("bitstream"),
 	}
 }
 
+impl Clone for BitReader<'_> {
+	fn clone(&self) -> Self {
+		let mut copy = Self::new(self.rbsp);
+		copy.skip_bits(self.position()).expect("within the RBSP");
+		copy
+	}
+}
+
 impl<'a> BitReader<'a> {
 	/// Reads RBSP bytes, which carry no emulation prevention.
-	#[cfg(test)]
 	pub fn new(rbsp: &'a [u8]) -> Self {
-		Self(kodecs_h264::BitReader::new(rbsp))
-	}
-
-	/// Reads a NAL unit payload, dropping its emulation prevention bytes.
-	pub fn ebsp(payload: &'a [u8]) -> Self {
-		Self(kodecs_h264::BitReader::ebsp(payload))
+		let inner = kodecs_h264::BitReader::new(rbsp).expect("a slice's bits fit in usize");
+		Self { rbsp, inner }
 	}
 
 	pub fn read_bit(&mut self) -> Result<bool> {
-		self.0.read_bit().map_err(error)
+		self.inner.read_bit().map_err(error)
 	}
 
 	pub fn read_bits<U: TryFrom<u32>>(&mut self, n: u32) -> Result<U> {
-		self.0.read_bits(n).map_err(error)
+		let value = self.inner.read_bits(n).map_err(error)?;
+		U::try_from(value).map_err(|_| Error::Fit(value.into()))
 	}
 
 	pub fn skip_bits(&mut self, n: usize) -> Result<()> {
-		self.0.skip_bits(n).map_err(error)
+		self.inner.skip_bits(n).map_err(error)
 	}
 
 	pub fn read_ue<U: TryFrom<u32>>(&mut self) -> Result<U> {
-		self.0.read_ue().map_err(error)
+		let value = self.inner.read_ue().map_err(error)?;
+		U::try_from(value).map_err(|_| Error::Fit(value.into()))
 	}
 
 	pub fn read_ue_bounded<U: TryFrom<u32>>(&mut self, min: u32, max: u32) -> Result<U> {
-		self.0.read_ue_bounded(min, max).map_err(error)
+		let value = self.inner.read_ue().map_err(error)?;
+		if !(min..=max).contains(&value) {
+			return Err(Error::Range {
+				value: value.into(),
+				min: min.into(),
+				max: max.into(),
+			});
+		}
+		U::try_from(value).map_err(|_| Error::Fit(value.into()))
 	}
 
 	pub fn read_ue_max<U: TryFrom<u32>>(&mut self, max: u32) -> Result<U> {
-		self.0.read_ue_max(max).map_err(error)
+		self.read_ue_bounded(0, max)
 	}
 
 	pub fn read_se_bounded<U: TryFrom<i32>>(&mut self, min: i32, max: i32) -> Result<U> {
-		self.0.read_se_bounded(min, max).map_err(error)
+		let value = self.inner.read_se().map_err(error)?;
+		if !(min..=max).contains(&value) {
+			return Err(Error::Range {
+				value: value.into(),
+				min: min.into(),
+				max: max.into(),
+			});
+		}
+		U::try_from(value).map_err(|_| Error::Fit(value.into()))
+	}
+
+	/// The RBSP bits read.
+	pub fn position(&self) -> usize {
+		self.inner.position()
 	}
 
 	/// The RBSP bits not yet read.
 	pub fn num_bits_left(&self) -> usize {
-		self.0.num_bits_left()
-	}
-
-	/// The emulation prevention bytes dropped so far.
-	pub fn num_epb(&self) -> usize {
-		self.0.num_epb()
+		self.rbsp.len() * 8 - self.position()
 	}
 
 	pub fn byte_aligned(&self) -> bool {
-		self.0.byte_aligned()
+		self.inner.byte_aligned()
 	}
 
 	/// `more_rbsp_data()` (7.2): whether a set bit follows the next one, so the next is not the
@@ -87,17 +136,21 @@ impl<'a> BitReader<'a> {
 				Err(_) => return false,
 			}
 		}
-		while let Ok(byte) = ahead.read_bits::<u8>(8) {
-			if byte != 0 {
-				return true;
-			}
-		}
-		false
+		self.rbsp[ahead.position() / 8..].iter().any(|&byte| byte != 0)
 	}
 
 	/// Reads `rbsp_trailing_bits()` (7.3.2.11), refusing anything after them but zero bytes.
-	pub fn finish(self) -> Result<()> {
-		self.0.finish().map_err(error)
+	pub fn finish(mut self) -> Result<()> {
+		ensure(self.read_bit()?, "rbsp_stop_one_bit")?;
+		let mut zeros = true;
+		while !self.byte_aligned() {
+			zeros &= !self.read_bit()?;
+		}
+		let rest = &self.rbsp[self.position() / 8..];
+		ensure(
+			zeros && rest.iter().all(|&byte| byte == 0),
+			"data after rbsp_trailing_bits",
+		)
 	}
 }
 
