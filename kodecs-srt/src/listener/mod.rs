@@ -233,6 +233,18 @@ impl MultiplexListener {
 		}
 	}
 
+	/// Panics if the listener remembers an ended caller past the expiry of the cookie it could
+	/// replay, which is what bounds that memory.
+	#[cfg(any(test, feature = "fuzz"))]
+	pub(crate) fn assert_bounded(&self, now: Instant) {
+		for until in self.retired.values() {
+			assert!(
+				*until <= now.saturating_add(2 * COOKIE_BUCKET),
+				"a retired caller is kept until {until:?}, past {now:?}'s cookies"
+			);
+		}
+	}
+
 	/// The cookie bucket `now` falls in.
 	fn bucket(&self, now: Instant) -> u64 {
 		now.saturating_duration_since(self.start_time).as_secs() / COOKIE_BUCKET.as_secs()
