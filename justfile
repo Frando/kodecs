@@ -117,7 +117,7 @@ bench *args: fetch
 	fi
 	exec nix develop .#bench --command swole bench "$@"
 
-# Prove kodecs-h264-spike's parsers and kernel contracts with Verus, in the flake's .#verus
+# Prove kodecs-h264's parsers and the spike's kernel contracts with Verus, in the flake's .#verus
 # shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
 # so elsewhere this skips, saying so, and the merge queue proves it.
 verify:
@@ -127,6 +127,8 @@ verify:
 		echo "just verify: skipped, as Verus runs only on Linux; the merge queue runs it" >&2
 		exit 0
 	fi
+	nix develop .#verus --command cargo verus verify --locked --manifest-path kodecs-h264/verify/Cargo.toml \
+		--target-dir "${CARGO_TARGET_DIR:-target}/verus"
 	nix develop .#verus --command cargo verus verify --locked -p kodecs-h264-spike \
 		--target-dir "${CARGO_TARGET_DIR:-target}/verus"
 
@@ -212,5 +214,8 @@ fuzz *args: fetch
 	# A crate's checked-in test streams seed it too, so a cold cache starts from valid input.
 	if [[ "$action" == run && -d $crate/tests/data ]]; then
 		corpora+=("$crate"/tests/data)
+	fi
+	if [[ "$action" == run && "$target" == differential && -d $dir/corpus/stream ]]; then
+		corpora+=("$dir"/corpus/stream)
 	fi
 	exec "${fuzz_command[@]}" "$action" --fuzz-dir "$dir" "$target" "${corpora[@]}" "$@"

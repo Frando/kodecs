@@ -16,8 +16,7 @@ Baselines and exclusions from the 2026-11-30 run:
 - Every crate now passes `clippy -D warnings` and `rustdoc -D warnings` without
   a crate-wide allow; the remaining suppressions are the bindgen and transpiled
   modules', silk's `dangerous_implicit_autorefs` (the only transpiled module
-  still needing it), kodecs-h264's `NaluHeader::len`, kodecs-nvenc's
-  `arc_with_non_send_sync` (until [kodecs-nvenc-trim](/quest/m1/kodecs-nvenc-trim.md)),
+  still needing it), kodecs-h264's `NaluHeader::len`,
   and kodecs-rtmp's crate-level `new_without_default` and `len_without_is_empty`
   (until [kodecs-rtmp-trim](/quest/m1/kodecs-rtmp-trim.md)).
   Re-check each by dropping it and re-linting.
