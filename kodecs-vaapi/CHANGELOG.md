@@ -19,5 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** `Image` is read-only (`AsRef` only); write through `ImageMut::create_uninitialized(&mut surface, format)` and finish with `put`. `Image::derive_from` borrows its surface mutably, since the view is the surface's own memory, and `Picture::derive_image` is gone.
 - **Breaking:** `encode::Config::gop` is a `NonZeroU32`, and `Encoder::new` refuses an odd or empty frame size.
+- **Breaking:** `encode::probe` takes an `&Arc<Display>` and returns the driver's encode size `Limits` (minimum and maximum width and height, each `None` where the driver names none) instead of `()`. `Limits::check` compares a frame size against them at the size the frame is coded at.
+- `Encoder::new` refuses a frame outside the driver's size limits with an error naming the limit, instead of the driver's opaque one, and its device auto-pick skips a node whose limits exclude the frame.
 - Moved into [moq-dev/moq](https://github.com/moq-dev/moq) from [moq-dev/vaapi](https://github.com/moq-dev/vaapi), whose history covers 0.2.1 and earlier.
 - Logs through `tracing` instead of `log`.

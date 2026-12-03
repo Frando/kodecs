@@ -101,8 +101,8 @@ impl Processor {
 	/// which GPU should use. A machine with more than one wants
 	/// [`Processor::new`] or [`Processor::with_display`] instead.
 	pub fn open() -> anyhow::Result<Self> {
-		let (_, display) =
-			crate::display::open_first(probe).map_err(|e| e.context("find a render node that post-processes video"))?;
+		let (_, display) = crate::display::open_first(|display| probe(display))
+			.map_err(|e| e.context("find a render node that post-processes video"))?;
 		Self::with_display(display)
 	}
 
