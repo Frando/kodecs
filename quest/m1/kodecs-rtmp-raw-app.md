@@ -20,15 +20,16 @@ two fields for one value; closing the issue).
 - Tests: a `connect` with app `demo/` surfaces `demo/`; one with `demo` is
   unchanged.
 - Document the behavior change in `kodecs-rtmp/MIGRATE.md` and
-  `kodecs-rtmp/CHANGELOG.md` (`[Unreleased]`), with the one-line strip for
-  callers that relied on it.
+  `kodecs-rtmp/CHANGELOG.md` (`[Unreleased]`). Show how to strip one trailing
+  `/` in connect, publish, and play handlers that relied on the old app name.
 - Check moq-dev/moq's RTMP server path with a local `[patch.crates-io]` that
   never lands; if it needs to strip or refuse the trailing `/`, file an issue
   there.
 - Inherited from `rml_rtmp`
   ([moq-dev/kodecs#13](https://github.com/moq-dev/kodecs/pull/13)).
 
-Public API: none (behavior change). Wire: none.
+Public API: none (behavior change). Wire format: unchanged. The successful
+connect `_result` can carry the verbatim app in its `description`.
 
 ## Closes
 

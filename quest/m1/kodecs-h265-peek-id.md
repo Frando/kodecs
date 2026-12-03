@@ -3,11 +3,13 @@
 ## Goal
 
 `kodecs_h265::Sps::peek_id` is public and a matching public `Pps::peek_id`
-exists, each documented as returning the id whose active set
-`Parser::parse_sps` / `Parser::parse_pps` dropped when they refused the unit
-(and `Err` when no id was read, so no set was dropped). A caller such as
-moq-mux's MPEG-TS timing can then tell "this id is now missing" apart from
-"the parser state is unknown". Additive; no existing API changes.
+exists. Each reads the parameter set id from `Nalu::payload()`. For a NAL unit
+of the matching type in the base layer (`nuh_layer_id == 0`), a failed
+`Parser::parse_sps` or `Parser::parse_pps` clears the set at that id if
+`peek_id` succeeds. If the id cannot be read, or the parser rejects the type
+or layer, no set is cleared. A caller such as moq-mux's MPEG-TS timing can use
+those conditions to determine which cached set it needs to invalidate.
+Additive; no existing API changes.
 
 ## Plan
 
@@ -21,10 +23,11 @@ type; closing the issue).
 - Add `Pps::peek_id(payload: &[u8]) -> Result<u8>` (the `read_ue_max(63)` that
   `Parser::parse_pps` does on failure) and have `parse_pps` call it, so the
   parser and callers share one function and cannot disagree.
-- Update `Parser::parse_sps`/`parse_pps` rustdoc to point at `peek_id`.
-- Unit tests: a refused SPS and PPS whose id reads report that id and leave
-  its set absent from the parser; a unit too short to read an id returns `Err`
-  and leaves every set in place.
+- Update `Parser::parse_sps`/`parse_pps` rustdoc to point at `peek_id` and
+  describe the type and layer checks that precede eviction.
+- Unit tests: a refused base-layer SPS and PPS of the matching type whose id
+  reads report that id and leave its set absent from the parser. A unit too
+  short to read an id returns `Err` and leaves every set in place.
 - `kodecs-h265/CHANGELOG.md` `[Unreleased]`: note the additions.
 - Origin: requested for moq-mux's MPEG-TS timing
   ([moq-dev/moq#10179](https://github.com/moq-dev/moq/pull/10179)), which
