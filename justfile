@@ -172,7 +172,4 @@ fuzz *args:
 	if [[ "$action" == run && -d $crate/tests/data ]]; then
 		corpora+=("$crate"/tests/data)
 	fi
-	if [[ "$action" == run && "$target" == differential && -d $dir/corpus/stream ]]; then
-		corpora+=("$dir"/corpus/stream)
-	fi
 	exec "${fuzz_command[@]}" "$action" --fuzz-dir "$dir" "$target" "${corpora[@]}" "$@"

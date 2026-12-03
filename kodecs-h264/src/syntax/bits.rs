@@ -9,22 +9,31 @@ use vstd::prelude::*;
 /// Why a NAL unit failed to parse.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(verus_keep_ghost), derive(thiserror::Error))]
 pub enum Error {
 	/// The RBSP ended before a syntax element it requires.
+	#[cfg_attr(not(verus_keep_ghost), error("the RBSP ended early"))]
 	Eof,
 	/// The RBSP has no `rbsp_stop_one_bit`.
+	#[cfg_attr(not(verus_keep_ghost), error("no rbsp_stop_one_bit"))]
 	NoStopBit,
 	/// An Exp-Golomb code was longer than 32 bits.
+	#[cfg_attr(not(verus_keep_ghost), error("Exp-Golomb code too long"))]
 	Golomb,
 	/// A syntax element was outside the range the specification allows.
+	#[cfg_attr(not(verus_keep_ghost), error("a syntax element is out of range"))]
 	Range,
 	/// The raw input exceeds the byte budget.
+	#[cfg_attr(not(verus_keep_ghost), error("the NAL unit exceeds the byte budget"))]
 	Budget,
 	/// The stream needs more than its level allows (Table A-1).
+	#[cfg_attr(not(verus_keep_ghost), error("the stream exceeds its level's limits"))]
 	Level,
 	/// The stream uses a feature outside the decoder's scope.
+	#[cfg_attr(not(verus_keep_ghost), error("unsupported H.264 feature"))]
 	Unsupported,
 	/// A parameter set refers to one the parser has not seen.
+	#[cfg_attr(not(verus_keep_ghost), error("missing parameter set"))]
 	Missing,
 }
 

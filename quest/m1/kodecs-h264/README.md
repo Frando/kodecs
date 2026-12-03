@@ -62,8 +62,9 @@ own BSD crate). The derived code is only the header layer; the decoder's
 macroblock layer is new either way, parsers shaped for Verus from the start
 beat retrofitting proofs onto 3k lines of builder-style code, and it keeps the
 2026-11-28 clean-room and license decisions.
-The [clean parsers](/kodecs-h264/src/syntax) are available alongside the derived ones.
-[Relicense](/quest/m1/kodecs-h264/relicense.md) replaces the writer and deletes the derived code.
+The [clean parsers](/kodecs-h264/src/syntax) and their writer are kodecs-h264's API,
+MIT OR Apache-2.0, with the derived code deleted.
+[Relicense](/quest/m1/kodecs-h264/relicense.md) moves kodecs-vaapi and moq-dev/moq onto them.
 
 Rules for the crate's new code, carried from #2's agent instructions:
 
@@ -139,8 +140,8 @@ Decided 2026-11-28 (maintainer, the second `/quest-plan`), replacing the rest of
   until picked up, as #1 had them).
 
 The spike proved the approach. The [harness](/quest/m1/kodecs-h264/harness.md)
-builds the tests, and the clean parsers are available in kodecs-h264.
-[Relicense](/quest/m1/kodecs-h264/relicense.md) replaces the remaining derived code,
+builds the tests, and the clean parsers and writer are kodecs-h264's API.
+[Relicense](/quest/m1/kodecs-h264/relicense.md) moves their remaining users onto them,
 alongside [the decoder](/quest/m1/kodecs-h264/decoder/README.md) (m1),
 [the real-time encoder](/quest/m2/kodecs-h264/README.md) (m2), and
 [offline compression](/quest/m3/kodecs-h264/README.md) (m3). Each

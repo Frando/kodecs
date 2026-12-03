@@ -17,8 +17,8 @@ new shared workspace crate; sharing the deprecated BSD-3-Clause `nal.rs` before
 - Context: `kodecs-h265` ([moq-dev/kodecs#63](https://github.com/moq-dev/kodecs/pull/63))
   already depends on `kodecs-h264` (for `BitReader`) and copies `nal.rs`'s
   Annex B start-code search, trailing-zero trim, `into_owned`, and `AsRef`.
-  Waiting until `relicense.md` lands ensures both crates share the clean
-  MIT OR Apache-2.0 splitter rather than the cros-codecs-derived `nal.rs`.
+  `kodecs-h264` 0.2 frames with its clean MIT OR Apache-2.0
+  `Nalu::next(&mut &[u8], max_bytes)`, so both crates can share it.
 - Expose a unit-splitting helper from `kodecs-h264` (for example returning raw
   NAL unit byte slices without start codes or trailing zeros) and layer both
   crates' `Nalu::next` and `Nalu::new` on top of it.
@@ -30,10 +30,6 @@ new shared workspace crate; sharing the deprecated BSD-3-Clause `nal.rs` before
   malformed headers, trailing start codes, and trailing zero bytes, and record
   the `Nalu::next` behavior change in `kodecs-h264`'s `CHANGELOG.md` and
   `MIGRATE.md`.
-
-## Required
-
-- [Relicense](/quest/m1/kodecs-h264/relicense.md) - switches `kodecs-h264` to its clean MIT OR Apache-2.0 NAL framing
 
 ## Closes
 

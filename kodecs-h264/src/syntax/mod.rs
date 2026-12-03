@@ -12,6 +12,9 @@ mod pps;
 mod scaling;
 mod slice;
 mod sps;
+// The writer is checked by reading back what it writes, not proven.
+#[cfg(not(verus_keep_ghost))]
+mod write;
 
 pub use bits::{BitReader, Error, escape, unescape};
 pub use nal::{Nalu, NaluHeader};
@@ -22,3 +25,5 @@ pub use slice::{Marking, Mmco, Modification, SliceHeader, SliceType, Weight, Wei
 pub use sps::{
 	AspectRatio, Colour, Cpb, Crop, Hrd, Limits, PicOrderCnt, Restriction, Sps, SpsMetadata, Timing, VideoSignal, Vui,
 };
+#[cfg(not(verus_keep_ghost))]
+pub use write::{PpsBuilder, SliceHeaderBuilder, SpsBuilder};

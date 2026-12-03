@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Reads through kodecs-h264 0.2, which refuses a NAL unit holding a byte sequence 7.4.1
+  forbids (`0x000000` to `0x000002`, or `0x000003` followed by a byte over 3) as
+  `Error::Invalid("emulation_prevention_three_byte")`.
+
 ## [0.1.0]
 
 First release: H.265 NAL units, VPS, SPS (with VUI and HRD), PPS, and slice segment headers,

@@ -739,6 +739,25 @@ fn profile(r: &mut BitReader) -> Result<(u8, u8, u8), Error> {
 	Ok((profile_idc, constraint_flags, level_idc))
 }
 
+/// Whether `profile_idc` brings `chroma_format_idc`, the bit depths, and the scaling matrix
+/// (7.3.2.1.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) fn chroma_format_present(profile_idc: u8) -> bool {
+	profile_idc == 100
+		|| profile_idc == 110
+		|| profile_idc == 122
+		|| profile_idc == 244
+		|| profile_idc == 44
+		|| profile_idc == 83
+		|| profile_idc == 86
+		|| profile_idc == 118
+		|| profile_idc == 128
+		|| profile_idc == 138
+		|| profile_idc == 139
+		|| profile_idc == 134
+		|| profile_idc == 135
+}
+
 /// Fields before the VUI, prior to profile and level admission.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 struct Prefix {
@@ -779,20 +798,7 @@ impl Prefix {
 
 		let mut scaling = None;
 		let mut chroma_array_type = 1;
-		if profile_idc == 100
-			|| profile_idc == 110
-			|| profile_idc == 122
-			|| profile_idc == 244
-			|| profile_idc == 44
-			|| profile_idc == 83
-			|| profile_idc == 86
-			|| profile_idc == 118
-			|| profile_idc == 128
-			|| profile_idc == 138
-			|| profile_idc == 139
-			|| profile_idc == 134
-			|| profile_idc == 135
-		{
+		if chroma_format_present(profile_idc) {
 			let chroma_format_idc = r.read_ue_max(3)?;
 			if decoder && chroma_format_idc != 1 {
 				return Err(Error::Unsupported);
