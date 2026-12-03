@@ -11,6 +11,7 @@ Media crates for Rust that are useful without [MoQ](https://github.com/moq-dev/m
 | [`kodecs-rtmp`](kodecs-rtmp) | RTMP handshake, chunk codec, AMF0, and session state machines | [crates.io](https://crates.io/crates/kodecs-rtmp) |
 | [`kodecs-srt`](kodecs-srt) | Sans-io SRT in live mode: handshakes, retransmission, TSBPD, and statistics | [crates.io](https://crates.io/crates/kodecs-srt) |
 | [`kodecs-v4l`](kodecs-v4l) | Video4Linux 2 bindings | [crates.io](https://crates.io/crates/kodecs-v4l) |
+| [`kodecs-vaapi`](kodecs-vaapi) | VA-API hardware encoding and decoding on Linux | [crates.io](https://crates.io/crates/kodecs-vaapi) |
 
 ## Development
 

@@ -180,16 +180,14 @@ impl Error for EncodeError {
 
 macro_rules! statuses {
 	($($code:ident => $kind:ident),+ $(,)?) => {
-		impl From<NVENCSTATUS> for ErrorKind {
-			fn from(status: NVENCSTATUS) -> Self {
-				match status {
-					NVENCSTATUS::NV_ENC_SUCCESS => unreachable!("Success should not be converted to an error."),
-					$(NVENCSTATUS::$code => Self::$kind,)+
+		impl NVENCSTATUS {
+			fn result_without_string(self) -> Result<(), EncodeError> {
+				match self {
+					Self::NV_ENC_SUCCESS => Ok(()),
+					$(Self::$code => Err(EncodeError::new(ErrorKind::$kind, None)),)+
 				}
 			}
-		}
 
-		impl NVENCSTATUS {
 			fn from_raw(raw: u32) -> Result<Self, EncodeError> {
 				const NV_ENC_SUCCESS: u32 = NVENCSTATUS::NV_ENC_SUCCESS as u32;
 				$(const $code: u32 = NVENCSTATUS::$code as u32;)+
@@ -261,38 +259,7 @@ unsafe fn last_error_string(ptr: *const c_char) -> Option<String> {
 }
 
 impl NVENCSTATUS {
-	/// Convert an [`NVENCSTATUS`] to a [`Result`].
-	///
-	/// [`NVENCSTATUS::NV_ENC_SUCCESS`] is converted to `Ok(())`,
-	/// and all other variants are mapped to the corresponding variant
-	/// in [`ErrorKind`]. The error type is [`EncodeError`] which has
-	/// a kind and an optional `String` which might contain additional
-	/// information about the error.
-	///
-	/// # Errors
-	///
-	/// Returns an error whenever the status is not
-	/// [`NVENCSTATUS::NV_ENC_SUCCESS`].
-	///
-	/// # Examples
-	///
-	/// ```no_run
-	/// # use cudarc::driver::CudaContext;
-	/// # use kodecs_nvenc::{sys::nvEncodeAPI::GUID, EncodeError, Encoder, ErrorKind};
-	/// # let cuda_ctx = CudaContext::new(0).unwrap();
-	/// let encoder = Encoder::initialize_with_cuda(cuda_ctx).unwrap();
-	/// // Cause an error by passing in an invalid GUID.
-	/// // `Encoder::get_supported_input_formats()` uses `.result()` internally
-	/// let error = encoder
-	///     .get_supported_input_formats(GUID::default())
-	///     .unwrap_err();
-	/// // Get the kind.
-	/// assert_eq!(error.kind(), ErrorKind::InvalidParam);
-	/// // Get the error message.
-	/// // Unfortunately, it's not always helpful.
-	/// assert_eq!(error.string(), Some("EncodeAPI Internal Error."));
-	/// ```
-	pub fn result(self, encoder: &Encoder) -> Result<(), EncodeError> {
+	fn result(self, encoder: &Encoder) -> Result<(), EncodeError> {
 		self.result_without_string().map_err(|mut err| {
 			err.string = match err.kind {
 				// Avoid getting the string if it is not needed.
@@ -305,31 +272,6 @@ impl NVENCSTATUS {
 			.filter(|s| !s.is_empty());
 			err
 		})
-	}
-
-	/// Convert an [`NVENCSTATUS`] to a [`Result`] without
-	/// using an [`Encoder`].
-	///
-	/// This function is the same as [`NVENCSTATUS::result`] except
-	/// it does not get the error string because it does not have access
-	/// to an [`Encoder`]. This is only useful if you do not have an [`Encoder`]
-	/// yet, for example when initializing the API.
-	///
-	/// You should always prefer to use [`NVENCSTATUS::result`] when possible.
-	///
-	/// # Errors
-	///
-	/// Returns an error whenever the status is not
-	/// [`NVENCSTATUS::NV_ENC_SUCCESS`].
-	pub fn result_without_string(self) -> Result<(), EncodeError> {
-		match self {
-			Self::NV_ENC_SUCCESS => Ok(()),
-			err => Err(EncodeError {
-				kind: err.into(),
-				string: None,
-				cleanup: None,
-			}),
-		}
 	}
 }
 

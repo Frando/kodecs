@@ -10,6 +10,7 @@ members = [
     "kodecs-rtmp",
     "kodecs-srt",
     "kodecs-v4l",
+    "kodecs-vaapi",
 ]
 resolver = "3"
 

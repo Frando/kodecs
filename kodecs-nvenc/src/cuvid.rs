@@ -198,12 +198,12 @@ pub struct Api {
 impl Api {
 	/// The dlopen'd NVDEC API, or an error when `libnvcuvid` (or one of its
 	/// symbols) is unavailable, i.e. the NVIDIA driver is not installed.
-	pub fn get() -> Result<&'static Api, &'static str> {
-		static API: OnceLock<Result<Api, String>> = OnceLock::new();
-		API.get_or_init(Api::load).as_ref().map_err(|e| e.as_str())
+	pub fn get() -> Result<&'static Api, crate::LoadError> {
+		static API: OnceLock<Result<Api, crate::LoadError>> = OnceLock::new();
+		API.get_or_init(Api::load).as_ref().map_err(Clone::clone)
 	}
 
-	fn load() -> Result<Api, String> {
+	fn load() -> Result<Api, crate::LoadError> {
 		// `.so.1` is the versioned SONAME present at runtime; `.so` is the dev
 		// symlink.
 		#[cfg(target_os = "linux")]
@@ -217,33 +217,19 @@ impl Api {
 		// is sound for driver libs. The handle is leaked so the resolved function
 		// pointers stay valid for the process lifetime.
 		unsafe {
-			let library = CANDIDATES
-				.iter()
-				.find_map(|name| libloading::Library::new(*name).ok())
-				.ok_or_else(|| format!("failed to dlopen the NVIDIA decode library (tried {CANDIDATES:?})"))?;
-			let library: &'static libloading::Library = Box::leak(Box::new(library));
-
-			// SAFETY: each symbol uses the name and calling convention from
-			// `sys`. Status has the same ABI as the C CUresult enum, with
-			// every u32 bit pattern valid.
-			unsafe fn sym<T: Copy>(library: &'static libloading::Library, name: &str) -> Result<T, String> {
-				let symbol: libloading::Symbol<T> = unsafe { library.get(name.as_bytes()) }.map_err(|e| {
-					let name = name.trim_end_matches('\0');
-					format!("symbol {name} missing from the NVIDIA decode library: {e}")
-				})?;
-				Ok(*symbol)
-			}
+			let library = crate::loader::open(CANDIDATES)?;
+			// Each symbol matches the SDK declaration, with an integer-compatible Status return.
 
 			Ok(Api {
-				create_video_parser: sym(library, "cuvidCreateVideoParser\0")?,
-				parse_video_data: sym(library, "cuvidParseVideoData\0")?,
-				destroy_video_parser: sym(library, "cuvidDestroyVideoParser\0")?,
-				get_decoder_caps: sym(library, "cuvidGetDecoderCaps\0")?,
-				create_decoder: sym(library, "cuvidCreateDecoder\0")?,
-				destroy_decoder: sym(library, "cuvidDestroyDecoder\0")?,
-				decode_picture: sym(library, "cuvidDecodePicture\0")?,
-				map_video_frame: sym(library, "cuvidMapVideoFrame64\0")?,
-				unmap_video_frame: sym(library, "cuvidUnmapVideoFrame64\0")?,
+				create_video_parser: crate::loader::symbol(library, "cuvidCreateVideoParser")?,
+				parse_video_data: crate::loader::symbol(library, "cuvidParseVideoData")?,
+				destroy_video_parser: crate::loader::symbol(library, "cuvidDestroyVideoParser")?,
+				get_decoder_caps: crate::loader::symbol(library, "cuvidGetDecoderCaps")?,
+				create_decoder: crate::loader::symbol(library, "cuvidCreateDecoder")?,
+				destroy_decoder: crate::loader::symbol(library, "cuvidDestroyDecoder")?,
+				decode_picture: crate::loader::symbol(library, "cuvidDecodePicture")?,
+				map_video_frame: crate::loader::symbol(library, "cuvidMapVideoFrame64")?,
+				unmap_video_frame: crate::loader::symbol(library, "cuvidUnmapVideoFrame64")?,
 			})
 		}
 	}
@@ -252,6 +238,12 @@ impl Api {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	#[ignore = "requires the NVIDIA decode driver"]
+	fn driver_exports_decoder_api() {
+		Api::get().expect("NVDEC driver entry points");
+	}
 
 	#[test]
 	fn unknown_driver_status_is_an_error() {
