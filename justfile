@@ -103,17 +103,19 @@ nvidia:
 bench *args: fetch
 	#!/usr/bin/env bash
 	set -euo pipefail
-	run=(nix develop .#bench --command swole bench)
 	if [[ -n ${1:-} && $1 != -* ]]; then
 		base=$(git rev-parse --verify --end-of-options "$1^{commit}")
 		if git cat-file -e "$base:inputs.txt" 2>/dev/null; then
 			git show "$base:inputs.txt" | just fetch /dev/stdin
 		elif git cat-file -e "$base:kodecs-opus-harness" 2>/dev/null; then
 			# Before inputs.txt the baseline loaded libopus from its Nix shell.
-			exec nix develop "git+file:.?rev=$base&shallow=1" --command "${run[@]}" "$@"
+			libraries=$(nix develop "git+file:.?rev=$base&shallow=1" --command \
+				printenv KODECS_LIBOPUS_1_3_1 KODECS_LIBOPUS_1_6_1)
+			mapfile -t paths <<< "$libraries"
+			export KODECS_LIBOPUS_1_3_1="${paths[0]}" KODECS_LIBOPUS_1_6_1="${paths[1]}"
 		fi
 	fi
-	exec "${run[@]}" "$@"
+	exec nix develop .#bench --command swole bench "$@"
 
 # Prove kodecs-h264-spike's parsers and kernel contracts with Verus, in the flake's .#verus
 # shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
