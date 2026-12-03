@@ -1,39 +1,151 @@
-# Previewing the progressive parser
+# Migrating kodecs-h264
 
-The crate root still exposes the derived parser, writer, and builders. To
-exercise the progressive parser alongside them, import `kodecs_h264::syntax`.
+## kodecs-h264 0.1 -> 0.2
 
-- Construct `Parser::new(max_bytes)` with the application's maximum raw NAL
-  size. Pass a length-delimited NAL starting at its header to `parser.parse`,
-  or an Annex B stream to `parser.next(&mut remaining)`. Both count transport
-  padding. After receiving an SPS, framing uses the largest NAL CPB size of
-  the stored SPSs, capped by the application ceiling. Each PPS and slice
-  also pays its complete transport length against the SPS it references.
-- To frame without decoding, use `Nalu::next(&mut remaining, max_bytes)`.
-  Leading bytes and trailing zeros count. The three-byte start code is free.
-  A budget error discards the remaining Annex B input without searching it.
-- For a standalone SPS use `Sps::parse(nal, max_bytes)`. For catalog and
-  timing information use `SpsMetadata::parse(nal, max_bytes)`. Its width and
-  height are cropped luma samples, including both fields for interlaced video.
-  Its `vui` distinguishes a parsed VUI, an absent VUI, and an invalid VUI.
-- Match `Unit::Sps(id)`, `Unit::Pps(id)`, or `Unit::Slice(header)` on the
-  stream parser's result. Look up a stored parameter set with `sps(id)` or
+The crate root now holds the progressive parsers and a writer for them. Version 0.1's
+parser, builders, writer, and bit reader are gone, with the `syntax` module whose
+types the root now re-exports. Replace `kodecs_h264::syntax::` with `kodecs_h264::`.
+
+### Scope
+
+`Sps::parse`, `Parser`, and the slice header parse progressive 8-bit 4:2:0
+streams up to High profile. They return `Error::Unsupported` for interlaced
+(`frame_mbs_only_flag` 0), 4:2:2, 4:4:4, high bit depth, slice groups, data
+partitioning, SP and SI slices, and the SVC and MVC NAL unit types. They return
+`Error::Level` for streams that exceed their level's frame size, DPB, or
+reference limits. For catalog and timing fields of any SPS, use
+`SpsMetadata::parse(nal, max_bytes)`. Its `width` and `height` are cropped luma
+samples, including both fields for interlaced video. Its `vui` distinguishes a
+parsed VUI, an absent VUI, and an invalid VUI. This replaces
+`Sps::parse_without_vui`.
+
+### Errors
+
+`Error` is a fieldless, non-exhaustive `Copy` enum: `Eof`, `NoStopBit`, `Golomb`, `Range`,
+`Budget`, `Level`, `Unsupported`, and `Missing`. `Missing` replaces
+`MissingSps` and `MissingPps`. `Range` replaces `Range { .. }`, `Fit`, and
+`Invalid`. A NAL unit of the wrong type for the call is `Range`, and a stream
+without a start code is `Ok(None)`. The `Result` alias is gone.
+
+### Framing and the parser
+
+- `Parser::new(max_bytes)` takes the application's largest raw NAL unit size.
+  `parser.parse(nal)` takes one NAL unit starting at its header, and
+  `parser.next(&mut remaining)` takes an Annex B stream. Both count transport
+  padding. After an SPS arrives, framing uses the largest NAL CPB size of the
+  stored SPSs, capped by `max_bytes`, and each PPS and slice also pays its
+  full transport length against the SPS it references.
+- Match `Unit::Sps(id)`, `Unit::Pps(id)`, `Unit::Slice(header)`, or
+  `Unit::Other(type)`. Look up stored parameter sets with `sps(id)` and
   `pps(id)`. An updated SPS reparses the PPSs that refer to it.
-- SPS dimensions are in macroblocks (`width_mbs` and `height_mbs`).
-  Multiply by 16 for coded luma samples. The four optional crop offsets are
-  already in luma samples. VUI and HRD fields use `Option` for presence.
-- SPS, PPS and slice headers give reference counts, logarithms, and QP as
-  decoded values. For example, subtract 26 from `Pps::pic_init_qp` when
-  populating a hardware field named `pic_init_qp_minus26`.
-  `header_bit_size` includes the one-byte NAL header and excludes emulation
-  prevention bytes. The syntax header exposes the VA-API offset. The legacy
-  header also reports separate POC and reference-marking bit sizes and an
-  emulation-prevention byte count. Consumers that need those fields can use
-  the crate-root parser during the preview.
-- `Pps::ids` and `SliceHeader::pps_id` read an unescaped RBSP without the
-  one-byte NAL header. Read length-delimited SEI message fields with
-  `BitReader::new`. Its `more_data()` includes every supplied bit.
-- `BitReader::new` takes an unescaped, length-delimited payload and returns
-  a result. For escaped input call `unescape(payload, max_bytes)` first. Fixed-width and unsigned
-  Exp-Golomb reads return `u32`, and signed reads return `i32`. Use a checked
-  conversion when the consumer needs a narrower type.
+  `parse_sps`, `parse_pps`, `parse_slice_header`, `get_sps`, and `get_pps` are
+  gone.
+- `Nalu::new(nal, max_bytes)` and `Nalu::next(&mut remaining, max_bytes)`
+  replace the `Cursor`-based framing. A budget error discards the remaining
+  Annex B input without searching it.
+- `NaluHeader { ref_idc, type_ }` keeps its fields. `NaluType` keeps its
+  variants, `new`, and `value`. Its `From<u8>`, `is_slice`, and
+  `NaluHeader::{new, idr_pic_flag, is_end, len}` are gone. `Unit::Other`
+  carries the `NaluType`.
+
+### Fields
+
+| 0.1 | 0.2 |
+| --- | --- |
+| `Sps::width()`, `height()` | `16 * width_mbs` and `16 * height_mbs` |
+| `Sps::visible_rectangle()` | those sizes less the `crop` offsets, which are in luma samples |
+| `seq_parameter_set_id`, `pic_parameter_set_id` | `id` |
+| `pic_width_in_mbs_minus1`, `pic_height_in_map_units_minus1` | `width_mbs`, `height_mbs` |
+| `log2_max_frame_num_minus4`, `log2_max_pic_order_cnt_lsb_minus4` | `log2_max_frame_num`, `PicOrderCnt::Lsb { log2_max_lsb }` |
+| `pic_order_cnt_type` and its fields | `pic_order_cnt: PicOrderCnt` |
+| `profile_idc: u8`, `level_idc: u8`, `Sps::level()` | `profile: Profile`, `level: Level`, and `Limits::new(profile, constraint_set3, level)` for the level's limits |
+| `*_flag` booleans | the name without `_flag`, such as `entropy_coding_mode` |
+| `vui_parameters_present_flag` and `vui_parameters` | `vui: Option<Vui>`, whose parts are each an `Option` |
+| `Pps::sps` | `Pps::sps_id`, looked up with `Parser::sps` |
+| `*_minus1` reference counts, `pic_init_qp_minus26`, `slice_qp_delta` | the decoded counts, `pic_init_qp`, and `slice_qp` |
+| `Slice { header, nalu }` | `Unit::Slice(header)`; the caller keeps the NAL unit |
+| `RefPicListModification`, `PredWeightTable`, `RefPicMarking` | `Modification`, `WeightTable`, `Marking` and `Mmco` |
+| `header_bit_size` | unchanged: NAL and slice header bits, emulation prevention excluded |
+
+`SliceHeader::field`, `Field`, `MaxLongTermFrameIdx`, `Point`, and `Rect` are
+gone, as are the slice header's `n_emulation_prevention_bytes`,
+`pic_order_cnt_bit_size`, and `dec_ref_pic_marking_bit_size`.
+`RefPicListModification::abs_diff_view_idx_minus1` (MVC) was never parsed or
+written and is gone.
+
+### Profiles and levels
+
+`Profile` and `Level` hold every value: `Profile::new(profile_idc)` and
+`Level::new(level_idc)` return `Unknown(value)` for a value no other variant
+names, where `TryFrom<u8>` refused it, and `value()` replaces `as u8`.
+`Profile` adds `High444P`, `Cavlc444Intra`, and the scalable, multiview, MFC,
+and depth profiles. `Level::L2_0` is now `L2`. `Level` no longer derives
+`Default`, `PartialOrd`, or `Ord`. Compare the `Limits` fields (`max_fs`,
+`max_dpb_mbs`, `max_nal_bytes`) instead. `Limits::new`
+returns `Range` for an unknown level.
+
+### Writing
+
+- `Sps::write(ref_idc, &mut out)` and `Pps::write(ref_idc, &mut out)` append
+  an Annex B NAL unit with a four-byte start code, as before. `nal_ref_idc`
+  must be nonzero.
+- `SliceHeader::write(nal, &sps, &pps, &mut out)` takes the NAL header and
+  both parameter sets, and returns the padding bit count as before. A header
+  ending in two zero bytes gets no trailing emulation prevention byte, since
+  the slice data decides whether one is needed.
+- `SpsBuilder::new(profile, level)` replaces the `profile_idc` and
+  `level_idc` setters. The builder requires `resolution(width, height)` and
+  sets `id`, `constraint_flags`, `log2_max_frame_num`,
+  `pic_order_cnt`, `max_num_ref_frames`, `direct_8x8_inference`, and `vui`.
+  `PpsBuilder::new(&sps)` sets `id`, `entropy_coding_mode`,
+  `num_ref_idx_l0_default_active`, `pic_init_qp`,
+  `deblocking_filter_control_present`, and `transform_8x8_mode`.
+  `SliceHeaderBuilder::new(&sps, &pps, slice_type)` sets
+  `first_mb_in_slice`, `frame_num`, `pic_order_cnt_lsb`, and `idr_pic_id`.
+  Each `build` returns a `Result`, the value as the parser reads it back, so
+  a builder returns only what parses. `SliceHeaderBuilder::build` takes the
+  `NaluHeader`.
+- These setters are gone, since nothing used them:
+  `SpsBuilder::{mb_adaptive_frame_field_flag, delta_pic_order_always_zero_flag,
+  seq_scaling_matrix_present_flag}` (the last set the flag over all-zero lists,
+  which the writer marked absent, so a decoder used Table 7-2's defaults),
+  `PpsBuilder::num_ref_idx_l1_default_active`, and the five `num_ref_idx_*`
+  setters of `SliceHeaderBuilder`. A slice header signals an override when
+  its counts differ from the PPS's defaults. `frame_mbs_only_flag`,
+  `chroma_format_idc`, and the bit depths are fixed at progressive 8-bit
+  4:2:0.
+
+- Other 0.1 setters map as follows:
+  - `SpsBuilder`: `seq_parameter_set_id` is `id`, and `direct_8x8_inference_flag`
+    is `direct_8x8_inference`. `log2_max_frame_num_minus4` and
+    `max_frame_num` are `log2_max_frame_num`. `pic_order_cnt_type`,
+    `log2_max_pic_order_cnt_lsb_minus4`, and `max_pic_order_cnt_lsb` are
+    `pic_order_cnt(PicOrderCnt::..)`. `vui_parameters_present`,
+    `aspect_ratio_idc`, `sar_resolution`, `aspect_ratio`, `timing_info`,
+    `video_signal_type`, `bitstream_restrictions_present`,
+    `max_num_reorder_frames`, and `max_dec_frame_buffering` are one
+    `vui(Vui { aspect_ratio, video_signal, timing, restriction, .. })`.
+    `frame_crop` and `frame_crop_offsets` are gone: `resolution` crops the
+    right and bottom. For another crop, set `crop` on the built `Sps` before
+    `write`, and parse the result to check it. `build` returns a `Result<Sps>`,
+    not an `Arc`.
+  - `PpsBuilder::new` takes `&Sps`. `pic_parameter_set_id` is `id`, and
+    `pic_init_qp_minus26` and `pic_init_qp(u8)` are `pic_init_qp(i32)`.
+    `num_ref_idx_l0_default_active_minus1` is
+    `num_ref_idx_l0_default_active`, and the `*_flag` setters drop `_flag`.
+  - `SliceHeaderBuilder::new(&sps, &pps, slice_type)` replaces `new(&pps)` and
+    `slice_type`. `frame_num`, `pic_order_cnt_lsb`, and `idr_pic_id` take
+    `u32`.
+
+### Bit reader
+
+`BitReader::new(data)` reads an unescaped, length-delimited payload and returns
+a `Result`. For escaped input, call `unescape(payload, max_bytes)` first, which
+also refuses the byte sequences 7.4.1 forbids. `BitReader::ebsp`,
+`num_epb`, `num_bits_left`, and `finish` are gone, and `position()` counts RBSP
+bits read. Fixed-width and unsigned Exp-Golomb reads return `u32`, signed reads
+return `i32`, and `read_ue_max` and `read_se_bounded` check the range. Use a
+checked conversion where a narrower type is needed. `more_data()` includes
+every supplied bit. `escape(rbsp, &mut out)` now ends a payload that finishes
+in two zero bytes with an emulation prevention byte, so Annex B framing keeps
+them.

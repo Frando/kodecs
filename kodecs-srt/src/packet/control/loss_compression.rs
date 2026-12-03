@@ -3,7 +3,7 @@ use std::iter::Iterator;
 use super::SeqNumber;
 
 /// Iterator for compressing loss lists
-pub struct CompressLossList<I> {
+pub(super) struct CompressLossList<I> {
 	/// Underlying iterator
 	iterator: I,
 
@@ -77,7 +77,7 @@ where
 
 // keep in mind loss_list must be sorted
 // takes in a list of u32, which is the loss list
-pub fn compress_loss_list<I>(loss_list: I) -> CompressLossList<I>
+pub(super) fn compress_loss_list<I>(loss_list: I) -> CompressLossList<I>
 where
 	I: Iterator<Item = SeqNumber>,
 {
@@ -88,13 +88,15 @@ where
 	}
 }
 
-pub struct DecompressLossList<I> {
+#[cfg(test)]
+pub(super) struct DecompressLossList<I> {
 	iterator: I,
 
 	/// The next number of the range being expanded, and its last.
 	loop_next_end: Option<(SeqNumber, SeqNumber)>,
 }
 
+#[cfg(test)]
 impl<I: Iterator<Item = u32>> Iterator for DecompressLossList<I> {
 	type Item = SeqNumber;
 
@@ -128,7 +130,8 @@ impl<I: Iterator<Item = u32>> Iterator for DecompressLossList<I> {
 	}
 }
 
-pub fn decompress_loss_list<I: Iterator<Item = u32>>(loss_list: I) -> DecompressLossList<I> {
+#[cfg(test)]
+pub(super) fn decompress_loss_list<I: Iterator<Item = u32>>(loss_list: I) -> DecompressLossList<I> {
 	DecompressLossList {
 		iterator: loss_list,
 		loop_next_end: None,

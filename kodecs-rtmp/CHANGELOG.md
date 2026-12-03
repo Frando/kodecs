@@ -42,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   required by each event. See [MIGRATE.md](MIGRATE.md) for updated constructors
   and match arms.
 
+- `ServerSessionEvent::ConnectionRequested::app_name` is the `connect` app exactly as the
+  client sent it, without popping a trailing `/`, so a server can refuse the
+  `rtmp://host/demo//cam` alias of `rtmp://host/demo/cam`. See [MIGRATE.md](MIGRATE.md).
+
 ### Fixed
 
 - Malformed or premature play requests return `NetStream.Play.Failed` in `_error`.

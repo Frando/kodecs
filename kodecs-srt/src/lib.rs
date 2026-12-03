@@ -4,7 +4,7 @@
 //! drop, and statistics.
 //!
 //! Nothing here touches a socket or a clock. Feed [`listener::MultiplexListener`],
-//! [`protocol::pending_connection::connect::Connect`], and [`connection::DuplexConnection`]
+//! [`caller::Connect`], and [`connection::DuplexConnection`]
 //! the datagrams you receive and the current [`Instant`], and send the
 //! datagrams they return. Use [`Instant::from_elapsed`] with the time elapsed since a
 //! fixed monotonic origin shared by the listener, its connections, and their timers.
@@ -33,15 +33,31 @@
 //! - refuses a peer's maximum packet size below 76 bytes, which upstream looped on.
 //! - fixed sequence-number arithmetic across the 31-bit wrap in the receive buffer.
 //! - takes time as a caller-supplied [`Instant`].
+//! - exposes only what a driver names, defaults the sender buffer to libsrt's 8192
+//!   packets instead of 32, and logs through `tracing`, with a peer's malformed or
+//!   unsolicited packets at debug and counted in [`statistics::SocketStatistics`].
+
+// The public API is what a driver names; everything else stays crate-private.
+#![warn(unreachable_pub, unnameable_types)]
 
 mod instant;
 pub use instant::Instant;
 
+/// Stream id access-control syntax and the reasons a handshake is refused.
 pub mod access;
+pub mod caller;
+/// An open connection's state machine.
 pub mod connection;
+/// The listener, which multiplexes handshakes and connections on one socket.
 pub mod listener;
+/// Socket options, as libsrt names them.
 pub mod options;
+/// The datagram a driver parses and serializes.
 pub mod packet;
-pub mod protocol;
+mod protocol;
+/// Validated options for the listener and caller.
 pub mod settings;
+/// Connection and listener statistics.
 pub mod statistics;
+#[cfg(test)]
+mod tests;

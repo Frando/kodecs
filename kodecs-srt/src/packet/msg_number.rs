@@ -6,7 +6,7 @@ modular_num! {
 
 impl MsgNumber {
 	#[must_use]
-	pub fn increment(&mut self) -> Self {
+	pub(crate) fn increment(&mut self) -> Self {
 		let result = *self;
 		*self += 1;
 		result

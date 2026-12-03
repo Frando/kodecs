@@ -18,19 +18,19 @@ fn write_hex(f: &mut Formatter<'_>, bytes: &[u8]) -> fmt::Result {
 }
 
 #[derive(Clone, Eq, PartialEq)]
-pub struct Salt([u8; 16]);
+pub(crate) struct Salt([u8; 16]);
 
 impl Salt {
-	pub fn new_random() -> Self {
+	pub(crate) fn new_random() -> Self {
 		Self(rand::random())
 	}
 
 	/// The salt in `bytes`, if they are exactly 16.
-	pub fn try_from(bytes: &[u8]) -> Option<Salt> {
+	pub(crate) fn try_from(bytes: &[u8]) -> Option<Salt> {
 		bytes.try_into().ok().map(Salt)
 	}
 
-	pub fn generate_stream_iv_for(&self, seq_number: SeqNumber) -> StreamInitializationVector {
+	pub(crate) fn generate_stream_iv_for(&self, seq_number: SeqNumber) -> StreamInitializationVector {
 		/* HaiCrypt-TP CTR mode IV (128-bit): (all these are in bytes)
 		 *    0   1   2   3   4   5  6   7   8   9   10  11  12  13  14  15
 		 * +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
@@ -55,7 +55,7 @@ impl Salt {
 		StreamInitializationVector(out)
 	}
 
-	pub fn as_slice(&self) -> &[u8] {
+	pub(crate) fn as_slice(&self) -> &[u8] {
 		&self.0
 	}
 }
@@ -69,10 +69,10 @@ impl Debug for Salt {
 }
 
 #[derive(Clone, Eq, PartialEq)]
-pub struct StreamInitializationVector([u8; 16]);
+pub(crate) struct StreamInitializationVector([u8; 16]);
 
 impl StreamInitializationVector {
-	pub fn as_bytes(&self) -> &[u8; 16] {
+	pub(crate) fn as_bytes(&self) -> &[u8; 16] {
 		&self.0
 	}
 }
@@ -87,7 +87,7 @@ impl Debug for StreamInitializationVector {
 
 /// An AES key, whose `Debug` hides it.
 #[derive(Clone, Eq, PartialEq)]
-pub enum EncryptionKey {
+pub(crate) enum EncryptionKey {
 	Bytes16([u8; 16]),
 	Bytes24([u8; 24]),
 	Bytes32([u8; 32]),
@@ -95,7 +95,7 @@ pub enum EncryptionKey {
 
 impl EncryptionKey {
 	/// A random key of `size`, AES-128 if unspecified.
-	pub fn new_random(size: KeySize) -> Self {
+	pub(crate) fn new_random(size: KeySize) -> Self {
 		use EncryptionKey::*;
 		match size {
 			KeySize::AES128 | KeySize::Unspecified => Bytes16(rand::random()),
@@ -105,7 +105,7 @@ impl EncryptionKey {
 	}
 
 	/// The key in `bytes`, if they are 16, 24, or 32.
-	pub fn try_from(bytes: &[u8]) -> Option<EncryptionKey> {
+	pub(crate) fn try_from(bytes: &[u8]) -> Option<EncryptionKey> {
 		use EncryptionKey::*;
 		Some(match bytes.len() {
 			16 => Bytes16(bytes.try_into().ok()?),
@@ -115,7 +115,7 @@ impl EncryptionKey {
 		})
 	}
 
-	pub fn size(&self) -> KeySize {
+	pub(crate) fn size(&self) -> KeySize {
 		match self {
 			EncryptionKey::Bytes16(_) => KeySize::AES128,
 			EncryptionKey::Bytes24(_) => KeySize::AES192,
@@ -123,7 +123,7 @@ impl EncryptionKey {
 		}
 	}
 
-	pub fn as_bytes(&self) -> &[u8] {
+	pub(crate) fn as_bytes(&self) -> &[u8] {
 		use EncryptionKey::*;
 		match self {
 			Bytes16(key) => &key[..],
@@ -147,7 +147,7 @@ impl Debug for EncryptionKey {
 
 /// The key that wraps the stream keys, derived from the passphrase and salt.
 #[derive(Clone, Eq, PartialEq)]
-pub struct KeyEncryptionKey(EncryptionKey);
+pub(crate) struct KeyEncryptionKey(EncryptionKey);
 
 impl KeyEncryptionKey {
 	/// libsrt's PBKDF2 rounds, `HAICRYPT_PBKDF2_ITER_CNT`.
@@ -156,7 +156,7 @@ impl KeyEncryptionKey {
 	/// Derives the key of `size` as libsrt does: PBKDF2-HMAC-SHA1 over the last 8 bytes of the
 	/// salt.
 	/// <https://github.com/Haivision/srt/blob/2ef4ef003c2006df1458de6d47fbe3d2338edf69/haicrypt/hcrypt_sa.c#L69-L103>
-	pub fn new(passphrase: &Passphrase, size: KeySize, salt: &Salt) -> Self {
+	pub(crate) fn new(passphrase: &Passphrase, size: KeySize, salt: &Salt) -> Self {
 		fn derive<const N: usize>(passphrase: &Passphrase, salt: &Salt) -> [u8; N] {
 			let mut key = [0u8; N];
 			pbkdf2::pbkdf2_hmac::<Sha1>(passphrase.as_bytes(), &salt.0[8..], KeyEncryptionKey::ROUNDS, &mut key);
@@ -172,7 +172,7 @@ impl KeyEncryptionKey {
 	}
 
 	/// Wraps `keys`, a whole number of 8-byte blocks, into 8 more bytes.
-	pub fn wrap(&self, keys: &[u8]) -> Option<Vec<u8>> {
+	pub(crate) fn wrap(&self, keys: &[u8]) -> Option<Vec<u8>> {
 		let mut wrapped = vec![0; keys.len() + 8];
 		use EncryptionKey::*;
 		match &self.0 {
@@ -186,7 +186,7 @@ impl KeyEncryptionKey {
 
 	/// Unwraps keys that `wrap` produced under the same key, or `None` if they fail the
 	/// integrity check, as under the wrong passphrase.
-	pub fn unwrap(&self, wrapped: &[u8]) -> Option<Vec<u8>> {
+	pub(crate) fn unwrap(&self, wrapped: &[u8]) -> Option<Vec<u8>> {
 		let mut keys = vec![0; wrapped.len().checked_sub(8)?];
 		use EncryptionKey::*;
 		match &self.0 {

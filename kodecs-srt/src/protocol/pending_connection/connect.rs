@@ -6,7 +6,8 @@ use crate::Instant;
 use ConnectError::*;
 use ConnectState::*;
 use ConnectionResult::*;
-use log::info;
+use rand::random;
+use tracing::info;
 
 use crate::{
 	connection::Connection, options::StreamId, packet::*, protocol::handshake::Handshake, settings::ConnInitSettings,
@@ -37,7 +38,7 @@ impl Default for ConnectState {
 }
 
 impl ConnectState {
-	pub fn new() -> ConnectState {
+	pub(crate) fn new() -> ConnectState {
 		Configured
 	}
 }
@@ -48,7 +49,7 @@ pub struct Connect {
 	init_settings: ConnInitSettings,
 	state: ConnectState,
 	streamid: Option<StreamId>,
-	starting_send_seqnum: SeqNumber,
+	pub(crate) starting_send_seqnum: SeqNumber,
 }
 
 impl Connect {
@@ -57,7 +58,6 @@ impl Connect {
 		local_addr: IpAddr,
 		init_settings: ConnInitSettings,
 		streamid: Option<StreamId>,
-		starting_send_seqnum: SeqNumber,
 	) -> Self {
 		Connect {
 			remote,
@@ -65,7 +65,7 @@ impl Connect {
 			init_settings,
 			state: ConnectState::new(),
 			streamid,
-			starting_send_seqnum,
+			starting_send_seqnum: random(),
 		}
 	}
 
@@ -75,7 +75,7 @@ impl Connect {
 			timestamp: TimeStamp::from_micros(0), // TODO: this is not zero in the reference implementation
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: self.starting_send_seqnum,
-				max_packet_size: self.init_settings.max_segment_size,
+				max_segment_size: self.init_settings.max_segment_size,
 				max_flow_size: self.init_settings.max_flow_size,
 				socket_id: self.init_settings.local_sockid,
 				shake_type: ShakeType::Induction,
@@ -88,7 +88,7 @@ impl Connect {
 		SendPacket((packet, self.remote))
 	}
 
-	pub fn wait_for_induction(
+	pub(crate) fn wait_for_induction(
 		&mut self,
 		from: SocketAddr,
 		timestamp: TimeStamp,
@@ -117,7 +117,7 @@ impl Connect {
 			}
 			(ShakeType::Induction, HandshakeVsInfo::V5 { .. }, from) => NotHandled(UnexpectedHost(self.remote, from)),
 			(ShakeType::Induction, version, _) => NotHandled(UnsupportedProtocolVersion(version.version())),
-			(_, _, _) => NotHandled(InductionExpected(info)),
+			(_, _, _) => NotHandled(InductionExpected),
 		}
 	}
 
@@ -142,8 +142,8 @@ impl Connect {
 						unsupported: Some(unsupported),
 						..
 					}) => Some(ConclusionError::Unsupported(*unsupported)),
-					_ if segment_size(&self.init_settings, info.max_packet_size) < MIN_PACKET_SIZE => {
-						Some(ConclusionError::PacketSizeTooSmall(info.max_packet_size))
+					_ if segment_size(&self.init_settings, info.max_segment_size) < MIN_PACKET_SIZE => {
+						Some(ConclusionError::PacketSizeTooSmall(info.max_segment_size))
 					}
 					_ if !initiator.accepts_key_material(&info.info) => Some(ConclusionError::Unsecure),
 					_ => None,
@@ -176,7 +176,7 @@ impl Connect {
 			}
 			(ShakeType::Rejection(_), _, from) => NotHandled(UnexpectedHost(self.remote, from)),
 			(ShakeType::Induction, _, _) => NoAction,
-			(_, _, _) => NotHandled(ConclusionExpected(info)),
+			(_, _, _) => NotHandled(ConclusionExpected),
 		}
 	}
 
@@ -187,7 +187,7 @@ impl Connect {
 			Ok((packet, from)) => match (self.state.clone(), packet) {
 				(InductionResponseWait(_), Packet::Control(control)) => match control.control_type {
 					ControlTypes::Handshake(shake) => self.wait_for_induction(from, control.timestamp, shake, now),
-					control_type => NotHandled(HandshakeExpected(control_type)),
+					_ => NotHandled(HandshakeExpected),
 				},
 				(ConclusionResponseWait(request, cm), Packet::Control(control)) => match control.control_type {
 					ControlTypes::Handshake(shake) => {
@@ -206,7 +206,7 @@ impl Connect {
 						}
 						self.wait_for_conclusion(from, now, shake, cm)
 					}
-					control_type => NotHandled(HandshakeExpected(control_type)),
+					_ => NotHandled(HandshakeExpected),
 				},
 				(_, Packet::Data(data)) => NotHandled(ControlExpected(data)),
 				(_, _) => NoAction,
@@ -259,7 +259,7 @@ mod test {
 				socket_id: SocketId(5678),
 				info: HandshakeVsInfo::V5(HsV5Info::default()),
 				init_seq_num: random(),
-				max_packet_size: PacketSize(8192),
+				max_segment_size: PacketSize(8192),
 				max_flow_size: PacketCount(1234),
 				shake_type: ShakeType::Induction,
 				peer_addr: [127, 0, 0, 1].into(),
@@ -285,7 +285,7 @@ mod test {
 			dest_sockid: TEST_SOCKID,
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				init_seq_num: c.starting_send_seqnum,
-				max_packet_size: PacketSize(8192),
+				max_segment_size: PacketSize(8192),
 				max_flow_size: PacketCount(1234),
 				shake_type: ShakeType::Rejection(RejectReason::Server(ServerRejectReason::BadMode)),
 				socket_id: SocketId(5678),
@@ -330,7 +330,6 @@ mod test {
 				key_refresh: Default::default(),
 			},
 			sid,
-			random(),
 		)
 	}
 }

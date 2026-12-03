@@ -1,14 +1,12 @@
-pub mod simulator;
-
 use std::{cmp::min, net::SocketAddr, time::Duration};
 
-use kodecs_srt::Instant;
+use crate::Instant;
 
-use log::debug;
 use rand::{SeedableRng, rngs::StdRng};
 use rand_distr::{Bernoulli, Normal};
+use tracing::debug;
 
-use kodecs_srt::{
+use crate::{
 	connection::{DuplexConnection, Input},
 	listener::{self, AccessControlResponse, MultiplexListener},
 	packet::*,
@@ -16,7 +14,7 @@ use kodecs_srt::{
 	settings::*,
 };
 
-use simulator::*;
+use super::simulator::*;
 
 const CONN_TICK_TIME: Duration = Duration::from_millis(100);
 
@@ -36,7 +34,7 @@ struct Conn {
 }
 
 impl ConnectEntity {
-	pub fn handle_packet(
+	fn handle_packet(
 		&mut self,
 		packet: Packet,
 		now: Instant,
@@ -134,7 +132,6 @@ fn precise_ts0() {
 	let r_sa = ([127, 0, 0, 1], 2222).into();
 	let s_sa: SocketAddr = ([127, 0, 0, 1], 2224).into();
 
-	let seqno = SeqNumber::new_truncate(0);
 	let s_sid = SocketId(1234);
 	let r_sid = SocketId(5678);
 
@@ -143,7 +140,7 @@ fn precise_ts0() {
 	let start = Instant::ZERO;
 
 	let send = ConnectEntity::PendingC(
-		Connect::new(
+		connect(
 			r_sa,
 			s_sa.ip(),
 			ConnInitSettings {
@@ -151,8 +148,6 @@ fn precise_ts0() {
 				send_latency: Duration::from_millis(2000),
 				..ConnInitSettings::default()
 			},
-			None,
-			seqno,
 		),
 		start,
 	);
@@ -217,8 +212,6 @@ fn do_lossy_connect(seed: u64) {
 	let c_sa: SocketAddr = ([127, 0, 0, 1], 2222).into();
 	let l_sa: SocketAddr = ([127, 0, 0, 1], 2224).into();
 
-	let start_seqno = SeqNumber::new_truncate(0);
-
 	let r_sid = SocketId(1234);
 	let s_sid = SocketId(2234);
 
@@ -233,15 +226,13 @@ fn do_lossy_connect(seed: u64) {
 	};
 
 	let c = ConnectEntity::PendingC(
-		Connect::new(
+		connect(
 			l_sa,
 			c_sa.ip(),
 			ConnInitSettings {
 				local_sockid: s_sid,
 				..ConnInitSettings::default()
 			},
-			None,
-			start_seqno,
 		),
 		start,
 	);
@@ -278,7 +269,7 @@ fn encrypted_connect() {
 	let start = Instant::ZERO;
 
 	let c = ConnectEntity::PendingC(
-		Connect::new(
+		connect(
 			l_sa,
 			c_sa.ip(),
 			ConnInitSettings {
@@ -286,8 +277,6 @@ fn encrypted_connect() {
 				key_settings: Some(key_settings(KeySize::AES192)),
 				..ConnInitSettings::default()
 			},
-			None,
-			SeqNumber::new_truncate(0),
 		),
 		start,
 	);
@@ -412,4 +401,11 @@ fn complete(mut conn: Conn, start: Instant) -> (DuplexConnection, DuplexConnecti
 
 		current_time = next_time;
 	}
+}
+
+/// A caller starting at sequence number 0, so the test can predict what it sends.
+fn connect(remote: SocketAddr, local: std::net::IpAddr, settings: ConnInitSettings) -> Connect {
+	let mut connect = Connect::new(remote, local, settings, None);
+	connect.starting_send_seqnum = SeqNumber::new_truncate(0);
+	connect
 }

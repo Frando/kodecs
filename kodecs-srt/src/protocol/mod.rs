@@ -1,7 +1,7 @@
-pub mod encryption;
-pub mod handshake;
-pub mod output;
-pub mod pending_connection;
-pub mod receiver;
-pub mod sender;
-pub mod time;
+pub(crate) mod encryption;
+pub(crate) mod handshake;
+pub(crate) mod output;
+pub(crate) mod pending_connection;
+pub(crate) mod receiver;
+pub(crate) mod sender;
+pub(crate) mod time;

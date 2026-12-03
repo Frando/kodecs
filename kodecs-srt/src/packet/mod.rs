@@ -1,7 +1,7 @@
 // Packet structures
 // see https://tools.ietf.org/html/draft-gg-udt-03#page-5
 
-mod control;
+pub(crate) mod control;
 mod data;
 mod error;
 mod modular_num;
@@ -10,13 +10,16 @@ mod seq_number;
 mod socket_id;
 mod time;
 
-pub use control::*;
-pub use data::*;
+pub(crate) use control::*;
+pub(crate) use data::*;
+pub(crate) use msg_number::*;
+pub(crate) use seq_number::*;
+pub(crate) use time::*;
+
+pub use control::ControlPacket;
+pub use data::DataPacket;
 pub use error::*;
-pub use msg_number::*;
-pub use seq_number::*;
 pub use socket_id::*;
-pub use time::*;
 
 use std::{
 	fmt::{self, Debug, Formatter},
@@ -40,14 +43,8 @@ impl Packet {
 	const UDP_HEADER_SIZE: u64 = 8;
 	const SRT_HEADER_SIZE: u64 = 16;
 
-	pub const HEADER_SIZE: PacketSize =
+	pub(crate) const HEADER_SIZE: PacketSize =
 		PacketSize(Self::IPV4_HEADER_SIZE + Self::UDP_HEADER_SIZE + Self::SRT_HEADER_SIZE);
-
-	pub fn timestamp(&self) -> TimeStamp {
-		match *self {
-			Packet::Data(DataPacket { timestamp, .. }) | Packet::Control(ControlPacket { timestamp, .. }) => timestamp,
-		}
-	}
 
 	pub fn dest_sockid(&self) -> SocketId {
 		match *self {
@@ -57,26 +54,12 @@ impl Packet {
 		}
 	}
 
-	pub fn data(&self) -> Option<&DataPacket> {
-		if let Packet::Data(d) = self { Some(d) } else { None }
-	}
-
-	pub fn control(&self) -> Option<&ControlPacket> {
+	pub(crate) fn control(&self) -> Option<&ControlPacket> {
 		if let Packet::Control(c) = self { Some(c) } else { None }
 	}
 
-	pub fn is_handshake(&self) -> bool {
-		matches!(
-			self,
-			Packet::Control(ControlPacket {
-				control_type: ControlTypes::Handshake(_),
-				..
-			})
-		)
-	}
-
 	/// Wire size of the packet, including IP+UDP+SRT headers
-	pub fn wire_size(&self) -> usize {
+	pub(crate) fn wire_size(&self) -> usize {
 		match self {
 			Packet::Data(d) => d.wire_size(),
 			Packet::Control(c) => c.wire_size(),

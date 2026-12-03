@@ -1,15 +1,13 @@
-use kodecs_srt::connection::Input;
-use log::{info, trace};
+use crate::connection::Input;
 use rand::{SeedableRng, rngs::StdRng};
 use rand_distr::{Bernoulli, Normal};
 use std::{cmp::min, str, time::Duration};
+use tracing::{info, trace};
 
-use kodecs_srt::Instant;
+use crate::Instant;
 
-pub mod simulator;
-
-use kodecs_srt::options::PacketCount;
-use simulator::*;
+use super::simulator::*;
+use crate::options::PacketCount;
 
 #[test]
 fn not_enough_latency() {

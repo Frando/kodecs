@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use crate::Instant;
 
-use log::info;
+use tracing::info;
 
 use crate::settings::SocketId;
 
@@ -15,14 +15,15 @@ enum Status {
 }
 
 #[derive(Debug)]
-pub struct ConnectionStatus {
+pub(crate) struct ConnectionStatus {
 	connection: Status,
 	sender: Status,
 	receiver: Status,
 }
 
 impl ConnectionStatus {
-	pub fn new(flush_timeout: Duration) -> Self {
+	#[cfg(test)]
+	pub(crate) fn new(flush_timeout: Duration) -> Self {
 		Self::with_timeouts(flush_timeout, flush_timeout)
 	}
 
@@ -34,23 +35,23 @@ impl ConnectionStatus {
 		}
 	}
 
-	pub fn is_open(&self) -> bool {
+	pub(crate) fn is_open(&self) -> bool {
 		!self.is_closed()
 	}
 
-	pub fn is_closed(&self) -> bool {
+	pub(crate) fn is_closed(&self) -> bool {
 		matches!(self.connection, Status::Closed)
 	}
 
 	/// The deadline for flushing what the sender holds, once the data stream ended.
-	pub fn sender_deadline(&self) -> Option<Instant> {
+	pub(crate) fn sender_deadline(&self) -> Option<Instant> {
 		match self.sender {
 			Status::Shutdown(deadline) | Status::Drain(deadline) => Some(deadline),
 			_ => None,
 		}
 	}
 
-	pub fn on_data_stream_closed(&mut self, now: Instant) {
+	pub(crate) fn on_data_stream_closed(&mut self, now: Instant) {
 		use Status::*;
 		if let Open(timeout) = self.sender {
 			info!("data stream closed, sender is in shutdown");
@@ -58,7 +59,7 @@ impl ConnectionStatus {
 		}
 	}
 
-	pub fn on_socket_closed(&mut self, now: Instant) {
+	pub(crate) fn on_socket_closed(&mut self, now: Instant) {
 		use Status::*;
 		if let Open(timeout) = self.receiver {
 			info!("socket closed, receiver is draining");
@@ -86,15 +87,15 @@ impl ConnectionStatus {
 		self.receiver = Status::Closed;
 	}
 
-	pub fn handle_shutdown_packet(&mut self, now: Instant, log_sockid: SocketId) {
+	pub(crate) fn handle_shutdown_packet(&mut self, now: Instant, log_sockid: SocketId) {
 		use Status::*;
 		if let Open(timeout) = self.receiver {
-			info!("{log_sockid:?} received shutdown packet, draining for {timeout:?}");
+			info!(socket_id = ?log_sockid, ?timeout, "received shutdown packet, draining");
 			self.receiver = Drain(now.saturating_add(timeout));
 		}
 	}
 
-	pub fn check_sender_shutdown(
+	pub(crate) fn check_sender_shutdown(
 		&mut self,
 		now: Instant,
 		send_buffer_flushed: bool,
@@ -122,7 +123,7 @@ impl ConnectionStatus {
 		result
 	}
 
-	pub fn check_receive_close_timeout(
+	pub(crate) fn check_receive_close_timeout(
 		&mut self,
 		now: Instant,
 		receive_buffer_flushed: bool,
@@ -133,15 +134,16 @@ impl ConnectionStatus {
 			Shutdown(_) | Drain(_) if receive_buffer_flushed => {
 				self.receiver = Closed;
 				self.connection = Closed;
-				info!("{log_sockid:?} reciever closed and flushed, connection is closed");
+				info!(socket_id = ?log_sockid, "receiver closed and flushed, connection is closed");
 				false
 			}
 			Shutdown(timeout) | Drain(timeout) if now >= timeout => {
 				self.receiver = Closed;
 				self.connection = Closed;
 				info!(
-					"{log_sockid:?} reciever timed out flushing ({:?} too late), connection is closed",
-					now - timeout
+					socket_id = ?log_sockid,
+					late = ?(now - timeout),
+					"receiver timed out flushing, connection is closed"
 				);
 				true
 			}

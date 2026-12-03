@@ -21,7 +21,7 @@ use crate::{
 };
 
 #[derive(Debug)]
-pub struct ArrivalSpeed {
+pub(super) struct ArrivalSpeed {
 	/// https://tools.ietf.org/html/draft-gg-udt-03#page-12
 	/// PKT History Window: A circular array that records the arrival time
 	/// of each data packet.
@@ -33,14 +33,14 @@ pub struct ArrivalSpeed {
 }
 
 impl ArrivalSpeed {
-	pub fn new() -> Self {
+	pub(super) fn new() -> Self {
 		Self {
 			packet_history_window: ArrayDeque::new(),
 			last_arrival_time: None,
 		}
 	}
 
-	pub fn record_data_packet(&mut self, now: Instant, size: usize) {
+	pub(super) fn record_data_packet(&mut self, now: Instant, size: usize) {
 		// Calculate the median value of the last 16 packet arrival
 		// intervals (AI) using the values stored in PKT History Window.
 		if let Some(last) = self.last_arrival_time {
@@ -50,7 +50,7 @@ impl ArrivalSpeed {
 		self.last_arrival_time = Some(now);
 	}
 
-	pub fn calculate(&self) -> Option<(u32, u32)> {
+	pub(super) fn calculate(&self) -> Option<(u32, u32)> {
 		// 4) Calculate the packet arrival speed according to the following
 		// algorithm:
 
@@ -96,7 +96,7 @@ impl ArrivalSpeed {
 }
 
 #[derive(Debug)]
-pub struct LinkCapacityEstimate {
+pub(super) struct LinkCapacityEstimate {
 	/// https://tools.ietf.org/html/draft-gg-udt-03#page-12
 	/// Packet Pair Window: A circular array that records the time
 	/// interval between each probing packet pair.
@@ -107,14 +107,14 @@ pub struct LinkCapacityEstimate {
 }
 
 impl LinkCapacityEstimate {
-	pub fn new() -> Self {
+	pub(super) fn new() -> Self {
 		Self {
 			probe_time: None,
 			packet_pair_window: ArrayDeque::new(),
 		}
 	}
 
-	pub fn calculate(&self) -> Option<u32> {
+	pub(super) fn calculate(&self) -> Option<u32> {
 		if !self.packet_pair_window.is_full() {
 			return None;
 		}
@@ -129,7 +129,7 @@ impl LinkCapacityEstimate {
 		Some((1. / (sorted[7].as_secs_f64())) as u32)
 	}
 
-	pub fn record_data_packet(&mut self, now: Instant, seq_number: SeqNumber) {
+	pub(super) fn record_data_packet(&mut self, now: Instant, seq_number: SeqNumber) {
 		if seq_number % 16 == 0 {
 			self.probe_time = Some(now)
 		} else if seq_number % 16 == 1 {
@@ -143,7 +143,7 @@ impl LinkCapacityEstimate {
 }
 
 #[derive(Debug)]
-pub struct AutomaticRepeatRequestAlgorithm {
+pub(crate) struct AutomaticRepeatRequestAlgorithm {
 	link_capacity_estimate: LinkCapacityEstimate,
 	arrival_speed: ArrivalSpeed,
 
@@ -165,7 +165,7 @@ pub struct AutomaticRepeatRequestAlgorithm {
 }
 
 impl AutomaticRepeatRequestAlgorithm {
-	pub fn new(
+	pub(crate) fn new(
 		socket_start_time: Instant,
 		tsbpd_latency: Duration,
 		too_late_packet_drop: bool,
@@ -187,33 +187,33 @@ impl AutomaticRepeatRequestAlgorithm {
 		}
 	}
 
-	pub fn permanent_drops(&self) -> u64 {
+	pub(crate) fn permanent_drops(&self) -> u64 {
 		self.receive_buffer.permanent_drops()
 	}
 
-	pub fn is_flushed(&self) -> bool {
+	pub(crate) fn is_flushed(&self) -> bool {
 		self.receive_buffer.is_empty() && self.ack_history_window.is_finished(self.receive_buffer.next_ack_dsn())
 	}
 
-	pub fn unacked_packet_count(&self) -> u32 {
+	pub(crate) fn unacked_packet_count(&self) -> u32 {
 		self.ack_history_window
 			.unacked_packet_count(self.receive_buffer.next_ack_dsn())
 	}
 
-	pub fn next_message_release_time(&self) -> Option<Instant> {
+	pub(crate) fn next_message_release_time(&self) -> Option<Instant> {
 		self.receive_buffer.next_message_release_time()
 	}
 
-	pub fn clear(&mut self) {
+	pub(crate) fn clear(&mut self) {
 		self.receive_buffer.clear();
 		self.ack_history_window.reset(self.receive_buffer.next_ack_dsn());
 	}
 
-	pub fn synchronize_clock(&mut self, now: Instant, now_ts: TimeStamp) -> Option<ClockAdjustment> {
+	pub(crate) fn synchronize_clock(&mut self, now: Instant, now_ts: TimeStamp) -> Option<ClockAdjustment> {
 		self.receive_buffer.synchronize_clock(now, now_ts)
 	}
 
-	pub fn on_full_ack_event(&mut self, now: Instant) -> Option<Acknowledgement> {
+	pub(crate) fn on_full_ack_event(&mut self, now: Instant) -> Option<Acknowledgement> {
 		// NOTE: if a Full ACK is sent when the receive buffer is full, the Sender will stall
 		if self.receive_buffer.buffer_available() == 0 {
 			return None;
@@ -236,11 +236,11 @@ impl AutomaticRepeatRequestAlgorithm {
 		Some(Acknowledgement::Full(dsn, statistics, fasn))
 	}
 
-	pub fn on_nak_event(&mut self, now: Instant) -> Option<CompressedLossList> {
+	pub(crate) fn on_nak_event(&mut self, now: Instant) -> Option<CompressedLossList> {
 		self.receive_buffer.prepare_loss_list(now, self.rtt.mean())
 	}
 
-	pub fn handle_data_packet(
+	pub(crate) fn handle_data_packet(
 		&mut self,
 		now: Instant,
 		packet: DataPacket,
@@ -276,7 +276,7 @@ impl AutomaticRepeatRequestAlgorithm {
 			.unwrap_or(Received { lrsn, recovered })
 	}
 
-	pub fn handle_ack2_packet(&mut self, now: Instant, ack_seq_num: FullAckSeqNumber) -> Option<&Rtt> {
+	pub(crate) fn handle_ack2_packet(&mut self, now: Instant, ack_seq_num: FullAckSeqNumber) -> Option<&Rtt> {
 		if let Some(rtt) = self.ack_history_window.calculate_ack2_rtt(now, ack_seq_num) {
 			// 3) Calculate new rtt according to the ACK2 arrival time and the ACK
 			//    , and update the RTT value as: RTT = (RTT * 7 +
@@ -289,15 +289,15 @@ impl AutomaticRepeatRequestAlgorithm {
 		}
 	}
 
-	pub fn handle_drop_request(&mut self, _now: Instant, range: Range<SeqNumber>) -> usize {
+	pub(crate) fn handle_drop_request(&mut self, _now: Instant, range: Range<SeqNumber>) -> usize {
 		self.receive_buffer.drop_packets(range)
 	}
 
-	pub fn pop_next_message(&mut self, now: Instant) -> Result<Option<(Instant, Bytes)>, MessageError> {
+	pub(crate) fn pop_next_message(&mut self, now: Instant) -> Result<Option<(Instant, Bytes)>, MessageError> {
 		self.receive_buffer.pop_next_message(now)
 	}
 
-	pub fn rx_acknowledged_time(&self) -> Duration {
+	pub(crate) fn rx_acknowledged_time(&self) -> Duration {
 		self.receive_buffer.rx_acknowledged_time()
 	}
 }

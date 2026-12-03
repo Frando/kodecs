@@ -47,6 +47,18 @@ The video info map takes precedence over the legacy `fourCcList`. The audio
 capabilities come only from the audio info map. The `caps_ex` field contains
 the server's Enhanced RTMP bitmask and defaults to zero.
 
+### Connect app is verbatim
+
+`ServerSessionEvent::ConnectionRequested::app_name` no longer drops a trailing
+`/`: `rtmp://host/demo//cam` connects with app `demo/`, as FFmpeg and librtmp
+split it. Every event that carries `app_name` reports the same string. A server
+can now refuse the alias, or strip one trailing `/` itself in the connect handler
+and wherever it compares or keys on `app_name` in any event:
+
+```rust
+let app = app_name.strip_suffix('/').unwrap_or(&app_name);
+```
+
 ### Timestamp ordering
 
 Replace ordering operators and trait-based comparisons on `RtmpTimestamp`

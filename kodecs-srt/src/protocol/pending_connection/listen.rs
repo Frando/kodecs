@@ -13,14 +13,14 @@ use ConnectionResult::*;
 use ListenState::*;
 
 #[derive(Debug)]
-pub struct Listen {
+pub(crate) struct Listen {
 	init_settings: ConnInitSettings,
 	state: ListenState,
 	enable_access_control: bool,
 }
 
 #[derive(Clone, Debug)]
-pub struct ConclusionWaitState {
+pub(crate) struct ConclusionWaitState {
 	from: SocketAddr,
 	cookie: i32,
 	induction_response: Packet,
@@ -50,7 +50,7 @@ pub(crate) fn induction_response(
 		control_type: ControlTypes::Handshake(HandshakeControlInfo {
 			syn_cookie: cookie,
 			socket_id: settings.local_sockid,
-			max_packet_size: segment_size(settings, shake.max_packet_size),
+			max_segment_size: segment_size(settings, shake.max_segment_size),
 			max_flow_size: settings.max_flow_size.min(shake.max_flow_size),
 			info: HandshakeVsInfo::V5(HsV5Info::default()),
 			..shake
@@ -79,11 +79,7 @@ impl Listen {
 		}
 	}
 
-	pub fn settings(&self) -> &ConnInitSettings {
-		&self.init_settings
-	}
-
-	pub fn handle_packet(&mut self, now: Instant, packet: ReceivePacketResult) -> ConnectionResult {
+	pub(crate) fn handle_packet(&mut self, now: Instant, packet: ReceivePacketResult) -> ConnectionResult {
 		use ReceivePacketError::*;
 		match packet {
 			Ok((packet, from)) => match packet {
@@ -96,7 +92,7 @@ impl Listen {
 	}
 
 	/// The connection's clock starts when the conclusion arrived.
-	pub fn handle_access_control_response(&mut self, response: AccessControlResponse) -> ConnectionResult {
+	pub(crate) fn handle_access_control_response(&mut self, response: AccessControlResponse) -> ConnectionResult {
 		match self.state.clone() {
 			// TODO: something other than ExpectedHsReq
 			ConclusionWait(_) => NotHandled(ConnectError::ExpectedHsReq),
@@ -124,7 +120,7 @@ impl Listen {
 				self.wait_for_conclusion(now, from, control.timestamp, state, shake)
 			}
 			(AccessControlRequested(..), _) => NotHandled(ConnectError::ExpectedAccessControlResponse),
-			(ConclusionWait(_), control_type) => NotHandled(ConnectError::HandshakeExpected(control_type)),
+			(ConclusionWait(_), _) => NotHandled(ConnectError::HandshakeExpected),
 		}
 	}
 
@@ -180,7 +176,7 @@ impl Listen {
 				NotHandled(ConnectError::InvalidHandshakeCookie(state.cookie, syn_cookie))
 			}
 			(ShakeType::Conclusion, version, _) => NotHandled(ConnectError::UnsupportedProtocolVersion(version)),
-			(_, _, _) => NotHandled(ConnectError::ConclusionExpected(shake)),
+			(_, _, _) => NotHandled(ConnectError::ConclusionExpected),
 		}
 	}
 
@@ -243,7 +239,7 @@ impl Listen {
 			control_type: ControlTypes::Handshake(HandshakeControlInfo {
 				syn_cookie: state.cookie,
 				socket_id: self.init_settings.local_sockid,
-				max_packet_size: segment_size(&self.init_settings, shake.max_packet_size),
+				max_segment_size: segment_size(&self.init_settings, shake.max_segment_size),
 				max_flow_size: settings.max_flow_size,
 				info: hsv5,
 				shake_type: ShakeType::Conclusion,
@@ -322,7 +318,7 @@ mod test {
 	fn test_induction() -> HandshakeControlInfo {
 		HandshakeControlInfo {
 			init_seq_num: random(),
-			max_packet_size: PacketSize(1316),
+			max_segment_size: PacketSize(1316),
 			max_flow_size: PacketCount(256_000),
 			shake_type: ShakeType::Induction,
 			socket_id: random(),
@@ -335,7 +331,7 @@ mod test {
 	fn test_conclusion() -> HandshakeControlInfo {
 		HandshakeControlInfo {
 			init_seq_num: random(),
-			max_packet_size: PacketSize(1316),
+			max_segment_size: PacketSize(1316),
 			max_flow_size: PacketCount(256_000),
 			shake_type: ShakeType::Conclusion,
 			socket_id: random(),
@@ -409,7 +405,8 @@ mod test {
 
 		let a2 = ControlTypes::Ack2(FullAckSeqNumber::new(random::<u32>() + 1).unwrap());
 		assert_matches!(
-			l.handle_packet(Instant::ZERO,
+			l.handle_packet(
+				Instant::ZERO,
 				Ok((
 					Packet::Control(ControlPacket {
 						timestamp: TimeStamp::from_micros(0),
@@ -419,7 +416,7 @@ mod test {
 					conn_addr()
 				)),
 			),
-			NotHandled(ConnectError::HandshakeExpected(pack)) if pack == a2
+			NotHandled(ConnectError::HandshakeExpected)
 		);
 	}
 
@@ -432,11 +429,8 @@ mod test {
 		let mut shake = test_induction();
 		shake.shake_type = ShakeType::Waveahand;
 		assert_matches!(
-			l.handle_packet(Instant::ZERO, Ok((
-				build_hs_pack(shake.clone()),
-				conn_addr()
-			))),
-			NotHandled(ConnectError::ConclusionExpected(nc)) if nc == shake
+			l.handle_packet(Instant::ZERO, Ok((build_hs_pack(shake.clone()), conn_addr()))),
+			NotHandled(ConnectError::ConclusionExpected)
 		)
 	}
 
@@ -625,7 +619,7 @@ mod test {
 		let mut l = listen(false);
 
 		let shake = HandshakeControlInfo {
-			max_packet_size: PacketSize(0),
+			max_segment_size: PacketSize(0),
 			..test_conclusion()
 		};
 

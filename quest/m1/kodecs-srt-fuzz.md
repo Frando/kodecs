@@ -10,7 +10,7 @@ replay in `just test`.
 
 ## Plan
 
-The fork's `tests/hostile.rs` runs the same three as proptests, 2000 cases each,
+The fork's `src/tests/hostile.rs` runs the same three as proptests, 2000 cases each,
 and found two panics and a wrap bug on its first runs, so coverage-guided
 fuzzing should find more.
 
