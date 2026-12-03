@@ -27,6 +27,7 @@ mod error;
 pub mod fuzz;
 mod nal;
 mod parser;
+pub mod syntax;
 mod write;
 
 pub use bits::{BitReader, escape, unescape};

@@ -10,3 +10,8 @@ git_tag_name = "{{ package }}-v{{ version }}"
 [[package]]
 name = "kodecs-alsa"
 release = false
+
+# The maintainer publishes the first version before configuring trusted publishing.
+[[package]]
+name = "kodecs-vaapi"
+release = false
