@@ -17,7 +17,7 @@ mod safe;
 pub use encoder::{Application, Encoder, Signal};
 pub use safe::Error;
 
-/// Temporary access to the staged packet parser for the C reference harness.
+/// Temporary access to the staged safe decoder parts for the C reference harness.
 #[cfg(feature = "unstable")]
 #[doc(hidden)]
 pub mod unstable {

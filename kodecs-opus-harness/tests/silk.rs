@@ -104,7 +104,7 @@ impl Rng {
 }
 
 /// Random SILK payloads, switching rate, channels, and duration from packet to packet, with
-/// losses, decode as C libopus 1.6.1 decodes them.
+/// losses concealed in any whole number of 2.5 ms, decode as C libopus 1.6.1 decodes them.
 ///
 /// Each packet is cut to the shortest length whose frames all decode without the leftover
 /// bits that would code CELT redundancy, which the staged decoder refuses.
@@ -138,7 +138,10 @@ fn random_packets_match_libopus() {
 			};
 			let room = match (lost, last) {
 				(true, None) => continue,
-				(true, Some(last)) => last,
+				// The last packet's duration, as a jitter buffer conceals a whole packet.
+				(true, Some(last)) if rng.below(2) == 0 => last,
+				// Anything from 2.5 to 60 ms.
+				(true, Some(_)) => (1 + rng.below(24) as usize) * sample_rate as usize / 400,
 				(false, _) => kodecs_opus_harness::MAX_FRAME,
 			} * usize::from(channels);
 			let want = reference.decode(&packet, &mut expected[..room]);
@@ -157,6 +160,8 @@ fn random_packets_match_libopus() {
 					}
 					decoded += 1;
 				}
+				// Both refuse the packet alike.
+				(Err(want), Err(got)) if want == got => {}
 				(want, got) => {
 					failures.push(format!("{context}: libopus {want:?}, ours {got:?}"));
 					break;
@@ -168,8 +173,8 @@ fn random_packets_match_libopus() {
 	assert!(failures.is_empty(), "decodes differ:\n{}", failures.join("\n"));
 }
 
-/// A random SILK packet that `decoder` decodes without CELT redundancy or DTX, or `None` if
-/// no length up to the limit does.
+/// A random SILK packet that `decoder` does not refuse as unimplemented, or `None` if no length
+/// up to the limit does.
 fn random_packet(rng: &mut Rng, decoder: &SilkOnlyDecoder, scratch: &mut [f32]) -> Option<Vec<u8>> {
 	// A SILK configuration, mono or stereo, and frame count code 0 to 2.
 	let toc = (rng.below(12) << 3 | rng.below(2) << 2 | rng.below(3)) as u8;
@@ -187,9 +192,8 @@ fn random_packet(rng: &mut Rng, decoder: &SilkOnlyDecoder, scratch: &mut [f32]) 
 			_ => packet.extend_from_slice(&payload[..len]),
 		}
 		match decoder.clone().decode_float(&packet, scratch) {
-			Ok(_) => return Some(packet),
 			Err(Error::Unimplemented) => continue,
-			Err(_) => return None,
+			_ => return Some(packet),
 		}
 	}
 	None

@@ -9,6 +9,8 @@ use super::{range, silk, Error};
 /// Decodes one mono or stereo stream of SILK-only packets to float.
 ///
 /// DTX packets, CELT redundancy, and hybrid or CELT packets return [`Error::Unimplemented`].
+/// A packet with CELT redundancy is refused only after SILK decodes it, so the decoder no longer
+/// matches libopus after that error.
 #[derive(Clone)]
 pub struct SilkOnlyDecoder {
 	rate: SampleRate,
@@ -71,12 +73,12 @@ impl SilkOnlyDecoder {
 			_ => 16000,
 		};
 
+		// A frame of one byte or less is DTX, which the full decoder will dispatch.
+		if parsed.frames().any(|frame| frame.len() <= 1) {
+			return Err(Error::Unimplemented);
+		}
 		let mut written = 0;
 		for frame in parsed.frames() {
-			// A frame of one byte or less is DTX, which the full decoder will dispatch.
-			if frame.len() <= 1 {
-				return Err(Error::Unimplemented);
-			}
 			let out = &mut pcm[written * self.channels..];
 			written += self.decode_frame(Some(frame), out, frame_size - written)?;
 		}
