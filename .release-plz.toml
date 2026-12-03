@@ -15,7 +15,3 @@ release = false
 [[package]]
 name = "kodecs-srt"
 release = false
-
-[[package]]
-name = "kodecs-vaapi"
-release = false
