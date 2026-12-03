@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::bits::{BitReader, ensure, finish_with_extension_data};
+use crate::bits::{BitReader, ensure, finish_with_extension_data, rbsp_prefix};
 use crate::scaling::ScalingLists;
 use crate::{Error, Result, Sps};
 
@@ -170,7 +170,7 @@ impl Pps {
 	///
 	/// [`Parser::parse_pps`]: crate::Parser::parse_pps
 	pub fn peek_id(payload: &[u8]) -> Result<u8> {
-		BitReader::ebsp(payload).read_ue_max(63)
+		BitReader::new(&rbsp_prefix(payload)).read_ue_max(63)
 	}
 
 	/// Reads a PPS payload against `sps`, which its `pps_seq_parameter_set_id` named.

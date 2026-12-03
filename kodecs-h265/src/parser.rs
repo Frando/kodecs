@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::bits::BitReader;
+use crate::bits::{BitReader, rbsp, rbsp_prefix};
 
 use crate::{Error, Nalu, NaluType, Pps, Result, Slice, SliceHeader, Sps, Vps};
 
@@ -14,7 +14,7 @@ use crate::{Error, Nalu, NaluType, Pps, Result, Slice, SliceHeader, Sps, Vps};
 pub struct Parser {
 	active_vpses: BTreeMap<u8, Arc<Vps>>,
 	active_spses: BTreeMap<u8, Arc<Sps>>,
-	/// Each PPS with its payload through its last syntax element, to read again when its SPS
+	/// Each PPS with its RBSP through its last syntax element, to read again when its SPS
 	/// changes. Extension data and trailing bytes are left out, so a PPS keeps a bounded size.
 	active_ppses: BTreeMap<u8, (Arc<[u8]>, Arc<Pps>)>,
 }
@@ -72,15 +72,16 @@ impl Parser {
 			return Err(Error::NalType(nalu.header.type_));
 		}
 		base_layer(nalu)?;
-		let payload = nalu.payload();
-		let parsed = self.read_pps(payload).and_then(|(pps, r)| {
+		let payload = rbsp(nalu.payload());
+		let parsed = payload.as_deref().map_err(Clone::clone).and_then(|payload| {
+			let (pps, r) = self.read_pps(payload)?;
 			// The bytes holding every bit read, up to the extension data or trailing bits.
 			let syntax = &payload[..payload.len() - r.num_bits_left() / 8];
 			pps.finish(r)?;
 			Ok((syntax, pps))
 		});
 		let (syntax, pps) = parsed.inspect_err(|_| {
-			if let Ok(id) = Pps::peek_id(payload) {
+			if let Ok(id) = Pps::peek_id(nalu.payload()) {
 				self.active_ppses.remove(&id);
 			}
 		})?;
@@ -89,9 +90,9 @@ impl Parser {
 		Ok(&self.active_ppses[&key].1)
 	}
 
-	/// Reads a PPS payload through its last syntax element, returning the reader there.
-	fn read_pps<'a>(&self, payload: &'a [u8]) -> Result<(Pps, BitReader<'a>)> {
-		let mut r = BitReader::ebsp(payload);
+	/// Reads a PPS RBSP through its last syntax element, returning the reader there.
+	fn read_pps<'a>(&self, rbsp: &'a [u8]) -> Result<(Pps, BitReader<'a>)> {
+		let mut r = BitReader::new(rbsp);
 		// 7.4.3.3.1
 		let pps_id = r.read_ue_max(63)?;
 		let sps_id = r.read_ue_max(15)?;
@@ -130,7 +131,9 @@ impl Parser {
 		}
 		base_layer(&nalu)?;
 
-		let mut r = BitReader::ebsp(nalu.payload());
+		// The header alone must be intact: the decoder judges damage in the slice data.
+		let rbsp = rbsp_prefix(nalu.payload());
+		let mut r = BitReader::new(&rbsp);
 		// The PPS id, after `first_slice_segment_in_pic_flag` and `no_output_of_prior_pics_flag`.
 		let mut peek = r.clone();
 		peek.skip_bits(1 + usize::from(nalu.header.type_.is_irap()))?;

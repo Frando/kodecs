@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The public API is what a driver names: the listener, caller, and connection state
+  machines, their options, settings and statistics, the packet a driver parses and
+  serializes, and the stream id access-control syntax. The `protocol` module and the
+  packet, settings, and options internals are private; see [MIGRATE.md](MIGRATE.md).
+- The caller's handshake moves to `caller`, and `Connect::new` picks its starting
+  sequence number at random.
+- The sender buffer defaults to libsrt's 8192 packets instead of 32, which held a sender
+  behind one large keyframe.
+- A peer's malformed or unsolicited datagrams are logged at debug rather than warn, and
+  counted in `SocketStatistics::rx_parse_errors` and `rx_unsolicited`.
+- Logs go through `tracing` instead of `log`. Connection and listener packet events
+  carry the socket id or local address, the peer address, and the reason as fields.
+
+### Removed
+
+- `SocketOptions::new` and the `Valid` options builder; build `SocketOptions` as a struct
+  and validate it with `ConnInitSettings::try_from`.
+
 ## [0.1.0]
 
 First release: the live-mode parts of srt-protocol 0.4.4 that moq-dev/moq's `moq-srt`

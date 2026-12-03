@@ -2,7 +2,7 @@
 use std::fmt::{self, Display, Formatter};
 
 #[derive(Debug)]
-pub struct OutOfRangeError(pub &'static str);
+pub(crate) struct OutOfRangeError(pub(crate) &'static str);
 
 impl Display for OutOfRangeError {
 	fn fmt(&self, f: &mut Formatter) -> Result<(), fmt::Error> {
@@ -10,34 +10,30 @@ impl Display for OutOfRangeError {
 	}
 }
 
-#[macro_export]
-#[doc(hidden)]
 macro_rules! modular_num {
     (pub $x:ident($type:ident, $num:expr)) => {
-        $crate::modular_num_impls!((pub), $x, $type, $num);
+        $crate::packet::modular_num::modular_num_impls!((pub(crate)), $x, $type, $num);
     };
     ($x:ident($type:ident, $num:expr)) => {
-        $crate::modular_num_impls!((), $x, $type, $num);
+        $crate::packet::modular_num::modular_num_impls!((), $x, $type, $num);
     };
 }
-pub use modular_num;
+pub(super) use modular_num;
 
-#[doc(hidden)]
-#[macro_export]
 macro_rules! modular_num_impls {
     (($($publicity:tt)*), $x:ident, $type:ident, $num:expr) => {
 
         #[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
-        $($publicity)* struct $x(pub $type);
+        $($publicity)* struct $x(pub(crate) $type);
 
         impl $x {
-            pub const MAX: $type = 1 << $num;
-            pub const MAX_DIFF: $type = 1 << ($num - 1);
+            pub(crate) const MAX: $type = 1 << $num;
+            pub(crate) const MAX_DIFF: $type = 1 << ($num - 1);
 
-            pub fn new_truncate(from: $type) -> $x {
+            pub(crate) fn new_truncate(from: $type) -> $x {
                 $x(from % $x::MAX)
             }
-            pub fn new(from: $type) -> Result<$x, $crate::packet::modular_num::OutOfRangeError> {
+            pub(crate) fn new(from: $type) -> Result<$x, $crate::packet::modular_num::OutOfRangeError> {
                 if from >= $x::MAX {
                     Err($crate::packet::modular_num::OutOfRangeError(stringify!($x)))
                 } else {
@@ -45,7 +41,7 @@ macro_rules! modular_num_impls {
                 }
             }
 
-            pub fn as_raw(&self) -> $type {
+            pub(crate) fn as_raw(&self) -> $type {
                 self.0
             }
         }
@@ -156,6 +152,8 @@ macro_rules! modular_num_impls {
         }
     };
 }
+pub(super) use modular_num_impls;
+
 #[cfg(test)]
 mod tests {
 

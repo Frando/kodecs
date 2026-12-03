@@ -1,4 +1,4 @@
-use crate::bits::{BitReader, ensure, finish_with_extension_data};
+use crate::bits::{BitReader, ensure, finish_with_extension_data, rbsp};
 use crate::hrd::Hrd;
 use crate::ptl::{MAX_SUB_LAYERS, ProfileTierLevel};
 use crate::rps::MAX_PICS;
@@ -64,7 +64,8 @@ impl Vps {
 		ensure(nalu.header.nuh_layer_id == 0, "nuh_layer_id")?;
 		ensure(nalu.header.nuh_temporal_id() == 0, "nuh_temporal_id_plus1")?;
 
-		let mut r = BitReader::ebsp(nalu.payload());
+		let rbsp = rbsp(nalu.payload())?;
+		let mut r = BitReader::new(&rbsp);
 		let mut vps = Vps {
 			video_parameter_set_id: r.read_bits(4)?,
 			base_layer_internal_flag: r.read_bit()?,

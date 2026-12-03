@@ -16,7 +16,7 @@ type Aes192Ctr = ctr::Ctr64BE<aes::Aes192>;
 type Aes256Ctr = ctr::Ctr64BE<aes::Aes256>;
 
 #[derive(Debug, Eq, PartialEq)]
-pub enum KeyMaterialError {
+pub(crate) enum KeyMaterialError {
 	/// The connection is not encrypted.
 	NoKeys,
 	/// A cipher other than AES-CTR, the one this crate implements.
@@ -34,7 +34,7 @@ pub enum KeyMaterialError {
 
 /// The stream keys, and the passphrase key that wraps them, derived once per connection.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct StreamEncryptionKeys {
+pub(crate) struct StreamEncryptionKeys {
 	salt: Salt,
 	kek: KeyEncryptionKey,
 	even_key: Option<EncryptionKey>,
@@ -46,7 +46,7 @@ pub struct StreamEncryptionKeys {
 }
 
 impl StreamEncryptionKeys {
-	pub fn new_random(passphrase: &Passphrase, key_size: KeySize) -> Self {
+	pub(crate) fn new_random(passphrase: &Passphrase, key_size: KeySize) -> Self {
 		let salt = Salt::new_random();
 		Self {
 			kek: KeyEncryptionKey::new(passphrase, key_size, &salt),
@@ -67,7 +67,7 @@ impl StreamEncryptionKeys {
 	}
 
 	/// The size of the keys.
-	pub fn key_size(&self) -> KeySize {
+	pub(crate) fn key_size(&self) -> KeySize {
 		self.even_key
 			.as_ref()
 			.or(self.odd_key.as_ref())
@@ -76,7 +76,7 @@ impl StreamEncryptionKeys {
 
 	/// Replaces the key `active_sek` isn't using with a new one, returning the key material
 	/// that announces it.
-	pub fn commission_next_key(&mut self, active_sek: DataEncryption) -> Option<KeyingMaterialMessage> {
+	pub(crate) fn commission_next_key(&mut self, active_sek: DataEncryption) -> Option<KeyingMaterialMessage> {
 		use DataEncryption::*;
 		let key = EncryptionKey::new_random(self.key_size());
 		match active_sek {
@@ -88,7 +88,7 @@ impl StreamEncryptionKeys {
 	}
 
 	/// Unwraps the keys in `key_material`, at whatever size they have.
-	pub fn unwrap_from(
+	pub(crate) fn unwrap_from(
 		passphrase: &Passphrase,
 		key_material: &KeyingMaterialMessage,
 	) -> Result<Self, KeyMaterialError> {
@@ -107,7 +107,7 @@ impl StreamEncryptionKeys {
 
 	/// Takes the keys a key refresh carries, under the passphrase key the connection already
 	/// has, so a refresh costs an unwrap rather than a key derivation.
-	pub fn refresh(&mut self, key_material: &KeyingMaterialMessage) -> Result<(), KeyMaterialError> {
+	pub(crate) fn refresh(&mut self, key_material: &KeyingMaterialMessage) -> Result<(), KeyMaterialError> {
 		let (salt, key_size) = Self::check(key_material)?;
 		if salt != self.salt || key_size != self.key_size() {
 			return Err(KeyMaterialError::Rekeyed);
@@ -175,7 +175,7 @@ impl StreamEncryptionKeys {
 	}
 
 	/// Wraps the keys under the passphrase key, or `None` without any.
-	pub fn wrap(&self) -> Option<KeyingMaterialMessage> {
+	pub(crate) fn wrap(&self) -> Option<KeyingMaterialMessage> {
 		let key_flags = match (&self.even_key, &self.odd_key) {
 			(Some(_), Some(_)) => KeyFlags::EVEN | KeyFlags::ODD,
 			(Some(_), None) => KeyFlags::EVEN,
@@ -204,7 +204,7 @@ impl StreamEncryptionKeys {
 
 	/// Encrypts or decrypts `data` in place with the selected key, returning its length, or
 	/// `None` without that key.
-	pub fn apply(&self, sek_selection: DataEncryption, seq_number: SeqNumber, data: &mut [u8]) -> Option<usize> {
+	pub(crate) fn apply(&self, sek_selection: DataEncryption, seq_number: SeqNumber, data: &mut [u8]) -> Option<usize> {
 		let sek = self.get_key(sek_selection)?;
 		let iv = self.salt.generate_stream_iv_for(seq_number);
 		let iv = iv.as_bytes().into();

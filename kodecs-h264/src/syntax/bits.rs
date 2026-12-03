@@ -9,22 +9,32 @@ use vstd::prelude::*;
 /// Why a NAL unit failed to parse.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(verus_keep_ghost), derive(thiserror::Error))]
+#[non_exhaustive]
 pub enum Error {
 	/// The RBSP ended before a syntax element it requires.
+	#[cfg_attr(not(verus_keep_ghost), error("the RBSP ended early"))]
 	Eof,
 	/// The RBSP has no `rbsp_stop_one_bit`.
+	#[cfg_attr(not(verus_keep_ghost), error("no rbsp_stop_one_bit"))]
 	NoStopBit,
 	/// An Exp-Golomb code was longer than 32 bits.
+	#[cfg_attr(not(verus_keep_ghost), error("Exp-Golomb code too long"))]
 	Golomb,
 	/// A syntax element was outside the range the specification allows.
+	#[cfg_attr(not(verus_keep_ghost), error("a syntax element is out of range"))]
 	Range,
 	/// The raw input exceeds the byte budget.
+	#[cfg_attr(not(verus_keep_ghost), error("the NAL unit exceeds the byte budget"))]
 	Budget,
 	/// The stream needs more than its level allows (Table A-1).
+	#[cfg_attr(not(verus_keep_ghost), error("the stream exceeds its level's limits"))]
 	Level,
 	/// The stream uses a feature outside the decoder's scope.
+	#[cfg_attr(not(verus_keep_ghost), error("unsupported H.264 feature"))]
 	Unsupported,
 	/// A parameter set refers to one the parser has not seen.
+	#[cfg_attr(not(verus_keep_ghost), error("missing parameter set"))]
 	Missing,
 }
 
@@ -325,10 +335,12 @@ pub fn unescape(ebsp: &[u8], max_bytes: usize) -> Result<Vec<u8>, Error> {
 	Ok(out)
 }
 
-/// Keeps the valid byte prefix so metadata readers can report damage confined to the VUI.
+/// Removes emulation prevention bytes as [`unescape`] does, but stops at the first sequence
+/// 7.4.1 forbids, returning the RBSP before it with the error, so a reader can use syntax that
+/// precedes the damage.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r.0.len() <= ebsp.len(),))]
-pub(super) fn unescape_prefix(ebsp: &[u8]) -> (Vec<u8>, Result<(), Error>) {
+pub fn unescape_prefix(ebsp: &[u8]) -> (Vec<u8>, Result<(), Error>) {
 	let mut out: Vec<u8> = Vec::with_capacity(ebsp.len());
 	// Zero bytes just written, saturating at two.
 	let mut zeros: u8 = 0;

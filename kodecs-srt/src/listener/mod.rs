@@ -263,12 +263,17 @@ impl MultiplexListener {
 	}
 
 	fn handle_packet_receive_error(&mut self, now: Instant, error: ReceivePacketError) -> Action<'_> {
-		self.warn(now, "packet", &error);
-
 		use ReceivePacketError::*;
 		match error {
-			Parse(_) => self.stats.rx_parse_errors += 1,
-			Io(_) => self.stats.rx_io_errors += 1,
+			Parse(_) => {
+				// At debug, since anyone can send garbage and would otherwise fill the log.
+				self.debug(now, "packet", &error);
+				self.stats.rx_parse_errors += 1;
+			}
+			Io(_) => {
+				self.warn(now, "packet", &error);
+				self.stats.rx_io_errors += 1;
+			}
 		}
 
 		Action::WaitForInput
@@ -400,13 +405,21 @@ impl MultiplexListener {
 		Action::Close
 	}
 
-	fn warn(&self, now: Instant, tag: &str, debug: &impl Debug) {
-		log::warn!(
-			"{:?}|listen:{}|{} - {:?}",
-			TimeSpan::from_interval(self.start_time, now),
-			self.local_address.port(),
-			tag,
-			debug
+	fn debug(&self, now: Instant, tag: &str, detail: &impl Debug) {
+		tracing::debug!(
+			elapsed = ?TimeSpan::from_interval(self.start_time, now),
+			local = %self.local_address,
+			reason = tag,
+			"{detail:?}"
+		);
+	}
+
+	fn warn(&self, now: Instant, tag: &str, detail: &impl Debug) {
+		tracing::warn!(
+			elapsed = ?TimeSpan::from_interval(self.start_time, now),
+			local = %self.local_address,
+			reason = tag,
+			"{detail:?}"
 		);
 	}
 }
@@ -438,7 +451,7 @@ mod test {
 	fn test_induction() -> HandshakeControlInfo {
 		HandshakeControlInfo {
 			init_seq_num: SeqNumber(12),
-			max_packet_size: PacketSize(1316),
+			max_segment_size: PacketSize(1316),
 			max_flow_size: PacketCount(256_000),
 			shake_type: ShakeType::Induction,
 			socket_id: SocketId(15),
@@ -451,7 +464,7 @@ mod test {
 	fn test_conclusion(syn_cookie: i32) -> HandshakeControlInfo {
 		HandshakeControlInfo {
 			init_seq_num: SeqNumber(12),
-			max_packet_size: PacketSize(1316),
+			max_segment_size: PacketSize(1316),
 			max_flow_size: PacketCount(256_000),
 			shake_type: ShakeType::Conclusion,
 			socket_id: SocketId(15),

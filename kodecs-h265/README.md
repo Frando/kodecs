@@ -18,7 +18,7 @@ only they use, are `Error::Unsupported`. The
 [fuzz target](https://github.com/moq-dev/kodecs/tree/main/kodecs-h265/fuzz)
 exercises parsing whole streams.
 
-Bits are read with `kodecs-h264`'s reader, since the exp-Golomb and emulation
-prevention syntax is the same in both codecs; it is not part of this crate's API. The parser started as
+Bits are read with `kodecs-h264`'s reader and emulation prevention removal, since
+that syntax is the same in both codecs; neither is part of this crate's API. The parser started as
 [discord/cros-codecs](https://github.com/discord/cros-codecs), a fork of
 ChromiumOS's cros-codecs, and keeps its [BSD-3-Clause license](LICENSE).

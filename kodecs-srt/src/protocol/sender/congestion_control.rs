@@ -5,12 +5,12 @@ use crate::Instant;
 use crate::options::{ByteCount, DataRate, LiveBandwidthMode, PacketCount, PacketPeriod, PacketRate, Percent};
 
 #[derive(Debug, Default)]
-pub struct RateEstimate {
+pub(super) struct RateEstimate {
 	pub mean: u64,
 }
 
 #[derive(Debug, Default)]
-pub struct RateEstimation {
+pub(super) struct RateEstimation {
 	total: i128,
 	last: i128,
 	mean: i128,
@@ -18,11 +18,11 @@ pub struct RateEstimation {
 }
 
 impl RateEstimation {
-	pub fn increment(&mut self, count: u64) {
+	pub(super) fn increment(&mut self, count: u64) {
 		self.total += count as i128;
 	}
 
-	pub fn calculate(&mut self, time: Duration) -> RateEstimate {
+	pub(super) fn calculate(&mut self, time: Duration) -> RateEstimate {
 		let count = self.total - self.last;
 		let time = time.as_micros() as i128;
 		if time > 0 {
@@ -46,13 +46,13 @@ impl RateEstimation {
 }
 
 #[derive(Debug, Default)]
-pub struct InputRateEstimate {
+pub(super) struct InputRateEstimate {
 	pub packets: RateEstimate,
 	pub bytes: RateEstimate,
 }
 
 #[derive(Debug, Default)]
-pub struct InputRateEstimation {
+pub(super) struct InputRateEstimation {
 	pub packets: RateEstimation,
 	pub bytes: RateEstimation,
 }
@@ -63,7 +63,7 @@ impl InputRateEstimation {
 		self.bytes.increment(bytes.into());
 	}
 
-	pub fn calculate(&mut self, elapsed: Duration) -> InputRateEstimate {
+	pub(super) fn calculate(&mut self, elapsed: Duration) -> InputRateEstimate {
 		InputRateEstimate {
 			packets: self.packets.calculate(elapsed),
 			bytes: self.bytes.calculate(elapsed),
@@ -72,7 +72,7 @@ impl InputRateEstimation {
 }
 
 #[derive(Debug)]
-pub struct SenderCongestionControl {
+pub(super) struct SenderCongestionControl {
 	next: Option<Instant>,
 	estimation: InputRateEstimation,
 	bandwidth_mode: LiveBandwidthMode,
@@ -82,7 +82,7 @@ pub struct SenderCongestionControl {
 impl SenderCongestionControl {
 	const GIGABIT: DataRate = DataRate(1_000_000_000 / 8);
 
-	pub fn new(bandwidth_mode: LiveBandwidthMode) -> Self {
+	pub(super) fn new(bandwidth_mode: LiveBandwidthMode) -> Self {
 		Self {
 			next: None,
 			estimation: InputRateEstimation::default(),
@@ -90,7 +90,7 @@ impl SenderCongestionControl {
 		}
 	}
 
-	pub fn on_input(&mut self, now: Instant, packets: PacketCount, bytes: ByteCount) -> Option<Duration> {
+	pub(super) fn on_input(&mut self, now: Instant, packets: PacketCount, bytes: ByteCount) -> Option<Duration> {
 		const PERIOD: Duration = Duration::from_millis(100);
 		let result = match self.next.as_mut() {
 			None => {

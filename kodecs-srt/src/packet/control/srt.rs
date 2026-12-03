@@ -5,7 +5,7 @@ use std::{
 
 use bitflags::bitflags;
 use bytes::{Buf, BufMut};
-use log::warn;
+use tracing::debug;
 
 use crate::{options::SrtVersion, packet::PacketParseError};
 
@@ -15,7 +15,7 @@ use crate::{options::SrtVersion, packet::PacketParseError};
 /// Congestion (6), filter (7), and group (8) extensions are not represented: a handshake
 /// carrying one is refused (see `HsV5Info::unsupported`), and a standalone one fails to parse.
 #[derive(Clone, Eq, PartialEq)]
-pub enum SrtControlPacket {
+pub(crate) enum SrtControlPacket {
 	/// SRT handshake reject
 	/// ID = 0
 	Reject,
@@ -43,7 +43,7 @@ pub enum SrtControlPacket {
 
 /// The SRT handshake object
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub struct SrtHandshake {
+pub(crate) struct SrtHandshake {
 	/// The SRT version
 	/// Serialized just as the u32 that SrtVersion serialized to
 	pub version: SrtVersion,
@@ -98,7 +98,7 @@ bitflags! {
 /// A keying material message (KMmsg): the stream encryption keys, wrapped under a key derived
 /// from the passphrase and the salt.
 #[derive(Clone, Eq, PartialEq)]
-pub struct KeyingMaterialMessage {
+pub(crate) struct KeyingMaterialMessage {
 	pub pt: PacketType,
 	/// The keys `wrapped_keys` holds, never empty.
 	pub key_flags: KeyFlags,
@@ -124,7 +124,7 @@ impl fmt::Debug for KeyingMaterialMessage {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Auth {
+pub(crate) enum Auth {
 	None = 0,
 }
 
@@ -139,7 +139,7 @@ impl TryFrom<u8> for Auth {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StreamEncapsulation {
+pub(crate) enum StreamEncapsulation {
 	Udp = 1,
 	Srt = 2,
 }
@@ -156,7 +156,7 @@ impl TryFrom<u8> for StreamEncapsulation {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PacketType {
+pub(crate) enum PacketType {
 	/// Media Stream Message (MSmsg)
 	MediaStream = 1,
 	/// Keying Material Message (KMmsg)
@@ -183,7 +183,7 @@ bitflags! {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CipherType {
+pub(crate) enum CipherType {
 	None = 0,
 	Ecb = 1,
 	Ctr = 2,
@@ -208,15 +208,15 @@ impl KeyingMaterialMessage {
 	const SIGN: u16 = ((b'H' - b'@') as u16) << 10 | ((b'A' - b'@') as u16) << 5 | (b'I' - b'@') as u16;
 
 	/// The salt length libsrt sends and expects.
-	pub const SALT_LEN: usize = 16;
+	pub(crate) const SALT_LEN: usize = 16;
 
 	/// The bytes of each key, from 16, 24, or 32.
-	pub fn key_len(&self) -> usize {
+	pub(crate) fn key_len(&self) -> usize {
 		let keys = self.key_flags.bits().count_ones() as usize;
 		self.wrapped_keys.len().saturating_sub(8).checked_div(keys).unwrap_or(0)
 	}
 
-	pub fn parse(buf: &mut impl Buf) -> Result<KeyingMaterialMessage, PacketParseError> {
+	pub(crate) fn parse(buf: &mut impl Buf) -> Result<KeyingMaterialMessage, PacketParseError> {
 		// first 32-bit word:
 		//
 		//  0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
@@ -352,7 +352,7 @@ fn string_to_le_bytes(str: &str, into: &mut impl BufMut) {
 }
 
 impl SrtControlPacket {
-	pub fn parse<T: Buf>(packet_type: u16, buf: &mut T) -> Result<SrtControlPacket, PacketParseError> {
+	pub(crate) fn parse<T: Buf>(packet_type: u16, buf: &mut T) -> Result<SrtControlPacket, PacketParseError> {
 		use self::SrtControlPacket::*;
 
 		match packet_type {
@@ -371,7 +371,7 @@ impl SrtControlPacket {
 	}
 
 	/// Get the value to fill the reserved area with
-	pub fn type_id(&self) -> u16 {
+	pub(crate) fn type_id(&self) -> u16 {
 		use self::SrtControlPacket::*;
 
 		match self {
@@ -384,7 +384,7 @@ impl SrtControlPacket {
 		}
 	}
 
-	pub fn serialize<T: BufMut>(&self, into: &mut T) {
+	pub(crate) fn serialize<T: BufMut>(&self, into: &mut T) {
 		use self::SrtControlPacket::*;
 
 		match self {
@@ -402,7 +402,7 @@ impl SrtControlPacket {
 	}
 
 	// size in 32-bit words
-	pub fn size_words(&self) -> u16 {
+	pub(crate) fn size_words(&self) -> u16 {
 		use self::SrtControlPacket::*;
 
 		match self {
@@ -418,7 +418,7 @@ impl SrtControlPacket {
 }
 
 impl SrtHandshake {
-	pub fn parse<T: Buf>(buf: &mut T) -> Result<SrtHandshake, PacketParseError> {
+	pub(crate) fn parse<T: Buf>(buf: &mut T) -> Result<SrtHandshake, PacketParseError> {
 		if buf.remaining() < 12 {
 			return Err(PacketParseError::NotEnoughData);
 		}
@@ -429,7 +429,7 @@ impl SrtHandshake {
 		let flags = match SrtShakeFlags::from_bits(shake_flags) {
 			Some(i) => i,
 			None => {
-				warn!("Unrecognized SRT flags: 0b{:b}", shake_flags);
+				debug!("Unrecognized SRT flags: 0b{:b}", shake_flags);
 				SrtShakeFlags::from_bits_truncate(shake_flags)
 			}
 		};
@@ -444,7 +444,7 @@ impl SrtHandshake {
 		})
 	}
 
-	pub fn serialize<T: BufMut>(&self, into: &mut T) {
+	pub(crate) fn serialize<T: BufMut>(&self, into: &mut T) {
 		into.put_u32(self.version.to_u32());
 		into.put_u32(self.flags.bits());
 		// upper 16 bits are peer latency
