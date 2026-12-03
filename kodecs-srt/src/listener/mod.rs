@@ -233,11 +233,13 @@ impl MultiplexListener {
 		}
 	}
 
-	/// Panics if the listener remembers an ended caller past the expiry of the cookie it could
-	/// replay, which is what bounds that memory.
+	/// Panics if the listener, just after a timer, remembers an ended caller whose cookies
+	/// have expired, or one past the expiry of any cookie it could replay. That expiry is what
+	/// bounds this memory.
 	#[cfg(any(test, feature = "fuzz"))]
 	pub(crate) fn assert_bounded(&self, now: Instant) {
 		for until in self.retired.values() {
+			assert!(now < *until, "a retired caller outlived its cookies at {until:?}");
 			assert!(
 				*until <= now.saturating_add(2 * COOKIE_BUCKET),
 				"a retired caller is kept until {until:?}, past {now:?}'s cookies"

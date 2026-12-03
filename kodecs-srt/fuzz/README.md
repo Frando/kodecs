@@ -38,7 +38,10 @@ units of 100µs (u16, big-endian), a length (u16, big-endian), and the datagram:
 
 Adapting rewrites what a real peer would have learned from this side: the destination
 socket id, and a conclusion's SYN cookie. Without it a captured session is dropped as
-unsolicited, since the listener mints its own cookies and socket ids.
+unsolicited, since the listener mints its own cookies and socket ids. The listener's cookie
+key, its socket ids, and an encrypted connection's keys are random on each run, so an
+input that fails only because it guessed one of them may not replay; adapting removes
+that dependence for the values a peer learns.
 
 The seeds are libsrt sessions in `src/fuzz/captures/`, under `src/` so the published
 crate carries them, plus acknowledgements, losses, drop requests, and data across the
@@ -48,7 +51,8 @@ crate carries them, plus acknowledgements, losses, drop requests, and data acros
 
 Nothing panics. After each record, a connection's send and receive buffers stay within
 their capacity, hold consecutive sequence numbers, and acknowledge and retransmit only
-packets they hold, and the listener forgets an ended caller once its cookies expire.
+packets they hold, and once a timer fires, the listener remembers no ended caller whose cookies have
+expired.
 Every packet the listener or a connection sends parses back unchanged, and serializing
 a parsed packet reaches a fixed point.
 
