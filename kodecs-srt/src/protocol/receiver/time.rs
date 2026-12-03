@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::Instant;
 
 use stats::OnlineStats;
@@ -69,7 +71,7 @@ impl SynchronizedRemoteClock {
 	}
 
 	pub fn monotonic_instant_from(&mut self, ts: TimeStamp) -> Instant {
-		let instant = self.time_base.instant_from(ts);
+		let instant = self.instant_from(ts);
 		match self.last_monotonic_instant {
 			Some(last) if last >= instant => last,
 			_ => {
@@ -77,6 +79,10 @@ impl SynchronizedRemoteClock {
 				instant
 			}
 		}
+	}
+
+	pub(super) fn deadline(&self, ts: TimeStamp, delay: Duration) -> Instant {
+		self.time_base.deadline(ts, delay)
 	}
 
 	pub fn instant_from(&self, ts: TimeStamp) -> Instant {

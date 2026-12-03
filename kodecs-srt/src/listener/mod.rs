@@ -155,17 +155,19 @@ impl MultiplexListener {
 			return Action::WaitForInput;
 		};
 
+		let caller = (shake.socket_id, shake.init_seq_num);
 		match shake.shake_type {
-			ShakeType::Induction => {
-				let cookie = self.cookie(from, self.bucket(now), shake.socket_id);
+			ShakeType::Induction
+				if dest_sockid == SocketId(0) && shake.info == HandshakeVsInfo::V4(SocketType::Datagram) =>
+			{
+				let cookie = self.cookie(from, self.bucket(now), caller);
 				Action::SendPacket((induction_response(&self.settings, timestamp, shake, cookie), from))
 			}
 			ShakeType::Conclusion => {
 				let bucket = self.bucket(now);
-				let caller = (shake.socket_id, shake.init_seq_num);
 				let Some(minted) = [bucket, bucket.saturating_sub(1)]
 					.into_iter()
-					.find(|bucket| self.cookie(from, *bucket, shake.socket_id) == shake.syn_cookie)
+					.find(|bucket| self.cookie(from, *bucket, caller) == shake.syn_cookie)
 				else {
 					self.stats.rx_unsolicited += 1;
 					return Action::WaitForInput;
@@ -236,9 +238,9 @@ impl MultiplexListener {
 		now.saturating_duration_since(self.start_time).as_secs() / COOKIE_BUCKET.as_secs()
 	}
 
-	/// The SYN cookie for the caller socket `caller` at `from` in `bucket`, which only this
+	/// The SYN cookie for the handshake identity `caller` at `from` in `bucket`, which only this
 	/// listener can mint. A duplicate induction gets the same cookie within a bucket.
-	fn cookie(&self, from: SocketAddr, bucket: u64, caller: SocketId) -> i32 {
+	fn cookie(&self, from: SocketAddr, bucket: u64, caller: Caller) -> i32 {
 		// Truncating to the handshake's 32-bit field keeps 32 bits of the keyed hash.
 		self.cookie_key.hash_one((from, bucket, caller)) as i32
 	}
@@ -442,7 +444,7 @@ mod test {
 			socket_id: SocketId(15),
 			syn_cookie: 0,
 			peer_addr: IpAddr::from([127, 0, 0, 1]),
-			info: HandshakeVsInfo::V5(HsV5Info::default()),
+			info: HandshakeVsInfo::V4(SocketType::Datagram),
 		}
 	}
 
@@ -477,7 +479,7 @@ mod test {
 	fn build_hs_pack(i: HandshakeControlInfo) -> Packet {
 		Packet::Control(ControlPacket {
 			timestamp: TimeStamp::from_micros(0),
-			dest_sockid: SocketId(6),
+			dest_sockid: SocketId(0),
 			control_type: ControlTypes::Handshake(i),
 		})
 	}
@@ -488,13 +490,15 @@ mod test {
 
 	/// Send an induction at `now` and return the cookie the listener answers with.
 	fn induce(listener: &mut MultiplexListener, now: Instant) -> i32 {
-		induce_as(listener, now, test_induction().socket_id)
+		let hs = test_induction();
+		induce_as(listener, now, (hs.socket_id, hs.init_seq_num))
 	}
 
-	/// Send an induction from caller socket `caller` and return the cookie it is answered with.
-	fn induce_as(listener: &mut MultiplexListener, now: Instant, caller: SocketId) -> i32 {
+	/// Send an induction from caller `caller` and return the cookie it is answered with.
+	fn induce_as(listener: &mut MultiplexListener, now: Instant, caller: Caller) -> i32 {
 		let induction = HandshakeControlInfo {
-			socket_id: caller,
+			socket_id: caller.0,
+			init_seq_num: caller.1,
 			..test_induction()
 		};
 		let action = packet(listener, now, build_hs_pack(induction));
@@ -624,7 +628,9 @@ mod test {
 		});
 		assert_eq!(packet(&mut listener, start(), keepalive), Action::WaitForInput);
 		assert!(listener.sessions.is_empty());
-		assert_eq!(listener.stats.rx_unsolicited, 1);
+		let response = induction_response(&listener.settings, TimeStamp::MIN, test_induction(), 1);
+		assert_eq!(packet(&mut listener, start(), response), Action::WaitForInput);
+		assert_eq!(listener.stats.rx_unsolicited, 2);
 	}
 
 	/// A verdict that arrives once its address's session is open is ignored.
@@ -652,7 +658,7 @@ mod test {
 
 	/// A conclusion from a restarted caller, on a fresh cookie, opens a session for it.
 	fn restart(listener: &mut MultiplexListener, now: Instant) -> Action<'_> {
-		let cookie = induce_as(listener, now, SocketId(16));
+		let cookie = induce_as(listener, now, (SocketId(16), SeqNumber(40)));
 		let restart = HandshakeControlInfo {
 			socket_id: SocketId(16),
 			init_seq_num: SeqNumber(40),
@@ -691,7 +697,7 @@ mod test {
 		open(&mut listener, now, new);
 
 		// Nor that of a replacement's replacement.
-		let cookie = induce_as(&mut listener, now, SocketId(17));
+		let cookie = induce_as(&mut listener, now, (SocketId(17), SeqNumber(80)));
 		let third = HandshakeControlInfo {
 			socket_id: SocketId(17),
 			init_seq_num: SeqNumber(80),
@@ -719,7 +725,7 @@ mod test {
 		let cookie = induce_as(
 			&mut listener,
 			expiry.saturating_sub(Duration::from_millis(1)),
-			SocketId(16),
+			(SocketId(16), SeqNumber(40)),
 		);
 		let restart = HandshakeControlInfo {
 			socket_id: SocketId(16),

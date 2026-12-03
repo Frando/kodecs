@@ -15,8 +15,9 @@ pub use crate::{
 /// starting sequence number. Stock libsrt advertises both TSBPD directions. If a peer
 /// sends against the configured direction, the connection closes on receipt, but packets
 /// already sent in both directions can share an AES-CTR keystream. The same exposure
-/// exists across sessions if caller key material is replayed after the listener's
-/// retired-caller record expires. Reuse reveals the XOR of overlapping plaintexts.
+/// exists across sessions whenever the caller's key material and sequence numbers overlap.
+/// Retirement protects the same caller identity at the same address while its cookie
+/// is valid. A different address or caller identity falls outside that guard. Reuse reveals the XOR of overlapping plaintexts.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeySettings {
 	pub direction: MediaDirection,

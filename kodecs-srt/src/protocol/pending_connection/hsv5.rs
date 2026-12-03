@@ -42,7 +42,7 @@ fn payload_size(settings: &ConnInitSettings, mss: PacketSize) -> PacketSize {
 /// A latency as the handshake carries it, in 16-bit milliseconds, so both sides run with the
 /// latency the wire says even when `ConnInitSettings` was built without validation.
 fn wire_latency(latency: Duration) -> Duration {
-	min(latency, MAX_LATENCY)
+	Duration::from_millis(min(latency, MAX_LATENCY).as_millis() as u64)
 }
 
 fn handshake_flags(settings: &ConnInitSettings) -> SrtShakeFlags {
@@ -301,6 +301,11 @@ impl StartedInitiator {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn negotiated_latency_matches_wire_milliseconds() {
+		assert_eq!(wire_latency(Duration::from_micros(120_900)), Duration::from_millis(120));
+	}
 
 	/// An empty stream id sends no SID extension, whose empty block a peer would refuse.
 	#[test]

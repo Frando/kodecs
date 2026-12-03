@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::Instant;
 
 use crate::packet::{TimeSpan, TimeStamp};
@@ -26,7 +28,20 @@ impl TimeBase {
 	}
 
 	pub fn instant_from(&self, timestamp: TimeStamp) -> Instant {
-		self.reference_time + (timestamp - self.reference_ts)
+		self.deadline(timestamp, Duration::ZERO)
+	}
+
+	/// Maps a peer timestamp plus a local delay, even when the send time predates the origin.
+	pub(crate) fn deadline(&self, timestamp: TimeStamp, delay: Duration) -> Instant {
+		let offset = (timestamp - self.reference_ts).as_micros();
+		let span = Duration::from_micros(u64::from(offset.unsigned_abs()));
+		if offset >= 0 {
+			self.reference_time.saturating_add(delay).saturating_add(span)
+		} else if span > delay {
+			self.reference_time.saturating_sub(span - delay)
+		} else {
+			self.reference_time.saturating_add(delay - span)
+		}
 	}
 
 	/// Aligns the peer timestamp at `now` by its measured drift from local time.
@@ -42,8 +57,6 @@ mod timebase {
 	use proptest::prelude::*;
 
 	use super::*;
-
-	use std::time::Duration;
 
 	proptest! {
 		#[test]
