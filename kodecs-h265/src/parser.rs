@@ -39,8 +39,11 @@ impl Parser {
 	}
 
 	/// Parses an SPS and makes it active, which makes the PPSes parsed against an earlier SPS
-	/// of its id read again when a slice next names them. One that fails to parse replaces any
-	/// SPS of its id with none, so the PPSes and slices that name it fail too.
+	/// of its id read again when a slice next names them.
+	///
+	/// A base-layer SPS that fails to parse replaces any SPS of its id with none, so the PPSes
+	/// and slices that name it fail too, if [`Sps::peek_id`] reads the id. A unit of another
+	/// type or layer, or one whose id `peek_id` cannot read, changes no SPS.
 	pub fn parse_sps(&mut self, nalu: &Nalu) -> Result<&Arc<Sps>> {
 		if nalu.header.type_ != NaluType::Sps {
 			return Err(Error::NalType(nalu.header.type_));
@@ -59,8 +62,11 @@ impl Parser {
 		Ok(&self.active_spses[&key])
 	}
 
-	/// Parses a PPS against the active SPS it names, and makes it active. One that fails to
-	/// parse replaces any PPS of its id with none.
+	/// Parses a PPS against the active SPS it names, and makes it active.
+	///
+	/// A base-layer PPS that fails to parse, including one whose SPS is missing, replaces any
+	/// PPS of its id with none, if [`Pps::peek_id`] reads the id. A unit of another type or
+	/// layer, or one whose id `peek_id` cannot read, changes no PPS.
 	pub fn parse_pps(&mut self, nalu: &Nalu) -> Result<&Arc<Pps>> {
 		if nalu.header.type_ != NaluType::Pps {
 			return Err(Error::NalType(nalu.header.type_));
@@ -75,7 +81,7 @@ impl Parser {
 			Ok((syntax, pps))
 		});
 		let (syntax, pps) = parsed.inspect_err(|_| {
-			if let Ok(id) = BitReader::new(&rbsp_prefix(nalu.payload())).read_ue_max(63) {
+			if let Ok(id) = Pps::peek_id(nalu.payload()) {
 				self.active_ppses.remove(&id);
 			}
 		})?;
@@ -262,5 +268,47 @@ mod tests {
 		sps[0] = 0x44;
 		assert!(parser.parse_sps(&Nalu::new(&sps).unwrap()).is_err());
 		assert!(parser.get_sps(0).is_some());
+	}
+
+	/// A refused unit reports the id it dropped through `peek_id`, and one with no readable id
+	/// or of another layer drops nothing.
+	#[test]
+	fn peek_id_names_the_set_a_refusal_drops() {
+		let mut parser = active();
+		let sps = hex(SPS);
+		let refused = &sps[..sps.len() - 4];
+		assert!(parser.parse_sps(&Nalu::new(refused).unwrap()).is_err());
+		assert_eq!(Sps::peek_id(Nalu::new(refused).unwrap().payload()).unwrap(), 0);
+		assert!(parser.get_sps(0).is_none());
+
+		let mut parser = active();
+		let mut pps = hex(PPS);
+		*pps.last_mut().unwrap() = 0x80;
+		assert!(parser.parse_pps(&Nalu::new(&pps).unwrap()).is_err());
+		assert_eq!(Pps::peek_id(Nalu::new(&pps).unwrap().payload()).unwrap(), 0);
+		assert!(parser.get_pps(0).is_none());
+
+		// Too short to read an id: an error, and every set stays.
+		let mut parser = active();
+		let short_sps = &sps[..3];
+		assert!(Sps::peek_id(Nalu::new(short_sps).unwrap().payload()).is_err());
+		assert!(parser.parse_sps(&Nalu::new(short_sps).unwrap()).is_err());
+		let short_pps = &hex(PPS)[..2];
+		assert!(Pps::peek_id(Nalu::new(short_pps).unwrap().payload()).is_err());
+		assert!(parser.parse_pps(&Nalu::new(short_pps).unwrap()).is_err());
+		assert!(parser.get_sps(0).is_some());
+		assert!(parser.get_pps(0).is_some());
+
+		// An enhancement layer is refused before any id is read, though `peek_id` still reads one.
+		let mut sps = hex(SPS);
+		sps[1] |= 0x08;
+		assert!(Sps::peek_id(Nalu::new(&sps).unwrap().payload()).is_ok());
+		assert!(parser.parse_sps(&Nalu::new(&sps).unwrap()).is_err());
+		let mut pps = hex(PPS);
+		pps[1] |= 0x08;
+		assert!(Pps::peek_id(Nalu::new(&pps).unwrap().payload()).is_ok());
+		assert!(parser.parse_pps(&Nalu::new(&pps).unwrap()).is_err());
+		assert!(parser.get_sps(0).is_some());
+		assert!(parser.get_pps(0).is_some());
 	}
 }

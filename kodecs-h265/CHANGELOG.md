@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Sps::peek_id` is public and `Pps::peek_id` is new: the parameter set id that `Parser::parse_sps` and
+  `Parser::parse_pps` drop when they refuse a base-layer unit, for a caller that caches parsed sets itself.
+
 ### Changed
 
 - Reads through kodecs-h264 0.2, which refuses a parameter set holding a byte sequence
