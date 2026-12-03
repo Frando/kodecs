@@ -1,13 +1,13 @@
 use std::{cmp::max, collections::BinaryHeap, convert::TryFrom, net::SocketAddr, time::Duration};
 
 use crate::Instant;
-use log::{error, warn};
 use rand::{
 	RngExt,
 	distr::{Bernoulli, Distribution},
 	rngs::StdRng,
 };
 use rand_distr::Normal;
+use tracing::{error, warn};
 
 use crate::{
 	connection::{Connection, ConnectionSettings, DuplexConnection, Input},

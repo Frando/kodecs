@@ -7,9 +7,9 @@ use std::{str, time::Duration};
 use crate::Instant;
 
 use crate::{connection::Input, options::*};
-use log::{info, trace};
 use rand::{SeedableRng, distr::Bernoulli, rngs::StdRng};
 use rand_distr::Normal;
+use tracing::{info, trace};
 
 use super::simulator::*;
 

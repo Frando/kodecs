@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behind one large keyframe.
 - A peer's malformed or unsolicited datagrams are logged at debug rather than warn, and
   counted in `SocketStatistics::rx_parse_errors` and `rx_unsolicited`.
+- Logs go through `tracing` instead of `log`, with the socket id, peer address, and
+  reason as structured fields.
 
 ### Removed
 

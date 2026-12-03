@@ -529,40 +529,40 @@ impl DuplexConnection {
 		ReceiverContext::new(&mut self.timers, &mut self.output, &mut self.stats, &mut self.receiver)
 	}
 
-	fn debug(&self, now: Instant, tag: &str, debug: &impl Debug) {
-		log::debug!(
-			"{:?}|{:?}|{} - {:?}",
-			TimeSpan::from_interval(self.settings.socket_start_time, now),
-			self.settings.local_sockid,
-			tag,
-			debug
+	fn debug(&self, now: Instant, tag: &str, detail: &impl Debug) {
+		tracing::debug!(
+			elapsed = ?TimeSpan::from_interval(self.settings.socket_start_time, now),
+			socket_id = ?self.settings.local_sockid,
+			peer = %self.settings.remote,
+			reason = tag,
+			"{detail:?}"
 		);
 	}
 
-	fn info(&self, now: Instant, tag: &str, debug: &impl Debug) {
-		log::info!(
-			"{:?}|{:?}|{} - {:?}",
-			TimeSpan::from_interval(self.settings.socket_start_time, now),
-			self.settings.local_sockid,
-			tag,
-			debug
+	fn info(&self, now: Instant, tag: &str, detail: &impl Debug) {
+		tracing::info!(
+			elapsed = ?TimeSpan::from_interval(self.settings.socket_start_time, now),
+			socket_id = ?self.settings.local_sockid,
+			peer = %self.settings.remote,
+			reason = tag,
+			"{detail:?}"
 		);
 	}
 
 	/// Count and ignore a packet the peer, or anyone spoofing it, had no business sending; at
 	/// debug, since a sprayer would otherwise fill the log.
-	fn unsolicited(&mut self, now: Instant, tag: &str, debug: &impl Debug) {
+	fn unsolicited(&mut self, now: Instant, tag: &str, detail: &impl Debug) {
 		self.stats.rx_unsolicited += 1;
-		self.debug(now, tag, debug);
+		self.debug(now, tag, detail);
 	}
 
-	fn warn(&self, now: Instant, tag: &str, debug: &impl Debug) {
-		log::warn!(
-			"{:?}|{:?}|{} - {:?}",
-			TimeSpan::from_interval(self.settings.socket_start_time, now),
-			self.settings.local_sockid,
-			tag,
-			debug
+	fn warn(&self, now: Instant, tag: &str, detail: &impl Debug) {
+		tracing::warn!(
+			elapsed = ?TimeSpan::from_interval(self.settings.socket_start_time, now),
+			socket_id = ?self.settings.local_sockid,
+			peer = %self.settings.remote,
+			reason = tag,
+			"{detail:?}"
 		);
 	}
 }

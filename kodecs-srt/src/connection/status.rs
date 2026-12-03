@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use crate::Instant;
 
-use log::info;
+use tracing::info;
 
 use crate::settings::SocketId;
 
@@ -90,7 +90,7 @@ impl ConnectionStatus {
 	pub(crate) fn handle_shutdown_packet(&mut self, now: Instant, log_sockid: SocketId) {
 		use Status::*;
 		if let Open(timeout) = self.receiver {
-			info!("{log_sockid:?} received shutdown packet, draining for {timeout:?}");
+			info!(socket_id = ?log_sockid, ?timeout, "received shutdown packet, draining");
 			self.receiver = Drain(now.saturating_add(timeout));
 		}
 	}
@@ -134,15 +134,16 @@ impl ConnectionStatus {
 			Shutdown(_) | Drain(_) if receive_buffer_flushed => {
 				self.receiver = Closed;
 				self.connection = Closed;
-				info!("{log_sockid:?} reciever closed and flushed, connection is closed");
+				info!(socket_id = ?log_sockid, "receiver closed and flushed, connection is closed");
 				false
 			}
 			Shutdown(timeout) | Drain(timeout) if now >= timeout => {
 				self.receiver = Closed;
 				self.connection = Closed;
 				info!(
-					"{log_sockid:?} reciever timed out flushing ({:?} too late), connection is closed",
-					now - timeout
+					socket_id = ?log_sockid,
+					late = ?(now - timeout),
+					"receiver timed out flushing, connection is closed"
 				);
 				true
 			}

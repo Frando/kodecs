@@ -4,7 +4,7 @@ use std::{cmp::min, time::Duration};
 
 use crate::Instant;
 
-use log::trace;
+use tracing::trace;
 
 use crate::{
 	connection::{Connection, ConnectionSettings, DuplexConnection, Input},

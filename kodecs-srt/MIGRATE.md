@@ -45,3 +45,10 @@ Drivers pass these through without naming them, so nothing replaces them:
 `options::Sender::buffer_size` defaults to libsrt's 8192 packets of a 1500-byte MSS's
 payload (`8192 * 1456` bytes) instead of 32 packets. A driver that raised it to stop a
 large keyframe stalling the sender can drop its override.
+
+### Logging
+
+kodecs-srt logs through `tracing` instead of `log`. A `tracing` subscriber sees its
+events directly, with `socket_id`, `peer`, `local`, and `reason` fields. A `log`-only
+logger sees nothing unless it installs a `tracing` subscriber that forwards to `log`,
+or enables `tracing`'s `log` feature.

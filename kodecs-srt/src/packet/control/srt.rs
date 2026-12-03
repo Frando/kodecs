@@ -5,7 +5,7 @@ use std::{
 
 use bitflags::bitflags;
 use bytes::{Buf, BufMut};
-use log::debug;
+use tracing::debug;
 
 use crate::{options::SrtVersion, packet::PacketParseError};
 

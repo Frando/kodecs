@@ -405,23 +405,21 @@ impl MultiplexListener {
 		Action::Close
 	}
 
-	fn debug(&self, now: Instant, tag: &str, debug: &impl Debug) {
-		log::debug!(
-			"{:?}|listen:{}|{} - {:?}",
-			TimeSpan::from_interval(self.start_time, now),
-			self.local_address.port(),
-			tag,
-			debug
+	fn debug(&self, now: Instant, tag: &str, detail: &impl Debug) {
+		tracing::debug!(
+			elapsed = ?TimeSpan::from_interval(self.start_time, now),
+			local = %self.local_address,
+			reason = tag,
+			"{detail:?}"
 		);
 	}
 
-	fn warn(&self, now: Instant, tag: &str, debug: &impl Debug) {
-		log::warn!(
-			"{:?}|listen:{}|{} - {:?}",
-			TimeSpan::from_interval(self.start_time, now),
-			self.local_address.port(),
-			tag,
-			debug
+	fn warn(&self, now: Instant, tag: &str, detail: &impl Debug) {
+		tracing::warn!(
+			elapsed = ?TimeSpan::from_interval(self.start_time, now),
+			local = %self.local_address,
+			reason = tag,
+			"{detail:?}"
 		);
 	}
 }

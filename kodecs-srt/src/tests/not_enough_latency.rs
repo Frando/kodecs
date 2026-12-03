@@ -1,8 +1,8 @@
 use crate::connection::Input;
-use log::{info, trace};
 use rand::{SeedableRng, rngs::StdRng};
 use rand_distr::{Bernoulli, Normal};
 use std::{cmp::min, str, time::Duration};
+use tracing::{info, trace};
 
 use crate::Instant;
 

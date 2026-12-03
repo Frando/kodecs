@@ -2,9 +2,9 @@ use std::{cmp::min, net::SocketAddr, time::Duration};
 
 use crate::Instant;
 
-use log::debug;
 use rand::{SeedableRng, rngs::StdRng};
 use rand_distr::{Bernoulli, Normal};
+use tracing::debug;
 
 use crate::{
 	connection::{DuplexConnection, Input},

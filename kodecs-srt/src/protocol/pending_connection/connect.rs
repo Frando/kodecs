@@ -6,8 +6,8 @@ use crate::Instant;
 use ConnectError::*;
 use ConnectState::*;
 use ConnectionResult::*;
-use log::info;
 use rand::random;
+use tracing::info;
 
 use crate::{
 	connection::Connection, options::StreamId, packet::*, protocol::handshake::Handshake, settings::ConnInitSettings,
