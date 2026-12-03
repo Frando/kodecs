@@ -1,14 +1,15 @@
 //! The slice header (7.3.3), for progressive frames without slice groups.
 
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::bits::{Error, Reader};
-use crate::pps::Pps;
-use crate::sps::{PicOrderCnt, Sps};
-
-verus! {
+use super::bits::{BitReader, Error};
+use super::nal::NaluHeader;
+use super::pps::Pps;
+use super::sps::{PicOrderCnt, Sps};
 
 /// One `ref_pic_list_modification()` operation (7.3.3.1).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Modification {
 	/// `modification_of_pic_nums_idc`: 0 to 2.
@@ -18,6 +19,7 @@ pub struct Modification {
 }
 
 /// One reference's explicit weights (7.3.3.2), or their inferred defaults.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Weight {
 	/// `luma_weight_lX`, in -128..=127, or `2^luma_log2_weight_denom`.
@@ -31,6 +33,7 @@ pub struct Weight {
 }
 
 /// `pred_weight_table()` (7.3.3.2).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeightTable {
 	/// `luma_log2_weight_denom`, up to 7.
@@ -44,6 +47,7 @@ pub struct WeightTable {
 }
 
 /// One `memory_management_control_operation` (7.3.3.3).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mmco {
 	/// 1: unmark the short-term picture `difference_of_pic_nums_minus1 + 1` back.
@@ -62,6 +66,7 @@ pub enum Mmco {
 }
 
 /// `dec_ref_pic_marking()` (7.3.3.3).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Marking {
 	/// An IDR picture's `no_output_of_prior_pics_flag` and `long_term_reference_flag`.
@@ -73,6 +78,7 @@ pub enum Marking {
 }
 
 /// The slice types this parser takes: SP and SI are Extended profile only.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SliceType {
 	/// P: list 0 prediction.
@@ -84,8 +90,11 @@ pub enum SliceType {
 }
 
 /// A slice header (7.3.3).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SliceHeader {
+	/// Size of the NAL and slice headers in bits, excluding emulation prevention bytes.
+	pub header_bit_size: usize,
 	/// `first_mb_in_slice`, below `PicSizeInMbs`.
 	pub first_mb_in_slice: u32,
 	/// `slice_type`, of 0 to 9: over 4 means every slice of the picture has this type.
@@ -132,15 +141,8 @@ pub struct SliceHeader {
 	pub slice_beta_offset_div2: i32,
 }
 
-/// The NAL unit header fields a slice header depends on (7.3.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NalHeader {
-	/// `nal_ref_idc`.
-	pub ref_idc: u8,
-	/// `nal_unit_type`: 1 or 5 for the slices this parser takes.
-	pub unit_type: u8,
-}
-
+#[cfg(verus_keep_ghost)]
+verus! {
 impl SliceHeader {
 	/// What the parser guarantees: every list is within the sizes the SPS and PPS imply.
 	pub open spec fn wf(&self, sps: &Sps) -> bool {
@@ -155,39 +157,44 @@ impl SliceHeader {
 			* sps.max_num_ref_frames + 3
 		&&& 0 <= self.slice_qp <= 51
 	}
+}
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl SliceHeader {
 	/// Reads the PPS id, to find the parameter sets a slice header needs before parsing the rest.
-	pub fn pps_id(rbsp: &[u8]) -> (res: Result<u8, Error>) {
-		let mut reader = Reader::new(rbsp, true)?;
-		reader.ue()?;
-		reader.ue_max(9)?;
-		Ok(reader.ue_max(255)? as u8)
+	pub fn pps_id(rbsp: &[u8]) -> Result<u8, Error> {
+		let mut reader = BitReader::rbsp(rbsp, true)?;
+		reader.read_ue()?;
+		reader.read_ue_max(9)?;
+		Ok(reader.read_ue_max(255)? as u8)
 	}
 
 	/// Parses a slice's RBSP up to its slice data, against its PPS and that PPS's SPS.
-	pub fn parse(rbsp: &[u8], nal: NalHeader, sps: &Sps, pps: &Pps) -> (res: Result<SliceHeader, Error>)
+	#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 		requires
 			sps.wf(),
 			pps.wf(),
 		ensures
 			res matches Ok(h) ==> h.wf(sps),
-	{
+	))]
+	pub(super) fn parse(rbsp: &[u8], nal: NaluHeader, sps: &Sps, pps: &Pps) -> Result<SliceHeader, Error> {
 		let idr = match nal.unit_type {
 			1 => false,
 			5 => true,
 			// Data partitioning (Extended profile) and the MVC and SVC extensions.
 			_ => return Err(Error::Unsupported),
 		};
-		let mut reader = Reader::new(rbsp, true)?;
+		let mut reader = BitReader::rbsp(rbsp, true)?;
 		let r = &mut reader;
-		proof {
+		proof! {
 			sps.lemma_dpb_bounded();
 		}
-		let first_mb_in_slice = r.ue()?;
+		let first_mb_in_slice = r.read_ue()?;
 		if first_mb_in_slice >= sps.width_mbs * sps.height_mbs {
 			return Err(Error::Range);
 		}
-		let slice_type_raw = r.ue_max(9)? as u8;
+		let slice_type_raw = r.read_ue_max(9)? as u8;
 		let slice_type = match slice_type_raw % 5 {
 			0 => SliceType::P,
 			1 => SliceType::B,
@@ -197,54 +204,46 @@ impl SliceHeader {
 		if idr && slice_type != SliceType::I {
 			return Err(Error::Range);
 		}
-		let pps_id = r.ue_max(255)? as u8;
+		let pps_id = r.read_ue_max(255)? as u8;
 		if pps_id != pps.id || pps.sps_id != sps.id {
 			return Err(Error::Missing);
 		}
-		let frame_num = r.bits(sps.log2_max_frame_num as u32)?;
+		let frame_num = r.read_bits(sps.log2_max_frame_num as u32)?;
 		// An IDR picture is a reference with frame_num 0 (7.4.1, 7.4.3).
 		if idr && (frame_num != 0 || nal.ref_idc == 0) {
 			return Err(Error::Range);
 		}
-		let idr_pic_id = if idr {
-			Some(r.ue_max(65535)?)
-		} else {
-			None
-		};
+		let idr_pic_id = if idr { Some(r.read_ue_max(65535)?) } else { None };
 
 		let mut pic_order_cnt_lsb = 0;
 		let mut delta_pic_order_cnt_bottom = 0;
 		let mut delta_pic_order_cnt = [0, 0];
 		match &sps.pic_order_cnt {
 			PicOrderCnt::Lsb { log2_max_lsb } => {
-				pic_order_cnt_lsb = r.bits(*log2_max_lsb as u32)?;
+				pic_order_cnt_lsb = r.read_bits(*log2_max_lsb as u32)?;
 				if pps.bottom_field_pic_order_in_frame_present {
-					delta_pic_order_cnt_bottom = r.se()?;
+					delta_pic_order_cnt_bottom = r.read_se()?;
 				}
-			},
+			}
 			PicOrderCnt::Cycle { delta_always_zero, .. } => {
 				if !*delta_always_zero {
-					let first = r.se()?;
+					let first = r.read_se()?;
 					let second = if pps.bottom_field_pic_order_in_frame_present {
-						r.se()?
+						r.read_se()?
 					} else {
 						0
 					};
 					delta_pic_order_cnt = [first, second];
 				}
-			},
-			PicOrderCnt::Decode => {},
+			}
+			PicOrderCnt::Decode => {}
 		}
 		let redundant_pic_cnt = if pps.redundant_pic_cnt_present {
-			r.ue_max(127)? as u8
+			r.read_ue_max(127)? as u8
 		} else {
 			0
 		};
-		let direct_spatial_mv_pred = if slice_type == SliceType::B {
-			r.flag()?
-		} else {
-			false
-		};
+		let direct_spatial_mv_pred = if slice_type == SliceType::B { r.flag()? } else { false };
 
 		let mut num_ref_idx_l0_active: u8 = 0;
 		let mut num_ref_idx_l1_active: u8 = 0;
@@ -257,9 +256,9 @@ impl SliceHeader {
 			};
 			if r.flag()? {
 				// A frame's lists hold at most 16 (7.4.3).
-				num_ref_idx_l0_active = (r.ue_max(15)? + 1) as u8;
+				num_ref_idx_l0_active = (r.read_ue_max(15)? + 1) as u8;
 				if slice_type == SliceType::B {
-					num_ref_idx_l1_active = (r.ue_max(15)? + 1) as u8;
+					num_ref_idx_l1_active = (r.read_ue_max(15)? + 1) as u8;
 				}
 			}
 			if num_ref_idx_l0_active > 16 || num_ref_idx_l1_active > 16 {
@@ -269,7 +268,7 @@ impl SliceHeader {
 
 		let log2_max_frame_num = sps.log2_max_frame_num as u32;
 		let max_pic_num: u32 = 1u32 << log2_max_frame_num;
-		proof {
+		proof! {
 			assert(1u32 << log2_max_frame_num > 0) by (bit_vector)
 				requires
 					log2_max_frame_num <= 16,
@@ -286,8 +285,9 @@ impl SliceHeader {
 			None
 		};
 
-		let weights = if (pps.weighted_pred && slice_type == SliceType::P) || (pps.weighted_bipred_idc
-			== 1 && slice_type == SliceType::B) {
+		let weights = if (pps.weighted_pred && slice_type == SliceType::P)
+			|| (pps.weighted_bipred_idc == 1 && slice_type == SliceType::B)
+		{
 			Some(weight_table(r, num_ref_idx_l0_active, num_ref_idx_l1_active)?)
 		} else {
 			None
@@ -300,20 +300,20 @@ impl SliceHeader {
 		};
 
 		let cabac_init_idc = if pps.entropy_coding_mode && slice_type != SliceType::I {
-			r.ue_max(2)? as u8
+			r.read_ue_max(2)? as u8
 		} else {
 			0
 		};
-		let slice_qp = r.se_range(-pps.pic_init_qp, 51 - pps.pic_init_qp)? + pps.pic_init_qp;
+		let slice_qp = r.read_se_bounded(-pps.pic_init_qp, 51 - pps.pic_init_qp)? + pps.pic_init_qp;
 
 		let mut disable_deblocking_filter_idc = 0;
 		let mut slice_alpha_c0_offset_div2 = 0;
 		let mut slice_beta_offset_div2 = 0;
 		if pps.deblocking_filter_control_present {
-			disable_deblocking_filter_idc = r.ue_max(2)? as u8;
+			disable_deblocking_filter_idc = r.read_ue_max(2)? as u8;
 			if disable_deblocking_filter_idc != 1 {
-				slice_alpha_c0_offset_div2 = r.se_range(-6, 6)?;
-				slice_beta_offset_div2 = r.se_range(-6, 6)?;
+				slice_alpha_c0_offset_div2 = r.read_se_bounded(-6, 6)?;
+				slice_beta_offset_div2 = r.read_se_bounded(-6, 6)?;
 			}
 		}
 
@@ -323,6 +323,7 @@ impl SliceHeader {
 		}
 
 		Ok(SliceHeader {
+			header_bit_size: r.position().checked_add(8).ok_or(Error::Range)?,
 			first_mb_in_slice,
 			slice_type_raw,
 			slice_type,
@@ -350,29 +351,29 @@ impl SliceHeader {
 }
 
 /// Reads one list's `ref_pic_list_modification_flag_lX` and its operations (7.3.3.1).
-fn modifications(r: &mut Reader, active: u8, max_pic_num: u32) -> (res: Result<
-	Option<Vec<Modification>>,
-	Error,
->)
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 	requires
 		old(r).wf(),
 		max_pic_num > 0,
 	ensures
 		final(r).wf(),
 		res matches Ok(Some(m)) ==> m.len() <= active,
-{
+))]
+fn modifications(r: &mut BitReader, active: u8, max_pic_num: u32) -> Result<Option<Vec<Modification>>, Error> {
 	if !r.flag()? {
 		return Ok(None);
 	}
 	let mut ops: Vec<Modification> = Vec::new();
-	loop
+	#[cfg_attr(verus_keep_ghost, verus_spec(
 		invariant
 			r.wf(),
 			max_pic_num > 0,
 			ops.len() <= active,
 		decreases active - ops.len(),
-	{
-		let idc = r.ue_max(3)? as u8;
+	))]
+	loop {
+		let idc = r.read_ue_max(3)? as u8;
 		if idc == 3 {
 			return Ok(Some(ops));
 		}
@@ -381,23 +382,25 @@ fn modifications(r: &mut Reader, active: u8, max_pic_num: u32) -> (res: Result<
 			return Err(Error::Range);
 		}
 		let value = if idc == 2 {
-			r.ue()?
+			r.read_ue()?
 		} else {
-			r.ue_max(max_pic_num - 1)?
+			r.read_ue_max(max_pic_num - 1)?
 		};
 		ops.push(Modification { idc, value });
 	}
 }
 
 /// Reads one reference's weights, or infers them (7.4.3.2).
-fn weight(r: &mut Reader, luma_log2_denom: u8, chroma_log2_denom: u8) -> (res: Result<Weight, Error>)
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 	requires
 		old(r).wf(),
 		luma_log2_denom <= 7,
 		chroma_log2_denom <= 7,
 	ensures
 		final(r).wf(),
-{
+))]
+fn weight(r: &mut BitReader, luma_log2_denom: u8, chroma_log2_denom: u8) -> Result<Weight, Error> {
 	let mut w = Weight {
 		luma_weight: 1i32 << luma_log2_denom,
 		luma_offset: 0,
@@ -405,14 +408,14 @@ fn weight(r: &mut Reader, luma_log2_denom: u8, chroma_log2_denom: u8) -> (res: R
 		chroma_offset: [0, 0],
 	};
 	if r.flag()? {
-		w.luma_weight = r.se_range(-128, 127)?;
-		w.luma_offset = r.se_range(-128, 127)?;
+		w.luma_weight = r.read_se_bounded(-128, 127)?;
+		w.luma_offset = r.read_se_bounded(-128, 127)?;
 	}
 	if r.flag()? {
-		let cb_weight = r.se_range(-128, 127)?;
-		let cb_offset = r.se_range(-128, 127)?;
-		let cr_weight = r.se_range(-128, 127)?;
-		let cr_offset = r.se_range(-128, 127)?;
+		let cb_weight = r.read_se_bounded(-128, 127)?;
+		let cb_offset = r.read_se_bounded(-128, 127)?;
+		let cr_weight = r.read_se_bounded(-128, 127)?;
+		let cr_offset = r.read_se_bounded(-128, 127)?;
 		w.chroma_weight = [cb_weight, cr_weight];
 		w.chroma_offset = [cb_offset, cr_offset];
 	}
@@ -420,10 +423,8 @@ fn weight(r: &mut Reader, luma_log2_denom: u8, chroma_log2_denom: u8) -> (res: R
 }
 
 /// Reads `count` weights.
-fn weights(r: &mut Reader, count: u8, luma_log2_denom: u8, chroma_log2_denom: u8) -> (res: Result<
-	Vec<Weight>,
-	Error,
->)
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 	requires
 		old(r).wf(),
 		luma_log2_denom <= 7,
@@ -431,10 +432,11 @@ fn weights(r: &mut Reader, count: u8, luma_log2_denom: u8, chroma_log2_denom: u8
 	ensures
 		final(r).wf(),
 		res matches Ok(v) ==> v.len() == count,
-{
+))]
+fn weights(r: &mut BitReader, count: u8, luma_log2_denom: u8, chroma_log2_denom: u8) -> Result<Vec<Weight>, Error> {
 	let mut out: Vec<Weight> = Vec::new();
 	let mut i: u8 = 0;
-	while i < count
+	#[cfg_attr(verus_keep_ghost, verus_spec(
 		invariant
 			r.wf(),
 			luma_log2_denom <= 7,
@@ -442,7 +444,8 @@ fn weights(r: &mut Reader, count: u8, luma_log2_denom: u8, chroma_log2_denom: u8
 			i <= count,
 			out.len() == i,
 		decreases count - i,
-	{
+	))]
+	while i < count {
 		out.push(weight(r, luma_log2_denom, chroma_log2_denom)?);
 		i += 1;
 	}
@@ -450,28 +453,37 @@ fn weights(r: &mut Reader, count: u8, luma_log2_denom: u8, chroma_log2_denom: u8
 }
 
 /// Reads `pred_weight_table()` (7.3.3.2).
-fn weight_table(r: &mut Reader, l0: u8, l1: u8) -> (res: Result<WeightTable, Error>)
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 	requires
 		old(r).wf(),
 	ensures
 		final(r).wf(),
 		res matches Ok(t) ==> t.l0.len() == l0 && t.l1.len() <= l1,
-{
-	let luma_log2_denom = r.ue_max(7)? as u8;
-	let chroma_log2_denom = r.ue_max(7)? as u8;
+))]
+fn weight_table(r: &mut BitReader, l0: u8, l1: u8) -> Result<WeightTable, Error> {
+	let luma_log2_denom = r.read_ue_max(7)? as u8;
+	let chroma_log2_denom = r.read_ue_max(7)? as u8;
 	let l0 = weights(r, l0, luma_log2_denom, chroma_log2_denom)?;
 	let l1 = weights(r, l1, luma_log2_denom, chroma_log2_denom)?;
-	Ok(WeightTable { luma_log2_denom, chroma_log2_denom, l0, l1 })
+	Ok(WeightTable {
+		luma_log2_denom,
+		chroma_log2_denom,
+		l0,
+		l1,
+	})
 }
 
 /// Reads `dec_ref_pic_marking()` (7.3.3.3).
-fn marking(r: &mut Reader, idr: bool, max_num_ref_frames: u8) -> (res: Result<Marking, Error>)
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 	requires
 		old(r).wf(),
 	ensures
 		final(r).wf(),
 		res matches Ok(Marking::Adaptive(ops)) ==> ops.len() <= 2 * max_num_ref_frames + 3,
-{
+))]
+fn marking(r: &mut BitReader, idr: bool, max_num_ref_frames: u8) -> Result<Marking, Error> {
 	if idr {
 		let no_output_of_prior_pics = r.flag()?;
 		return Ok(Marking::Idr(no_output_of_prior_pics, r.flag()?));
@@ -485,14 +497,15 @@ fn marking(r: &mut Reader, idr: bool, max_num_ref_frames: u8) -> (res: Result<Ma
 	let mut ops: Vec<Mmco> = Vec::new();
 	// Operations seen, as bits 1 to 6.
 	let mut seen: u8 = 0;
-	loop
+	#[cfg_attr(verus_keep_ghost, verus_spec(
 		invariant
 			r.wf(),
 			max_ops == 2 * max_num_ref_frames + 3,
 			ops.len() <= max_ops,
 		decreases max_ops - ops.len(),
-	{
-		let op = r.ue_max(6)?;
+	))]
+	loop {
+		let op = r.read_ue_max(6)?;
 		if op == 0 {
 			return Ok(Marking::Adaptive(ops));
 		}
@@ -501,21 +514,19 @@ fn marking(r: &mut Reader, idr: bool, max_num_ref_frames: u8) -> (res: Result<Ma
 		}
 		let bit = 1u8 << op;
 		// 4, 5, and 6 at most once each; 5 never beside 1 to 3, nor after 6 (7.4.3.3).
-		if (op >= 4 && seen & bit != 0)
-			|| (op == 5 && seen & 0b0100_1110 != 0)
-			|| (op <= 3 && seen & 0b0010_0000 != 0)
+		if (op >= 4 && seen & bit != 0) || (op == 5 && seen & 0b0100_1110 != 0) || (op <= 3 && seen & 0b0010_0000 != 0)
 		{
 			return Err(Error::Range);
 		}
 		seen |= bit;
 		let mmco = match op {
-			1 => Mmco::ForgetShort(r.ue()?),
-			2 => Mmco::ForgetLong(r.ue()?),
+			1 => Mmco::ForgetShort(r.read_ue()?),
+			2 => Mmco::ForgetLong(r.read_ue()?),
 			3 => {
-				let difference = r.ue()?;
+				let difference = r.read_ue()?;
 				Mmco::ShortToLong(difference, long_term_frame_idx(r, max_num_ref_frames)?)
-			},
-			4 => Mmco::MaxLong(r.ue_max(max_num_ref_frames as u32)?),
+			}
+			4 => Mmco::MaxLong(r.read_ue_max(max_num_ref_frames as u32)?),
 			5 => Mmco::ForgetAll,
 			_ => Mmco::CurrentToLong(long_term_frame_idx(r, max_num_ref_frames)?),
 		};
@@ -524,17 +535,17 @@ fn marking(r: &mut Reader, idr: bool, max_num_ref_frames: u8) -> (res: Result<Ma
 }
 
 /// Reads a `long_term_frame_idx`, which must be below `max_num_ref_frames` (7.4.3.3).
-fn long_term_frame_idx(r: &mut Reader, max_num_ref_frames: u8) -> (res: Result<u32, Error>)
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 	requires
 		old(r).wf(),
 	ensures
 		final(r).wf(),
-{
-	let idx = r.ue()?;
+))]
+fn long_term_frame_idx(r: &mut BitReader, max_num_ref_frames: u8) -> Result<u32, Error> {
+	let idx = r.read_ue()?;
 	if idx >= max_num_ref_frames as u32 {
 		return Err(Error::Range);
 	}
 	Ok(idx)
 }
-
-} // verus!

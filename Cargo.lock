@@ -165,7 +165,6 @@ dependencies = [
 name = "kodecs-h264-spike"
 version = "0.0.0"
 dependencies = [
- "kodecs-h264",
  "vstd",
 ]
 

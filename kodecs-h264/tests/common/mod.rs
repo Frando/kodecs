@@ -3,29 +3,32 @@
 //!
 //! A disagreement is tolerated only where an `explain_*` function confirms, from the old parser's own
 //! values, that the new parser refused for a reason the specification gives: the difference is
-//! then a violation the old parser accepts, listed in the crate's README.
+//! then a violation the old parser accepts, listed in the fuzz README.
 
 use std::io::Cursor;
 
 use kodecs_h264 as old;
 
-use crate::bits::Error;
-use crate::parser::{Parser, Unit};
-use crate::pps::Pps;
-use crate::slice::{Marking, Mmco, SliceHeader, SliceType};
-use crate::sps::{Limits, PicOrderCnt, Sps};
-
-/// Parses every NAL unit of an Annex B stream with both parsers, panicking where they disagree.
-pub fn differential(data: &[u8]) {
-	if let Err(mismatch) = compare(data) {
-		panic!("{mismatch}");
-	}
-}
+use kodecs_h264::syntax::{
+	self, Error, Limits, Marking, Mmco, Parser, PicOrderCnt, Pps, SliceHeader, SliceType, Sps, Unit,
+};
 
 /// Parses every NAL unit of an Annex B stream with both parsers, returning the first
 /// unexplained disagreement.
 pub fn compare(data: &[u8]) -> Result<(), String> {
-	let mut new = Parser::new();
+	let mut escaped = Vec::new();
+	syntax::escape(data, &mut escaped);
+	let mut reference = Vec::new();
+	old::escape(data, &mut reference);
+	// The derived helper omits the final prevention byte after a cabac_zero_word.
+	if reference.ends_with(&[0, 0]) {
+		reference.push(3);
+	}
+	if escaped != reference || syntax::unescape(&escaped, escaped.len()).as_deref() != Ok(data) {
+		return Err("emulation prevention disagrees".into());
+	}
+
+	let mut new = Parser::new(data.len());
 	let mut old = old::Parser::default();
 	// Ids whose parameter set only the old parser accepted, for an explained reason: what
 	// depends on them parses against different state in each, so goes uncompared.
@@ -35,28 +38,98 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 	// agrees again, so does the PPS each parses from it.
 	let mut shared_pps = [false; 256];
 	let mut cursor = Cursor::new(data);
+	let mut remaining = data;
 	let mut index = 0;
 	loop {
 		// An empty NAL unit between two start codes is an error that leaves the cursor past its
 		// start code, so the units after it still get compared.
+		let input = remaining;
+		let framed = syntax::Nalu::next(&mut remaining, data.len());
+		let budget = new.max_nal_bytes();
+		// The length difference includes leading and trailing padding. Only the fixed
+		// three-byte start code is free. No-start-code input is all charged.
+		let consumed = input.len() - remaining.len();
+		let raw_len = if framed == Ok(None) { consumed } else { consumed - 3 };
+		if raw_len > budget {
+			let mut limited = input;
+			if new.next(&mut limited) != Err(Error::Budget) || !limited.is_empty() {
+				return Err("Annex B budget disagrees with the consumed transport bytes".into());
+			}
+			break;
+		}
 		let nalu = match old::Nalu::next(&mut cursor) {
 			Ok(nalu) => nalu,
-			Err(old::Error::NoStartCode) => break,
-			Err(_) => continue,
+			Err(old::Error::NoStartCode) if framed == Ok(None) => break,
+			Err(old::Error::Eof) if framed == Err(Error::Range) => continue,
+			Err(err) => return Err(format!("Annex B framing disagrees at unit {index}: {err}, {framed:?}")),
 		};
 		index += 1;
 		let at = |mismatch: String| format!("NAL {index}: {mismatch}");
 		let bytes = nalu.as_ref();
-		let unit = new.parse(bytes);
+		let invalid_header = bytes[0] & 128 != 0 || matches!(bytes[0], 7 | 8);
+		match framed {
+			Ok(Some(nal))
+				if nal.header.unit_type == bytes[0] & 31
+					&& nal.header.ref_idc == bytes[0] >> 5
+					&& nal.payload == &bytes[1..] => {}
+			// The derived framer ignores invalid header bits and discards any bytes after
+			// an end-of-sequence or end-of-stream header (7.3.2.5-6).
+			Err(Error::Range) if invalid_header => {}
+			Err(Error::Range)
+				if nalu.header.is_end()
+					&& data[cursor.position() as usize + 1..data.len() - remaining.len()]
+						.iter()
+						.any(|&b| b != 0) => {}
+			_ => return Err(format!("Annex B framing disagrees at unit {index}")),
+		}
+		let mut stream = input;
+		let unit = new.next(&mut stream).and_then(|unit| unit.ok_or(Error::Eof));
+		if unit == Err(Error::Budget) {
+			// Framing fit the largest stored level. A PPS or slice can name a smaller one.
+			let payload = syntax::unescape(&bytes[1..], budget).map_err(|_| "invalid over-budget payload")?;
+			let sps_id = match bytes[0] & 31 {
+				8 => Pps::ids(&payload).ok().map(|(_, id)| id),
+				1 | 5 => SliceHeader::pps_id(&payload)
+					.ok()
+					.and_then(|id| new.pps(id))
+					.map(|pps| pps.sps_id),
+				_ => None,
+			};
+			if sps_id
+				.and_then(|id| new.sps(id))
+				.is_none_or(|sps| raw_len <= sps.limits.max_nal_bytes)
+			{
+				return Err("unexpected referenced SPS budget rejection".into());
+			}
+		}
+		if nalu.header.type_ == old::NaluType::Sps {
+			let metadata = syntax::SpsMetadata::parse(bytes, budget);
+			if let Ok(Unit::Sps(id)) = unit {
+				let sps = new.sps(id).unwrap();
+				let meta = metadata.map_err(|e| format!("metadata refused a decoded SPS: {e:?}"))?;
+				let (mut width, mut height) = (16 * sps.width_mbs, 16 * sps.height_mbs);
+				if let Some(crop) = sps.crop {
+					width -= crop.left + crop.right;
+					height -= crop.top + crop.bottom;
+				}
+				if (meta.width, meta.height, meta.frame_mbs_only) != (width, height, true)
+					|| meta.pic_order_cnt != sps.pic_order_cnt
+					|| meta.vui.as_ref() != Ok(&sps.vui)
+				{
+					return Err("metadata disagrees with a decoded SPS".into());
+				}
+			}
+		}
 		let kind = nalu.header.type_;
 		// The old parser ignores forbidden_zero_bit, and reads only as far as the syntax it
 		// parses, so accepts forbidden sequences where they fall after it, as in slice data.
-		if bytes[0] & 0x80 != 0 || forbidden(&bytes[1..]) {
-			if unit != Err(Error::Range) {
-				return Err(format!(
-					"NAL {index} ({kind:?}): parsed despite breaking 7.4.1: {unit:?}"
-				));
-			}
+		let invalid_nal = invalid_header || forbidden(&bytes[1..]);
+		if invalid_nal && unit != Err(Error::Range) {
+			return Err(format!(
+				"NAL {index} ({kind:?}): parsed despite breaking 7.4.1: {unit:?}"
+			));
+		}
+		if invalid_nal || unit == Err(Error::Budget) {
 			if kind == old::NaluType::Sps
 				&& let Ok(theirs) = old.parse_sps(&nalu)
 			{
@@ -70,7 +143,7 @@ pub fn compare(data: &[u8]) -> Result<(), String> {
 			}
 			continue;
 		}
-		let rbsp = crate::bits::unescape(&bytes[1..]).map_err(|_| "unescape refused what forbidden passed")?;
+		let rbsp = syntax::unescape(&bytes[1..], data.len()).map_err(|_| "unescape refused what forbidden passed")?;
 		match kind {
 			old::NaluType::Sps => {
 				let theirs = old.parse_sps(&nalu).cloned();
@@ -560,6 +633,7 @@ fn pps(ours: &Pps, theirs: &old::Pps) -> Result<(), String> {
 }
 
 fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Result<(), String> {
+	same!("header_bit_size", ours.header_bit_size, theirs.header_bit_size);
 	same!("first_mb_in_slice", ours.first_mb_in_slice, theirs.first_mb_in_slice);
 	let kind = match theirs.slice_type {
 		old::SliceType::P => SliceType::P,
@@ -600,7 +674,7 @@ fn slice(ours: &SliceHeader, theirs: &old::SliceHeader, pps: &old::Pps) -> Resul
 			ours.num_ref_idx_l0_active - 1,
 			theirs.num_ref_idx_l0_active_minus1
 		);
-		let modifications = |ours: &Option<Vec<crate::slice::Modification>>,
+		let modifications = |ours: &Option<Vec<syntax::Modification>>,
 		                     flag: bool,
 		                     theirs: &[old::RefPicListModification]|
 		 -> Result<(), String> {
@@ -904,24 +978,5 @@ fn explain_slice(err: Error, nal: &[u8], theirs: &old::SliceHeader, pps: &old::P
 			kind == old::NaluType::SliceDpa || matches!(theirs.slice_type, old::SliceType::Sp | old::SliceType::Si)
 		}
 		_ => false,
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	/// The streams under kodecs-h264's `tests/data`, from libx264 and openh264.
-	#[test]
-	fn fixtures() {
-		let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../kodecs-h264/tests/data");
-		let mut count = 0;
-		for entry in std::fs::read_dir(dir).unwrap() {
-			let path = entry.unwrap().path();
-			let data = std::fs::read(&path).unwrap();
-			if let Err(mismatch) = super::compare(&data) {
-				panic!("{}: {mismatch}", path.display());
-			}
-			count += 1;
-		}
-		assert!(count > 0);
 	}
 }

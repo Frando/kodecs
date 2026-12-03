@@ -1,0 +1,24 @@
+//! H.264 syntax for progressive, 8-bit 4:2:0 streams.
+
+#[cfg(not(verus_keep_ghost))]
+macro_rules! proof {
+	($($proof:tt)*) => {};
+}
+
+mod bits;
+mod nal;
+mod parser;
+mod pps;
+mod scaling;
+mod slice;
+mod sps;
+
+pub use bits::{BitReader, Error, escape, unescape};
+pub use nal::{Nalu, NaluHeader};
+pub use parser::{Parser, Unit};
+pub use pps::Pps;
+pub use scaling::Matrix;
+pub use slice::{Marking, Mmco, Modification, SliceHeader, SliceType, Weight, WeightTable};
+pub use sps::{
+	AspectRatio, Colour, Cpb, Crop, Hrd, Limits, PicOrderCnt, Restriction, Sps, SpsMetadata, Timing, VideoSignal, Vui,
+};

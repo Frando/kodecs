@@ -1,14 +1,14 @@
 //! The picture parameter set (7.3.2.2).
 
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::bits::{Error, Reader};
-use crate::scaling::{self, Matrix};
-use crate::sps::Sps;
-
-verus! {
+use super::bits::{BitReader, Error};
+use super::scaling::{self, Matrix};
+use super::sps::Sps;
 
 /// A picture parameter set, without slice groups (7.3.2.2).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pps {
 	/// `pic_parameter_set_id`.
@@ -47,6 +47,8 @@ pub struct Pps {
 	pub second_chroma_qp_index_offset: i32,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
 impl Pps {
 	/// What the parser guarantees.
 	pub open spec fn wf(&self) -> bool {
@@ -60,49 +62,55 @@ impl Pps {
 		&&& -12 <= self.second_chroma_qp_index_offset <= 12
 		&&& self.scaling matches Some(m) ==> m.wf()
 	}
+}
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Pps {
 	/// Reads the PPS id, to find the SPS a PPS needs before parsing the rest.
-	pub fn ids(rbsp: &[u8]) -> (res: Result<(u8, u8), Error>)
+	#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 		ensures
 			res matches Ok((_, sps_id)) ==> sps_id <= 31,
-	{
-		let mut reader = Reader::new(rbsp, false)?;
-		let id = reader.ue_max(255)? as u8;
-		let sps_id = reader.ue_max(31)? as u8;
+	))]
+	pub fn ids(rbsp: &[u8]) -> Result<(u8, u8), Error> {
+		let mut reader = BitReader::rbsp(rbsp, false)?;
+		let id = reader.read_ue_max(255)? as u8;
+		let sps_id = reader.read_ue_max(31)? as u8;
 		Ok((id, sps_id))
 	}
 
 	/// Parses a PPS RBSP against the SPS it names.
-	pub fn parse(rbsp: &[u8], sps: &Sps) -> (res: Result<Pps, Error>)
+	#[cfg_attr(verus_keep_ghost, verus_spec(res =>
 		requires
 			sps.wf(),
 		ensures
 			res matches Ok(pps) ==> pps.wf() && pps.sps_id == sps.id,
-	{
-		let mut reader = Reader::new(rbsp, false)?;
+	))]
+	pub(super) fn parse(rbsp: &[u8], sps: &Sps) -> Result<Pps, Error> {
+		let mut reader = BitReader::rbsp(rbsp, false)?;
 		let r = &mut reader;
-		let id = r.ue_max(255)? as u8;
-		let sps_id = r.ue_max(31)? as u8;
+		let id = r.read_ue_max(255)? as u8;
+		let sps_id = r.read_ue_max(31)? as u8;
 		if sps_id != sps.id {
 			return Err(Error::Missing);
 		}
 		let entropy_coding_mode = r.flag()?;
 		let bottom_field_pic_order_in_frame_present = r.flag()?;
-		if r.ue_max(7)? != 0 {
+		if r.read_ue_max(7)? != 0 {
 			// num_slice_groups_minus1: flexible macroblock ordering is out of scope.
 			return Err(Error::Unsupported);
 		}
-		let num_ref_idx_l0_default_active = (r.ue_max(31)? + 1) as u8;
-		let num_ref_idx_l1_default_active = (r.ue_max(31)? + 1) as u8;
+		let num_ref_idx_l0_default_active = (r.read_ue_max(31)? + 1) as u8;
+		let num_ref_idx_l1_default_active = (r.read_ue_max(31)? + 1) as u8;
 		let weighted_pred = r.flag()?;
-		let weighted_bipred_idc = r.bits(2)? as u8;
+		let weighted_bipred_idc = r.read_bits(2)? as u8;
 		if weighted_bipred_idc > 2 {
 			return Err(Error::Range);
 		}
 		// QpBdOffsetY is 0 at 8 bits, so both are in -26..=25.
-		let pic_init_qp = r.se_range(-26, 25)? + 26;
-		let pic_init_qs = r.se_range(-26, 25)? + 26;
-		let chroma_qp_index_offset = r.se_range(-12, 12)?;
+		let pic_init_qp = r.read_se_bounded(-26, 25)? + 26;
+		let pic_init_qs = r.read_se_bounded(-26, 25)? + 26;
+		let chroma_qp_index_offset = r.read_se_bounded(-12, 12)?;
 		let deblocking_filter_control_present = r.flag()?;
 		let constrained_intra_pred = r.flag()?;
 		let redundant_pic_cnt_present = r.flag()?;
@@ -118,7 +126,7 @@ impl Pps {
 				// otherwise (7.4.2.2).
 				scaling = Some(scaling::parse(r, count, sps.scaling.as_ref())?);
 			}
-			second_chroma_qp_index_offset = r.se_range(-12, 12)?;
+			second_chroma_qp_index_offset = r.read_se_bounded(-12, 12)?;
 		}
 		if r.more_data() {
 			return Err(Error::Range);
@@ -145,5 +153,3 @@ impl Pps {
 		})
 	}
 }
-
-} // verus!
