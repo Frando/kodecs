@@ -114,6 +114,15 @@ impl<T: 'static> Receiver<T> {
 	}
 }
 
+impl<T: 'static> Drop for Receiver<T> {
+	fn drop(&mut self) {
+		if let Ok(mut channel) = self.channel.lock() {
+			channel.closed = true;
+			channel.queue.clear();
+		}
+	}
+}
+
 /// A [`Receiver`] that has been attached to a loop.
 ///
 /// Dropping this will cause it to be detached from the loop, so no more messages will be received.
@@ -156,13 +165,17 @@ impl<T> Clone for Sender<T> {
 impl<T> Sender<T> {
 	/// Send a message to the associated receiver.
 	///
-	/// On any errors, this returns the message back to the caller.
+	/// On any error, including a dropped [`Receiver`], this returns the message back to the caller.
 	pub fn send(&self, t: T) -> Result<(), T> {
 		// Lock the channel.
 		let mut channel = match self.channel.lock() {
 			Ok(chan) => chan,
 			Err(_) => return Err(t),
 		};
+
+		if channel.closed {
+			return Err(t);
+		}
 
 		// If no messages are waiting already, signal the receiver to read some.
 		// Because the channel mutex is locked, it is alright to do this before pushing the message.
@@ -187,6 +200,8 @@ struct Channel<T> {
 	writefd: PipeWriter,
 	/// Queue of any messages waiting to be received.
 	queue: VecDeque<T>,
+	/// Set once the [`Receiver`] drops, so senders stop queueing messages nobody delivers.
+	closed: bool,
 }
 
 /// Create a Sender-Receiver pair, where the sender can be used to send messages to the receiver.
@@ -207,6 +222,7 @@ where
 		readfd: fds.0,
 		writefd: fds.1,
 		queue: VecDeque::new(),
+		closed: false,
 	}));
 
 	(
@@ -215,4 +231,15 @@ where
 		},
 		Receiver { channel },
 	)
+}
+
+#[cfg(test)]
+mod tests {
+	#[test]
+	fn send_fails_after_receiver_drops() {
+		let (tx, rx) = super::channel::<u8>();
+		tx.send(1).unwrap();
+		drop(rx);
+		assert_eq!(tx.send(2), Err(2));
+	}
 }

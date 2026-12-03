@@ -48,10 +48,10 @@ impl ThreadLoop {
 	}
 
 	/// Start the ThreadLoop
-	pub fn start(&self) {
-		unsafe {
-			crate::loaded().pw_thread_loop_start(self.as_raw_ptr());
-		}
+	pub fn start(&self) -> Result<(), crate::Error> {
+		let res = unsafe { crate::loaded().pw_thread_loop_start(self.as_raw_ptr()) };
+		crate::spa::utils::result::SpaResult::from_c(res).into_sync_result()?;
+		Ok(())
 	}
 
 	/// Stop the ThreadLoop

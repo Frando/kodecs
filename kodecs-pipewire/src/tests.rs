@@ -31,7 +31,10 @@ use std::{
 	path::PathBuf,
 	process::{Child, Command, Stdio},
 	rc::Rc,
-	sync::atomic::{AtomicUsize, Ordering},
+	sync::{
+		atomic::{AtomicUsize, Ordering},
+		mpsc,
+	},
 	time::Duration,
 };
 
@@ -81,7 +84,8 @@ impl Daemon {
 		));
 		std::fs::create_dir(&dir).unwrap();
 		std::fs::write(dir.join("pipewire.conf"), CONFIG).unwrap();
-		let child = Command::new("pipewire")
+		let mut command = Command::new("pipewire");
+		command
 			// Keep the host's runtime directory, configuration, and session bus out.
 			.env("XDG_RUNTIME_DIR", &dir)
 			.env("PIPEWIRE_RUNTIME_DIR", &dir)
@@ -90,13 +94,27 @@ impl Daemon {
 			.env_remove("DBUS_SESSION_BUS_ADDRESS")
 			.stdin(Stdio::null())
 			.stdout(Stdio::piped())
-			.process_group(0)
-			.spawn()
-			.expect("the Nix dev shell provides the pipewire daemon");
+			.process_group(0);
+		// A panic inside a PipeWire callback aborts the test process before `Drop` runs,
+		// so the kernel kills the daemon when its spawning thread dies.
+		// SAFETY: prctl is async-signal-safe and touches no parent state.
+		unsafe {
+			command.pre_exec(|| match libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) {
+				0 => Ok(()),
+				_ => Err(std::io::Error::last_os_error()),
+			});
+		}
+		let child = command.spawn().expect("the Nix dev shell provides the pipewire daemon");
 		let mut daemon = Self { child, dir };
-		let mut line = String::new();
-		BufReader::new(daemon.child.stdout.take().unwrap())
-			.read_line(&mut line)
+		let stdout = daemon.child.stdout.take().unwrap();
+		let (tx, rx) = mpsc::channel();
+		std::thread::spawn(move || {
+			let mut line = String::new();
+			let _ = tx.send(BufReader::new(stdout).read_line(&mut line).map(|_| line));
+		});
+		let line = rx
+			.recv_timeout(DEADLINE)
+			.expect("pipewire never signalled readiness")
 			.unwrap();
 		assert_eq!(line, "ready\n", "pipewire exited: {:?}", daemon.child.try_wait());
 		daemon
