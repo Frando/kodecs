@@ -232,5 +232,3 @@ impl<'a> ReceiverContext<'a> {
 		self.receiver.arq.clear()
 	}
 }
-
-impl DataPacketAction {}

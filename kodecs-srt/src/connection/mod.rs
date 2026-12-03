@@ -750,7 +750,6 @@ mod duplex_connection {
 		}
 	}
 
-	/// A data packet larger than the negotiated MSS allows is refused before it takes a slot.
 	/// A peer's junk is counted and ignored rather than logged above debug.
 	#[test]
 	fn junk_is_counted() {
@@ -771,6 +770,7 @@ mod duplex_connection {
 		assert!(c.is_open());
 	}
 
+	/// A data packet larger than the negotiated MSS allows is refused before it takes a slot.
 	#[test]
 	fn an_oversized_payload_is_refused() {
 		let now = Instant::ZERO;

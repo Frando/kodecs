@@ -33,6 +33,9 @@
 //! - refuses a peer's maximum packet size below 76 bytes, which upstream looped on.
 //! - fixed sequence-number arithmetic across the 31-bit wrap in the receive buffer.
 //! - takes time as a caller-supplied [`Instant`].
+//! - exposes only what a driver names, defaults the sender buffer to libsrt's 8192
+//!   packets instead of 32, and logs through `tracing`, with a peer's malformed or
+//!   unsolicited packets at debug and counted in [`statistics::SocketStatistics`].
 
 // The public API is what a driver names; everything else stays crate-private.
 #![warn(unreachable_pub, unnameable_types)]

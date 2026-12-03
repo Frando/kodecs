@@ -20,7 +20,9 @@
   starting sequence number, and picks one at random.
 - Build options as a `SocketOptions` struct, starting from `SocketOptions::default()`,
   and validate them with `ConnInitSettings::try_from(options)`. `SocketOptions::new`
-  and its `Valid` builder (`with`, `set`, `into_value`) are gone.
+  and its `Valid` builder (`with`, `set`, `into_value`) are gone, as are `OptionsOf`
+  and `CompositeValidation`. The `Validation` trait (`is_valid`, `try_validate`) is
+  private; `ConnInitSettings::try_from(options)` validates instead.
 - `ConnectError::{HandshakeExpected, InductionExpected, ConclusionExpected}` no longer
   carry the packet that arrived instead.
 
