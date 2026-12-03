@@ -15,6 +15,7 @@ Implementation guidance:
   - `init()` keeps upstream's infallible signature so `moq-video`'s call sites compile unchanged; callers run `load()` at setup to choose the PipeWire path, and when the library is absent `init()` is a no-op and constructors such as `MainLoop::new` return errors, never panics. Plus `MainLoop`, `ThreadLoop`, `Loop`, `Context`, `Core`, `Registry`, `Proxy`, `Node` (for binding camera/audio nodes and listening to params), `Stream` (connect, flags, listener, dequeue/queue buffers, DMA-BUF + MemFd/MemPtr data access, `update_params`, `trigger_process`, state transitions), `Properties` / `properties!` macro, `Channel` (cross-thread wake into `MainLoop`), and `types::ObjectType`.
   - `Metadata` with its property listener, read-only: cpal 0.18's PipeWire host, behind `moq-audio`'s `pipewire` feature, watches WirePlumber's `default` metadata and raises `DeviceNotAvailable` when the default device goes away, which `moq-audio` reopens playback on.
   - Drop unused server, filter, link, client-node, and module-factory wrappers.
+- Capture reads a mapped plane through `Data::data()`. Playback writes through `Data::data_mut()`, which requires a writable mapping.
 - Remove `publish = false`, so the first release carries the client, and list `kodecs-pipewire` in the root `README.md`.
 - Land with `release = false` for `kodecs-pipewire` in `.release-plz.toml` until [its manual first publish and trusted publisher setup](/quest/m1/kodecs-pipewire-trusted-publisher.md) are complete.
 - **Verification in Linux `just ci`:**

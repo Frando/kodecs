@@ -11,30 +11,36 @@ pub(super) fn invalid() -> Error {
 
 /// A borrowed SPA frame, including its eight-byte header and trailing padding.
 #[repr(transparent)]
-pub struct Pod(sys::spa_pod);
+pub struct Pod([u8]);
 
 impl Pod {
+	/// Borrow the first complete frame at an eight-byte-aligned address.
 	pub fn from_bytes(bytes: &[u8]) -> Option<&Self> {
-		split(bytes).ok()?;
+		let (_, _, rest) = split(bytes).ok()?;
 		if bytes.as_ptr().align_offset(8) != 0 {
 			return None;
 		}
-		// split verified that the entire frame is present.
-		Some(unsafe { Self::from_raw(bytes.as_ptr().cast()) })
+		let frame = &bytes[..bytes.len() - rest.len()];
+		// Pod is transparent over the whole frame, including its padding.
+		Some(unsafe { &*(frame as *const [u8] as *const Pod) })
 	}
-
 	/// # Safety
-	/// The aligned pointer must address an entire padded frame readable for the borrow.
+	/// The eight-byte-aligned pointer must address the entire padded frame,
+	/// initialized and immutable for the returned lifetime.
 	pub unsafe fn from_raw<'a>(ptr: *const sys::spa_pod) -> &'a Self {
-		unsafe { &*ptr.cast() }
+		let size = unsafe { (*ptr).size } as usize;
+		let len = size
+			.checked_add(size_of::<sys::spa_pod>())
+			.and_then(|n| n.checked_next_multiple_of(8))
+			.expect("invalid SPA frame size");
+		let bytes = unsafe { std::slice::from_raw_parts(ptr.cast(), len) };
+		unsafe { &*(bytes as *const [u8] as *const Pod) }
 	}
 	pub fn as_bytes(&self) -> &[u8] {
-		// The constructor checks the entire allocation including alignment padding.
-		let len = (size_of::<sys::spa_pod>() + self.0.size as usize).next_multiple_of(8);
-		unsafe { std::slice::from_raw_parts(self.as_raw_ptr().cast(), len) }
+		&self.0
 	}
 	pub fn as_raw_ptr(&self) -> *mut sys::spa_pod {
-		std::ptr::from_ref(&self.0).cast_mut()
+		self.0.as_ptr().cast_mut().cast()
 	}
 	pub fn as_object(&self) -> Result<PodObject<'_>> {
 		let (kind, body, _) = split(self.as_bytes())?;
@@ -82,6 +88,20 @@ impl PodProp<'_> {
 	}
 	pub fn value(&self) -> Result<Value> {
 		leaf(self.kind, self.data)
+	}
+	/// Decode a negotiated value after peeling off SPA's fixed-choice wrapper.
+	pub(crate) fn fixed_value(&self) -> Result<Value> {
+		if self.kind != sys::SPA_TYPE_Choice {
+			return self.value();
+		}
+		let mut body = self.data;
+		if word(&mut body)? != sys::SPA_CHOICE_None {
+			return self.value();
+		}
+		let _flags = word(&mut body)?;
+		let width = word(&mut body)? as usize;
+		let kind = word(&mut body)?;
+		leaf(kind, body.get(..width).ok_or_else(invalid)?)
 	}
 }
 

@@ -114,6 +114,15 @@ fn audio_positions() {
 	parsed.parse(Pod::from_bytes(&bytes).unwrap()).unwrap();
 	assert_eq!(parsed, info);
 	assert_eq!(PodDeserializer::deserialize_any_from(&bytes).unwrap().1, value);
+
+	// SPA format intersection can wrap the existing position array in a fixed choice.
+	let mut filtered = reference.to_vec();
+	filtered[0] += 16;
+	filtered.splice(36..36, [32, sys::SPA_TYPE_Choice, sys::SPA_CHOICE_None, 0]);
+	let bytes: Vec<_> = filtered.into_iter().flat_map(u32::to_ne_bytes).collect();
+	let mut parsed = AudioInfoRaw::new();
+	parsed.parse(Pod::from_bytes(&bytes).unwrap()).unwrap();
+	assert_eq!(parsed, info);
 }
 #[test]
 fn frame_padding_and_array_bounds() {

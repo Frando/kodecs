@@ -5,10 +5,10 @@ use super::{
 	video::VideoInfoRaw,
 };
 use crate::spa::{
-	pod::{ChoiceValue, Pod, PodObject, PropertyFlags, Value, ValueArray},
+	pod::{Pod, PodObject, PropertyFlags, Value, ValueArray},
 	sys,
 	utils::{
-		Choice, ChoiceEnum, Id,
+		Id,
 		result::{Error, SpaSuccess},
 	},
 };
@@ -28,10 +28,10 @@ pub fn parse_format(format: &Pod) -> Result<(MediaType, MediaSubtype), Error> {
 	let id = |key| match o
 		.find_prop(Id(key))
 		.ok_or_else(invalid)?
-		.value()
+		.fixed_value()
 		.map_err(|_| invalid())?
 	{
-		Value::Id(Id(v)) | Value::Choice(ChoiceValue::Id(Choice(_, ChoiceEnum::None(Id(v))))) => Ok(v),
+		Value::Id(Id(v)) => Ok(v),
 		_ => Err(invalid()),
 	};
 	Ok((
@@ -53,7 +53,7 @@ pub(super) fn video(pod: &Pod, info: &mut VideoInfoRaw) -> Result<SpaSuccess, Er
 		if !(sys::SPA_FORMAT_VIDEO_format..=sys::SPA_FORMAT_VIDEO_colorPrimaries).contains(&p.key) {
 			continue;
 		}
-		match (p.key, fixed(p.value().map_err(|_| invalid())?)) {
+		match (p.key, p.fixed_value().map_err(|_| invalid())?) {
 			(sys::SPA_FORMAT_VIDEO_format, Value::Id(Id(v))) => raw.format = v,
 			(sys::SPA_FORMAT_VIDEO_modifier, Value::Long(v)) => raw.modifier = v as u64,
 			(sys::SPA_FORMAT_VIDEO_size, Value::Rectangle(v)) => raw.size = v,
@@ -75,16 +75,6 @@ pub(super) fn video(pod: &Pod, info: &mut VideoInfoRaw) -> Result<SpaSuccess, Er
 	*info = VideoInfoRaw::from_raw(raw);
 	Ok(SpaSuccess::Sync(0))
 }
-fn fixed(value: Value) -> Value {
-	match value {
-		Value::Choice(ChoiceValue::Id(Choice(_, ChoiceEnum::None(v)))) => Value::Id(v),
-		Value::Choice(ChoiceValue::Int(Choice(_, ChoiceEnum::None(v)))) => Value::Int(v),
-		Value::Choice(ChoiceValue::Long(Choice(_, ChoiceEnum::None(v)))) => Value::Long(v),
-		Value::Choice(ChoiceValue::Rectangle(Choice(_, ChoiceEnum::None(v)))) => Value::Rectangle(v),
-		Value::Choice(ChoiceValue::Fraction(Choice(_, ChoiceEnum::None(v)))) => Value::Fraction(v),
-		other => other,
-	}
-}
 pub(super) fn audio(pod: &Pod, info: &mut AudioInfoRaw) -> Result<SpaSuccess, Error> {
 	let mut raw = info.as_raw();
 	let mut positions = None;
@@ -92,7 +82,7 @@ pub(super) fn audio(pod: &Pod, info: &mut AudioInfoRaw) -> Result<SpaSuccess, Er
 		if !(sys::SPA_FORMAT_AUDIO_format..=sys::SPA_FORMAT_AUDIO_position).contains(&p.key) {
 			continue;
 		}
-		match (p.key, fixed(p.value().map_err(|_| invalid())?)) {
+		match (p.key, p.fixed_value().map_err(|_| invalid())?) {
 			(sys::SPA_FORMAT_AUDIO_format, Value::Id(Id(v))) => raw.format = v,
 			(sys::SPA_FORMAT_AUDIO_rate, Value::Int(v)) => raw.rate = v.try_into().map_err(|_| invalid())?,
 			(sys::SPA_FORMAT_AUDIO_channels, Value::Int(v)) => raw.channels = v.try_into().map_err(|_| invalid())?,
