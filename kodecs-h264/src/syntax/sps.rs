@@ -245,6 +245,9 @@ impl Limits {
 			r matches Ok(l) ==> l.wf(),
 	))]
 	pub fn new(profile: Profile, constraint_set3: bool, level: Level) -> Result<Limits, Error> {
+		// A hand-built `Unknown` that holds a named value means that variant.
+		let profile = Profile::new(profile.value());
+		let level = Level::new(level.value());
 		let level_1b_uses_constraint = matches!(profile, Profile::Baseline | Profile::Main | Profile::Extended);
 		let (max_fs, max_dpb_mbs, max_cpb): (u32, u32, usize) = match level {
 			Level::L1B if !level_1b_uses_constraint => (99, 396, 350),

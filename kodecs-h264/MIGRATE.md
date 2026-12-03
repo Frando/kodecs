@@ -115,6 +115,28 @@ returns `Range` for an unknown level.
   `chroma_format_idc`, and the bit depths are fixed at progressive 8-bit
   4:2:0.
 
+- Other 0.1 setters map as follows:
+  - `SpsBuilder`: `seq_parameter_set_id` is `id`, and `direct_8x8_inference_flag`
+    is `direct_8x8_inference`. `log2_max_frame_num_minus4` and
+    `max_frame_num` are `log2_max_frame_num`. `pic_order_cnt_type`,
+    `log2_max_pic_order_cnt_lsb_minus4`, and `max_pic_order_cnt_lsb` are
+    `pic_order_cnt(PicOrderCnt::..)`. `vui_parameters_present`,
+    `aspect_ratio_idc`, `sar_resolution`, `aspect_ratio`, `timing_info`,
+    `video_signal_type`, `bitstream_restrictions_present`,
+    `max_num_reorder_frames`, and `max_dec_frame_buffering` are one
+    `vui(Vui { aspect_ratio, video_signal, timing, restriction, .. })`.
+    `frame_crop` and `frame_crop_offsets` are gone: `resolution` crops the
+    right and bottom. For another crop, set `crop` on the built `Sps` before
+    `write`, and parse the result to check it. `build` returns a `Result<Sps>`,
+    not an `Arc`.
+  - `PpsBuilder::new` takes `&Sps`. `pic_parameter_set_id` is `id`, and
+    `pic_init_qp_minus26` and `pic_init_qp(u8)` are `pic_init_qp(i32)`.
+    `num_ref_idx_l0_default_active_minus1` is
+    `num_ref_idx_l0_default_active`, and the `*_flag` setters drop `_flag`.
+  - `SliceHeaderBuilder::new(&sps, &pps, slice_type)` replaces `new(&pps)` and
+    `slice_type`. `frame_num`, `pic_order_cnt_lsb`, and `idr_pic_id` take
+    `u32`.
+
 ### Bit reader
 
 `BitReader::new(data)` reads an unescaped, length-delimited payload and returns

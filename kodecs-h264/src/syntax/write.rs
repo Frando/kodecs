@@ -214,7 +214,8 @@ fn sps_rbsp(sps: &Sps) -> Result<Vec<u8>, Error> {
 	w.bits(8, sps.constraint_flags.into())?;
 	w.bits(8, sps.level.value().into())?;
 	w.ue(sps.id.into())?;
-	if chroma_format_present(sps.profile) {
+	// The syntax follows the value written, even from a hand-built `Unknown`.
+	if chroma_format_present(Profile::new(sps.profile.value())) {
 		// 4:2:0 (chroma_format_idc 1), 8-bit luma and chroma, no transform bypass.
 		w.ue(1)?;
 		w.ue(0)?;
@@ -406,7 +407,7 @@ fn marking(w: &mut BitWriter, marking: &Marking, idr: bool) -> Result<(), Error>
 
 /// Writes a slice header's syntax, returning it unpadded.
 fn slice_bits(header: &SliceHeader, nal: NaluHeader, sps: &Sps, pps: &Pps) -> Result<BitWriter, Error> {
-	let idr = match nal.type_ {
+	let idr = match NaluType::new(nal.type_.value()) {
 		NaluType::Slice => false,
 		NaluType::SliceIdr => true,
 		_ => return Err(Error::Unsupported),
@@ -855,6 +856,22 @@ mod tests {
 		assert_eq!(&out[..5], &[0, 0, 0, 1, 0x21]);
 		// The header's own bits, without the NAL header byte, end `padding` bits before the end.
 		assert_eq!((out.len() - 4) * 8 - usize::from(padding), header.header_bit_size);
+	}
+
+	/// An `Unknown` holding a named value writes the syntax of that variant.
+	#[test]
+	fn unknown_holding_a_named_value() {
+		let sps = SpsBuilder::new(Profile::High, Level::L4)
+			.resolution(64, 64)
+			.build()
+			.unwrap();
+		let mut hand = sps.clone();
+		hand.profile = Profile::Unknown(100);
+		hand.level = Level::Unknown(40);
+		let mut out = Vec::new();
+		hand.write(3, &mut out).unwrap();
+		assert_eq!(Sps::parse(&out[4..], 1 << 20), Ok(sps.clone()));
+		assert_eq!(Limits::new(hand.profile, false, hand.level), Ok(sps.limits));
 	}
 
 	#[test]
