@@ -80,12 +80,13 @@ impl ThreadLoop {
 	}
 
 	/// Release the lock and wait a maximum of `timeout`
-	/// until some thread calls [`signal()`](`Self::signal`) or time out
+	/// until some thread calls [`signal()`](`Self::signal`).
+	///
+	/// Returns an `ETIMEDOUT` [`Error::SpaError`](crate::Error::SpaError) once `timeout` passes.
 	pub fn timed_wait(&self, timeout: std::time::Duration) -> Result<(), crate::Error> {
 		// `pw_thread_loop_timed_wait` takes whole seconds, so build the deadline in nanoseconds.
 		let nanos = i64::try_from(timeout.as_nanos()).expect("Provided timeout does not fit in an i64 of nanoseconds");
-		self.timed_wait_full(self.get_time(nanos)?);
-		Ok(())
+		self.timed_wait_full(self.get_time(nanos)?)
 	}
 
 	/// Get a timespec suitable for [`timed_wait_full()`](`Self::timed_wait_full`)
@@ -96,13 +97,15 @@ impl ThreadLoop {
 		Ok(unsafe { abstime.assume_init() })
 	}
 
-	/// Release the lock and wait up to abs seconds until some
-	/// thread calls [`signal()`](`Self::signal`). Use [`get_time()`](`Self::get_time`)
-	/// to get a suitable timespec
-	pub fn timed_wait_full(&self, abstime: libc::timespec) {
-		unsafe {
-			crate::loaded().pw_thread_loop_timed_wait_full(self.as_raw_ptr(), &abstime);
-		}
+	/// Release the lock and wait until `abstime` for some
+	/// thread to call [`signal()`](`Self::signal`). Use [`get_time()`](`Self::get_time`)
+	/// to get a suitable timespec.
+	///
+	/// Returns an `ETIMEDOUT` [`Error::SpaError`](crate::Error::SpaError) once `abstime` passes.
+	pub fn timed_wait_full(&self, abstime: libc::timespec) -> Result<(), crate::Error> {
+		let res = unsafe { crate::loaded().pw_thread_loop_timed_wait_full(self.as_raw_ptr(), &abstime) };
+		crate::spa::utils::result::SpaResult::from_c(res).into_sync_result()?;
+		Ok(())
 	}
 
 	/// Signal all threads executing [`signal()`](`Self::signal`) with `wait_for_accept`
@@ -143,5 +146,41 @@ impl<'a> Drop for ThreadLoopLockGuard<'a> {
 		unsafe {
 			crate::loaded().pw_thread_loop_unlock(self.thread_loop.as_raw_ptr());
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use std::time::Duration;
+
+	use super::ThreadLoopRc;
+	use crate::spa::utils::result::Error;
+
+	#[test]
+	fn timed_wait_reports_timeout() {
+		crate::loader::load_test();
+		crate::init();
+		let thread_loop = unsafe { ThreadLoopRc::new(None, None) }.unwrap();
+		thread_loop.start().unwrap();
+		let lock = thread_loop.lock();
+
+		// Nothing signals, so the wait must time out rather than succeed.
+		let res = thread_loop.timed_wait(Duration::from_millis(10));
+		assert!(
+			matches!(&res, Err(crate::Error::SpaError(e)) if *e == Error::new(libc::ETIMEDOUT)),
+			"{res:?}"
+		);
+
+		// The loop thread signals once the wait releases the lock, well before the timeout.
+		let event = thread_loop.loop_().add_event({
+			let thread_loop = thread_loop.clone();
+			move || thread_loop.signal(false)
+		});
+		event.signal().into_sync_result().unwrap();
+		thread_loop.timed_wait(Duration::from_secs(10)).unwrap();
+
+		drop(event);
+		drop(lock);
+		thread_loop.stop();
 	}
 }
