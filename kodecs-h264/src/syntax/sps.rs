@@ -410,8 +410,8 @@ impl Vui {
 			let motion_vectors_over_pic_boundaries = r.flag()?;
 			let max_bytes_per_pic_denom = r.read_ue_max(16)? as u8;
 			let max_bits_per_mb_denom = r.read_ue_max(16)? as u8;
-			let log2_max_mv_length_horizontal = r.read_ue_max(15)? as u8;
-			let log2_max_mv_length_vertical = r.read_ue_max(15)? as u8;
+			let log2_max_mv_length_horizontal = r.read_ue_max(16)? as u8;
+			let log2_max_mv_length_vertical = r.read_ue_max(16)? as u8;
 			// Checked against the DPB size by the caller, which knows it.
 			let max_num_reorder_frames = r.read_ue_max(16)? as u8;
 			let max_dec_frame_buffering = r.read_ue_max(16)? as u8;

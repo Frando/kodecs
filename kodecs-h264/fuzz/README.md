@@ -46,7 +46,6 @@ Bugs in the new parsers, fixed:
 Spec violations the old parser accepts:
 
 - `forbidden_zero_bit` set or an SPS/PPS with zero `nal_ref_idc` (7.4.1).
-- VUI motion-vector length exponents above 15 (E.2.1).
 - The derived escape helper omits the final emulation-prevention byte after a
   CABAC zero word. Annex B would strip the unprotected zeros (7.4.1).
 - Bytes after an end-of-sequence or end-of-stream header (7.3.2.5-6).

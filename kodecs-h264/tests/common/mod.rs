@@ -847,9 +847,6 @@ fn explain_sps(err: Error, theirs: &old::Sps) -> bool {
 				|| (theirs.vui_parameters_present_flag
 					&& vui.timing_info_present_flag
 					&& (vui.num_units_in_tick == 0 || vui.time_scale == 0))
-				|| (theirs.vui_parameters_present_flag
-					&& vui.bitstream_restriction_flag
-					&& (vui.log2_max_mv_length_horizontal > 15 || vui.log2_max_mv_length_vertical > 15))
 				|| (theirs.vui_parameters_present_flag && hrd_conflict(vui))
 		}
 		Error::Unsupported => {
