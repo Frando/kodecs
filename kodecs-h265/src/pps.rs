@@ -161,6 +161,18 @@ pub struct Pps {
 }
 
 impl Pps {
+	/// Reads the `pps_pic_parameter_set_id` of a PPS payload ([`crate::Nalu::payload`]).
+	///
+	/// [`Parser::parse_pps`] drops the PPS of this id when it refuses a base-layer PPS, so a
+	/// caller keeping its own copies of the parsed PPSes can drop the same one. It reads only
+	/// the id, so it can succeed on a payload that fails to parse; it fails when the payload
+	/// is empty or the id is above 63.
+	///
+	/// [`Parser::parse_pps`]: crate::Parser::parse_pps
+	pub fn peek_id(payload: &[u8]) -> Result<u8> {
+		BitReader::ebsp(payload).read_ue_max(63)
+	}
+
 	/// Reads a PPS payload against `sps`, which its `pps_seq_parameter_set_id` named.
 	pub(crate) fn read(r: &mut BitReader, pic_parameter_set_id: u8, sps: Arc<Sps>) -> Result<Self> {
 		let mut pps = Pps {

@@ -454,8 +454,15 @@ impl Sps {
 		Self::parse_with(nal, false)
 	}
 
-	/// Reads the `sps_seq_parameter_set_id` of an SPS payload (the NAL unit after its header).
-	pub(crate) fn peek_id(payload: &[u8]) -> Result<u8> {
+	/// Reads the `sps_seq_parameter_set_id` of an SPS payload ([`crate::Nalu::payload`]).
+	///
+	/// [`Parser::parse_sps`] drops the SPS of this id when it refuses a base-layer SPS, so a
+	/// caller keeping its own copies of the parsed SPSes can drop the same one. It reads only
+	/// as far as the id, so it can succeed on a payload that fails to parse; it fails when the
+	/// payload ends before the id or the id is above 15.
+	///
+	/// [`Parser::parse_sps`]: crate::Parser::parse_sps
+	pub fn peek_id(payload: &[u8]) -> Result<u8> {
 		let mut r = BitReader::ebsp(payload);
 		r.skip_bits(4)?;
 		let max_sub_layers_minus1 = r.read_bits(3)?;
