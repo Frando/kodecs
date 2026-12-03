@@ -47,13 +47,13 @@ use crate::{
 	BufferType, Color, Config as VaConfig, Context, Display, EncCodedBuffer, EncMiscParameter,
 	EncMiscParameterFrameRate, EncMiscParameterHRD, EncMiscParameterRateControl, EncPackedHeaderParameter,
 	EncPackedHeaderType, EncPictureParameter, EncPictureParameterBufferH264, EncSequenceParameter,
-	EncSequenceParameterBufferH264, EncSliceParameter, EncSliceParameterBufferH264, H264EncFrameCropOffsets,
-	H264EncPicFields, H264EncSeqFields, H264VuiFields, ImageMut, MappedCodedBuffer, Picture, PictureH264, RcFlags,
-	Surface, SurfaceMemoryDescriptor, UsageHint, VAConfigAttrib, VAConfigAttribType, VAEntrypoint, VAImageFormat,
-	VAProfile, VA_ATTRIB_NOT_SUPPORTED, VA_ENC_PACKED_HEADER_PICTURE, VA_ENC_PACKED_HEADER_SEQUENCE,
-	VA_ENC_PACKED_HEADER_SLICE, VA_FOURCC_ARGB, VA_FOURCC_BGRA, VA_FOURCC_BGRX, VA_FOURCC_NV12, VA_FOURCC_RGBA,
-	VA_FOURCC_RGBX, VA_FOURCC_XRGB, VA_INVALID_ID, VA_PICTURE_H264_INVALID, VA_PICTURE_H264_SHORT_TERM_REFERENCE,
-	VA_RC_CBR, VA_RC_VBR, VA_RT_FORMAT_YUV420,
+	EncSequenceParameterBufferH264, EncSliceParameter, EncSliceParameterBufferH264, GenericValue,
+	H264EncFrameCropOffsets, H264EncPicFields, H264EncSeqFields, H264VuiFields, ImageMut, MappedCodedBuffer, Picture,
+	PictureH264, RcFlags, Surface, SurfaceMemoryDescriptor, UsageHint, VAConfigAttrib, VAConfigAttribType,
+	VAEntrypoint, VAImageFormat, VAProfile, VASurfaceAttribType, VA_ATTRIB_NOT_SUPPORTED, VA_ENC_PACKED_HEADER_PICTURE,
+	VA_ENC_PACKED_HEADER_SEQUENCE, VA_ENC_PACKED_HEADER_SLICE, VA_FOURCC_ARGB, VA_FOURCC_BGRA, VA_FOURCC_BGRX,
+	VA_FOURCC_NV12, VA_FOURCC_RGBA, VA_FOURCC_RGBX, VA_FOURCC_XRGB, VA_INVALID_ID, VA_PICTURE_H264_INVALID,
+	VA_PICTURE_H264_SHORT_TERM_REFERENCE, VA_RC_CBR, VA_RC_VBR, VA_RT_FORMAT_YUV420,
 };
 use kodecs_h264::{
 	AspectRatio, Colour, Level, NaluHeader, NaluType, PicOrderCnt, Pps, PpsBuilder, Profile, Restriction, SliceHeader,
@@ -107,8 +107,8 @@ pub struct Config {
 	/// DRM render node to open (e.g. `/dev/dri/renderD128`).
 	///
 	/// `None`, the default, opens the first node whose driver can encode
-	/// [`codec`](Self::codec), and [`Encoder::config`] then names the node it
-	/// picked.
+	/// [`codec`](Self::codec) at this frame size, and [`Encoder::config`] then
+	/// names the node it picked.
 	pub device: Option<PathBuf>,
 	/// Color space written into the SPS, and the target of a conversion from RGB.
 	///
@@ -251,11 +251,11 @@ pub struct Encoder {
 }
 
 impl Encoder {
-	/// Opens [`Config::device`], or the first render node that encodes [`Config::codec`], and sets up an encode session for `config`.
+	/// Opens [`Config::device`], or the first render node that encodes [`Config::codec`] at the frame size, and sets up an encode session for `config`.
 	///
 	/// # Errors
 	///
-	/// Fails when the frame size is zero or odd, when libva cannot be loaded, when the named node cannot be opened
+	/// Fails when the frame size is zero or odd or outside the driver's [`Limits`], when libva cannot be loaded, when the named node cannot be opened
 	/// or does not encode the codec (a named node is never swapped for
 	/// another), when no node encodes it, and when the driver refuses the
 	/// session or, for H.265, requires a coding tool this encoder does not write
@@ -273,8 +273,8 @@ impl Encoder {
 					.map_err(|e| anyhow::anyhow!("open DRM display {device:?}: {e:?}"))?;
 				(device, display)
 			}
-			None => crate::display::open_first(|display| probe(display, codec))
-				.map_err(|e| e.context(format!("find a render node that encodes {codec:?}")))?,
+			None => crate::display::open_first(|display| probe(display, codec)?.check(width, height))
+				.map_err(|e| e.context(format!("find a render node that encodes {codec:?} at {width}x{height}")))?,
 		};
 
 		let entrypoint = encode_entrypoint(&display, codec)?;
@@ -326,6 +326,7 @@ impl Encoder {
 		let mut va_config = display
 			.create_config(attrs, profile(codec), entrypoint)
 			.map_err(|e| anyhow::anyhow!("create VA config: {e:?}"))?;
+		limits(&display, codec, entrypoint, &mut va_config)?.check(width, height)?;
 
 		let syntax = match codec {
 			Codec::H264 => {
@@ -630,14 +631,103 @@ impl Encoder {
 	}
 }
 
-/// Checks that `display`'s driver can encode `codec`, which is what [`Encoder::new`] needs of a render node.
+/// The frame sizes a driver encodes a codec at, as [`probe`] reports them.
+///
+/// Each bound is `None` where the driver names none, which leaves it unknown
+/// rather than zero. The driver holds the size the frame is coded at to them,
+/// which for H.265 is the frame rounded up to whole minimum coding blocks and
+/// to the surface alignment, so compare a frame with [`Limits::check`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+	pub min_width: Option<u32>,
+	pub min_height: Option<u32>,
+	pub max_width: Option<u32>,
+	pub max_height: Option<u32>,
+	/// The multiple, across and down, a frame is rounded up to when it is coded.
+	round: (u32, u32),
+}
+
+impl Limits {
+	/// Checks that the driver encodes a `width` by `height` frame.
+	///
+	/// # Errors
+	///
+	/// Fails naming the bound that the frame, at the size it is coded at, breaks.
+	pub fn check(&self, width: u32, height: u32) -> anyhow::Result<()> {
+		let round = |size: u32, to: u32| size.checked_next_multiple_of(to).unwrap_or(u32::MAX);
+		let coded = (round(width, self.round.0), round(height, self.round.1));
+		let at = match coded == (width, height) {
+			true => String::new(),
+			false => format!(" (coded {}x{})", coded.0, coded.1),
+		};
+		for (axis, size, min, max) in [
+			("width", coded.0, self.min_width, self.max_width),
+			("height", coded.1, self.min_height, self.max_height),
+		] {
+			if let Some(min) = min.filter(|&min| size < min) {
+				anyhow::bail!("a {width}x{height} frame{at} is under the driver's minimum encode {axis} of {min}");
+			}
+			if let Some(max) = max.filter(|&max| size > max) {
+				anyhow::bail!("a {width}x{height} frame{at} is over the driver's maximum encode {axis} of {max}");
+			}
+		}
+		Ok(())
+	}
+}
+
+/// Returns the frame sizes `display`'s driver encodes `codec` at, which is what [`Encoder::new`] checks of a render node.
 ///
 /// # Errors
 ///
 /// Fails when the driver offers neither the full nor the low-power Main
-/// profile encode entrypoint for `codec`, or cannot be asked.
-pub fn probe(display: &Display, codec: Codec) -> anyhow::Result<()> {
-	encode_entrypoint(display, codec).map(drop)
+/// profile encode entrypoint for `codec`, refuses an encode config for it, or
+/// cannot be asked, and for H.265 when it requires a coding tool this encoder
+/// does not write.
+pub fn probe(display: &Arc<Display>, codec: Codec) -> anyhow::Result<Limits> {
+	let entrypoint = encode_entrypoint(display, codec)?;
+	let attrs = vec![VAConfigAttrib {
+		type_: VAConfigAttribType::VAConfigAttribRTFormat,
+		value: VA_RT_FORMAT_YUV420,
+	}];
+	let mut va_config = display
+		.create_config(attrs, profile(codec), entrypoint)
+		.map_err(|e| anyhow::anyhow!("create {codec:?} encode config: {e:?}"))?;
+	limits(display, codec, entrypoint, &mut va_config)
+}
+
+/// Returns the [`Limits`] of `va_config`, an encode config for `codec` at `entrypoint`.
+fn limits(
+	display: &Display,
+	codec: Codec,
+	entrypoint: VAEntrypoint::Type,
+	va_config: &mut VaConfig,
+) -> anyhow::Result<Limits> {
+	let mut bound = |type_: VASurfaceAttribType::Type| -> anyhow::Result<Option<u32>> {
+		let values = va_config
+			.query_surface_attributes_by_type(type_)
+			.map_err(|e| anyhow::anyhow!("query {codec:?} encode surface attributes: {e:?}"))?;
+		Ok(match values.first() {
+			Some(&GenericValue::Integer(value)) => u32::try_from(value).ok().filter(|&value| value > 0),
+			_ => None,
+		})
+	};
+	let (min_width, min_height, max_width, max_height) = (
+		bound(VASurfaceAttribType::VASurfaceAttribMinWidth)?,
+		bound(VASurfaceAttribType::VASurfaceAttribMinHeight)?,
+		bound(VASurfaceAttribType::VASurfaceAttribMaxWidth)?,
+		bound(VASurfaceAttribType::VASurfaceAttribMaxHeight)?,
+	);
+	let round = match codec {
+		Codec::H264 => (1, 1),
+		Codec::H265 => h265::round(display, entrypoint, va_config)?,
+	};
+	Ok(Limits {
+		min_width,
+		min_height,
+		max_width,
+		max_height,
+		round,
+	})
 }
 
 /// Returns the VA profile `codec` is encoded in.
@@ -1493,6 +1583,83 @@ mod tests {
 			"a pitch that overflows"
 		);
 		fill_plane(&mut [], 0, 4, &[], 2, 0).expect("no rows need no room");
+	}
+
+	/// A bound holds on the coded size, and an absent bound holds nothing back.
+	#[test]
+	fn limits_check_the_coded_size_against_each_bound() {
+		let limits = Limits {
+			min_width: Some(384),
+			min_height: None,
+			max_width: Some(4096),
+			max_height: Some(2304),
+			round: (64, 16),
+		};
+		for (width, height) in [(384, 2), (322, 2304), (4096, 128)] {
+			limits.check(width, height).expect("inside every bound");
+		}
+		for (width, height, named) in [
+			(320, 240, "minimum encode width of 384"),
+			(4098, 240, "maximum encode width of 4096"),
+			(640, 2306, "maximum encode height of 2304"),
+			(u32::MAX - 1, 240, "maximum encode width of 4096"),
+		] {
+			let err = limits.check(width, height).expect_err("outside a bound");
+			assert!(err.to_string().contains(named), "{width}x{height}: {err:#}");
+		}
+
+		let unknown = Limits {
+			min_width: None,
+			min_height: None,
+			max_width: None,
+			max_height: None,
+			round: (1, 1),
+		};
+		unknown.check(2, 2).expect("no bound to break");
+		unknown.check(u32::MAX, u32::MAX).expect("no bound to break");
+	}
+
+	/// On every node that encodes, a frame whose coded width falls under the
+	/// driver's minimum is refused naming it, and the narrowest frame coded at
+	/// the minimum encodes, so the driver bounds the coded size rather than the
+	/// frame's own.
+	#[test]
+	#[ignore = "requires a VA-API render node"]
+	fn a_frame_under_the_minimum_width_is_refused_naming_it() {
+		let mut probed = 0;
+		for device in crate::DrmDeviceIterator::default() {
+			let display = Display::open_drm_display(&device).expect("open a render node");
+			let vendor = display.query_vendor_string().unwrap_or_default();
+			for codec in CODECS {
+				let Ok(limits) = probe(&display, codec) else { continue };
+				eprintln!("{device:?} ({vendor}) {codec:?}: {limits:?}");
+				probed += 1;
+				let min = limits.min_width.expect("the driver names a minimum width");
+				// The widest frame coded under the minimum, and the narrowest coded at or above it.
+				let step = limits.round.0.max(2);
+				let (under, over) = ((min - 1) / step * step, min.next_multiple_of(step) - step + 2);
+				let named = |width| Config {
+					width,
+					device: Some(device.clone()),
+					..config(codec)
+				};
+				if under > 0 {
+					let err = Encoder::new(named(under))
+						.err()
+						.expect("a frame under the minimum is refused");
+					let wanted = format!("minimum encode width of {min}");
+					assert!(err.to_string().contains(&wanted), "{codec:?} {under} wide: {err:#}");
+				}
+				let mut encoder =
+					Encoder::new(named(over)).unwrap_or_else(|e| panic!("{device:?} {codec:?} {over} wide: {e:#}"));
+				let frame = encoder.encode_nv12(&nv12_frame(over, HEIGHT, 0), true);
+				assert!(
+					!frame.expect("encode").is_empty(),
+					"{device:?} {codec:?} {over} wide coded nothing"
+				);
+			}
+		}
+		assert!(probed > 0, "no render node encodes");
 	}
 
 	/// A size 4:2:0 chroma cannot halve is refused before any device opens.
