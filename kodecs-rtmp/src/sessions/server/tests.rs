@@ -1076,7 +1076,8 @@ fn can_accept_play_command_with_no_optional_parameters_to_requested_stream_key()
 
 	let play_payload = message.into_message_payload(RtmpTimestamp::new(0), stream_id).unwrap();
 	let play_packet = serializer.serialize(&play_payload, false, false).unwrap();
-	let play_results = session.handle_input(&play_packet.bytes[..], Duration::ZERO).unwrap();
+	let play_time = Duration::from_millis(200);
+	let play_results = session.handle_input(&play_packet.bytes[..], play_time).unwrap();
 	let (_, mut events) = split_results(&mut deserializer, play_results);
 
 	assert_eq!(events.len(), 1, "Unexpected number of events returned");
@@ -1102,9 +1103,18 @@ fn can_accept_play_command_with_no_optional_parameters_to_requested_stream_key()
 		x => panic!("Expected play event but instead received: {:?}", x),
 	};
 
-	let accept_results = session.accept_request(request_id, Duration::ZERO).unwrap();
+	let accept_results = session.accept_request(request_id, play_time).unwrap();
 	let (mut responses, _) = split_results(&mut deserializer, accept_results);
 	assert_eq!(responses.len(), 5, "Unexpected number of messages received");
+
+	for (index, status) in [(0, "NetStream.Play.Reset"), (2, "NetStream.Play.Start")] {
+		let payload = &responses[index].0;
+		assert_eq!(
+			(payload.message_stream_id, payload.timestamp),
+			(stream_id, RtmpTimestamp::new(200)),
+			"{status} message stream ID and timestamp",
+		);
+	}
 
 	verify_is_onstatus(&responses.remove(0).1, "status", "NetStream.Play.Reset");
 

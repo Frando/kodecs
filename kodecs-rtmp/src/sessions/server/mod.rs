@@ -1161,6 +1161,10 @@ impl ServerSession {
 			],
 		};
 
+		// Chunk headers can refer to earlier packets, so serialize in send order.
+		let reset_payload = reset_message.into_message_payload(outbound_timestamp, stream_id)?;
+		let reset_packet = self.serializer.serialize(&reset_payload, false, false)?;
+
 		let stream_begin_payload = stream_begin_message.into_message_payload(outbound_timestamp, stream_id)?;
 		let stream_begin_packet = self.serializer.serialize(&stream_begin_payload, false, false)?;
 
@@ -1172,9 +1176,6 @@ impl ServerSession {
 
 		let data2_payload = data2_message.into_message_payload(outbound_timestamp, stream_id)?;
 		let data2_packet = self.serializer.serialize(&data2_payload, false, false)?;
-
-		let reset_payload = reset_message.into_message_payload(outbound_timestamp, stream_id)?;
-		let reset_packet = self.serializer.serialize(&reset_payload, false, false)?;
 
 		Ok(vec![
 			ServerSessionResult::OutboundResponse(reset_packet),
