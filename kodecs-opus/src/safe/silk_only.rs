@@ -65,6 +65,11 @@ impl SilkOnlyDecoder {
 		if toc.mode() != Mode::Silk {
 			return Err(Error::Unimplemented);
 		}
+		// A frame of one byte or less is DTX, which the full decoder will dispatch. Refuse it
+		// before touching state, so a later loss conceals as libopus does.
+		if parsed.frames().any(|frame| frame.len() <= 1) {
+			return Err(Error::Unimplemented);
+		}
 		self.frame_size = packet_frame_size;
 		self.stream_channels = toc.channels();
 		self.internal_rate = match toc.bandwidth() {
@@ -73,10 +78,6 @@ impl SilkOnlyDecoder {
 			_ => 16000,
 		};
 
-		// A frame of one byte or less is DTX, which the full decoder will dispatch.
-		if parsed.frames().any(|frame| frame.len() <= 1) {
-			return Err(Error::Unimplemented);
-		}
 		let mut written = 0;
 		for frame in parsed.frames() {
 			let out = &mut pcm[written * self.channels..];
