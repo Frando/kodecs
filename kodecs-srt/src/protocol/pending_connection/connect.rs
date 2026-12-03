@@ -7,6 +7,7 @@ use ConnectError::*;
 use ConnectState::*;
 use ConnectionResult::*;
 use log::info;
+use rand::random;
 
 use crate::{
 	connection::Connection, options::StreamId, packet::*, protocol::handshake::Handshake, settings::ConnInitSettings,
@@ -37,7 +38,7 @@ impl Default for ConnectState {
 }
 
 impl ConnectState {
-	pub fn new() -> ConnectState {
+	pub(crate) fn new() -> ConnectState {
 		Configured
 	}
 }
@@ -48,7 +49,7 @@ pub struct Connect {
 	init_settings: ConnInitSettings,
 	state: ConnectState,
 	streamid: Option<StreamId>,
-	starting_send_seqnum: SeqNumber,
+	pub(crate) starting_send_seqnum: SeqNumber,
 }
 
 impl Connect {
@@ -57,7 +58,6 @@ impl Connect {
 		local_addr: IpAddr,
 		init_settings: ConnInitSettings,
 		streamid: Option<StreamId>,
-		starting_send_seqnum: SeqNumber,
 	) -> Self {
 		Connect {
 			remote,
@@ -65,7 +65,7 @@ impl Connect {
 			init_settings,
 			state: ConnectState::new(),
 			streamid,
-			starting_send_seqnum,
+			starting_send_seqnum: random(),
 		}
 	}
 
@@ -88,7 +88,7 @@ impl Connect {
 		SendPacket((packet, self.remote))
 	}
 
-	pub fn wait_for_induction(
+	pub(crate) fn wait_for_induction(
 		&mut self,
 		from: SocketAddr,
 		timestamp: TimeStamp,
@@ -117,7 +117,7 @@ impl Connect {
 			}
 			(ShakeType::Induction, HandshakeVsInfo::V5 { .. }, from) => NotHandled(UnexpectedHost(self.remote, from)),
 			(ShakeType::Induction, version, _) => NotHandled(UnsupportedProtocolVersion(version.version())),
-			(_, _, _) => NotHandled(InductionExpected(info)),
+			(_, _, _) => NotHandled(InductionExpected),
 		}
 	}
 
@@ -176,7 +176,7 @@ impl Connect {
 			}
 			(ShakeType::Rejection(_), _, from) => NotHandled(UnexpectedHost(self.remote, from)),
 			(ShakeType::Induction, _, _) => NoAction,
-			(_, _, _) => NotHandled(ConclusionExpected(info)),
+			(_, _, _) => NotHandled(ConclusionExpected),
 		}
 	}
 
@@ -187,7 +187,7 @@ impl Connect {
 			Ok((packet, from)) => match (self.state.clone(), packet) {
 				(InductionResponseWait(_), Packet::Control(control)) => match control.control_type {
 					ControlTypes::Handshake(shake) => self.wait_for_induction(from, control.timestamp, shake, now),
-					control_type => NotHandled(HandshakeExpected(control_type)),
+					_ => NotHandled(HandshakeExpected),
 				},
 				(ConclusionResponseWait(request, cm), Packet::Control(control)) => match control.control_type {
 					ControlTypes::Handshake(shake) => {
@@ -206,7 +206,7 @@ impl Connect {
 						}
 						self.wait_for_conclusion(from, now, shake, cm)
 					}
-					control_type => NotHandled(HandshakeExpected(control_type)),
+					_ => NotHandled(HandshakeExpected),
 				},
 				(_, Packet::Data(data)) => NotHandled(ControlExpected(data)),
 				(_, _) => NoAction,
@@ -330,7 +330,6 @@ mod test {
 				key_refresh: Default::default(),
 			},
 			sid,
-			random(),
 		)
 	}
 }

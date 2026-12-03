@@ -1,6 +1,6 @@
 use std::{cmp::max, collections::BinaryHeap, convert::TryFrom, net::SocketAddr, time::Duration};
 
-use kodecs_srt::Instant;
+use crate::Instant;
 use log::{error, warn};
 use rand::{
 	RngExt,
@@ -9,7 +9,7 @@ use rand::{
 };
 use rand_distr::Normal;
 
-use kodecs_srt::{
+use crate::{
 	connection::{Connection, ConnectionSettings, DuplexConnection, Input},
 	options::*,
 	packet::*,
@@ -38,7 +38,7 @@ impl Ord for ScheduledInput {
 	}
 }
 
-pub fn input_data_simulation(start: Instant, count: usize, pace: Duration, peer: &mut PeerSimulator) {
+pub(super) fn input_data_simulation(start: Instant, count: usize, pace: Duration, peer: &mut PeerSimulator) {
 	let count = u32::try_from(count).unwrap();
 	for i in 1..=count {
 		let t = start.saturating_add(pace * i);
@@ -47,28 +47,28 @@ pub fn input_data_simulation(start: Instant, count: usize, pace: Duration, peer:
 	peer.schedule_input(start.saturating_add(pace * (count + 1)), Input::Data(None));
 }
 
-pub struct PeerSimulator {
+pub(super) struct PeerSimulator {
 	addr: SocketAddr,
 	input: BinaryHeap<ScheduledInput>,
 }
 
 impl PeerSimulator {
-	pub fn new(addr: SocketAddr) -> PeerSimulator {
+	pub(super) fn new(addr: SocketAddr) -> PeerSimulator {
 		PeerSimulator {
 			addr,
 			input: BinaryHeap::new(),
 		}
 	}
 
-	pub fn addr(&self) -> SocketAddr {
+	pub(super) fn addr(&self) -> SocketAddr {
 		self.addr
 	}
 
-	pub fn schedule_input(&mut self, release_at: Instant, input: Input) {
+	pub(super) fn schedule_input(&mut self, release_at: Instant, input: Input) {
 		self.input.push(ScheduledInput(release_at, input));
 	}
 
-	pub fn select_next_input(&mut self, now: Instant, next_timer: Instant) -> (Instant, Input) {
+	pub(super) fn select_next_input(&mut self, now: Instant, next_timer: Instant) -> (Instant, Input) {
 		if self.has_scheduled_input(next_timer) {
 			self.input.pop().map(|i| (max(now, i.0), i.1)).unwrap()
 		} else {
@@ -81,20 +81,20 @@ impl PeerSimulator {
 	}
 }
 
-pub struct NetworkSimulator {
-	pub sender: PeerSimulator,
-	pub receiver: PeerSimulator,
+pub(super) struct NetworkSimulator {
+	pub(super) sender: PeerSimulator,
+	pub(super) receiver: PeerSimulator,
 }
 
 impl NetworkSimulator {
-	pub fn new(sender_addr: SocketAddr, receiver_addr: SocketAddr) -> NetworkSimulator {
+	pub(super) fn new(sender_addr: SocketAddr, receiver_addr: SocketAddr) -> NetworkSimulator {
 		NetworkSimulator {
 			sender: PeerSimulator::new(sender_addr),
 			receiver: PeerSimulator::new(receiver_addr),
 		}
 	}
 
-	pub fn send(&mut self, release_at: Instant, (packet, to): (Packet, SocketAddr)) {
+	pub(super) fn send(&mut self, release_at: Instant, (packet, to): (Packet, SocketAddr)) {
 		if to == self.sender.addr() {
 			self.sender
 				.schedule_input(release_at, Input::Packet(Ok((packet, self.receiver.addr()))));
@@ -106,7 +106,7 @@ impl NetworkSimulator {
 		}
 	}
 
-	pub fn send_lossy(&mut self, sim: &mut RandomLossSimulation, now: Instant, packet: (Packet, SocketAddr)) {
+	pub(super) fn send_lossy(&mut self, sim: &mut RandomLossSimulation, now: Instant, packet: (Packet, SocketAddr)) {
 		self.send(
 			match sim.next_packet_schedule(now) {
 				Some(time) => time,
@@ -120,14 +120,14 @@ impl NetworkSimulator {
 	}
 }
 
-pub struct RandomLossSimulation {
-	pub rng: StdRng,
-	pub delay_dist: Normal<f64>,
-	pub drop_dist: Bernoulli,
+pub(super) struct RandomLossSimulation {
+	pub(super) rng: StdRng,
+	pub(super) delay_dist: Normal<f64>,
+	pub(super) drop_dist: Bernoulli,
 }
 
 impl RandomLossSimulation {
-	pub fn build(
+	pub(super) fn build(
 		&mut self,
 		start: Instant,
 		latency: Duration,
@@ -156,7 +156,7 @@ impl RandomLossSimulation {
 		(network, sender, receiver)
 	}
 
-	pub fn next_packet_schedule(&mut self, now: Instant) -> Option<Instant> {
+	pub(super) fn next_packet_schedule(&mut self, now: Instant) -> Option<Instant> {
 		if !self.drop_dist.sample(&mut self.rng) {
 			Some(now.saturating_add(Duration::from_secs_f64(self.delay_dist.sample(&mut self.rng).abs())))
 		} else {

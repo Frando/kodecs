@@ -1,13 +1,12 @@
-pub mod simulator;
-use simulator::*;
+use super::simulator::*;
 
 use std::{cmp::min, time::Duration};
 
-use kodecs_srt::Instant;
+use crate::Instant;
 
 use log::trace;
 
-use kodecs_srt::{
+use crate::{
 	connection::{Connection, ConnectionSettings, DuplexConnection, Input},
 	options::{PacketCount, PacketSize},
 	packet::*,

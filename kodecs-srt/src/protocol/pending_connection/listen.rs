@@ -13,14 +13,14 @@ use ConnectionResult::*;
 use ListenState::*;
 
 #[derive(Debug)]
-pub struct Listen {
+pub(crate) struct Listen {
 	init_settings: ConnInitSettings,
 	state: ListenState,
 	enable_access_control: bool,
 }
 
 #[derive(Clone, Debug)]
-pub struct ConclusionWaitState {
+pub(crate) struct ConclusionWaitState {
 	from: SocketAddr,
 	cookie: i32,
 	induction_response: Packet,
@@ -79,11 +79,7 @@ impl Listen {
 		}
 	}
 
-	pub fn settings(&self) -> &ConnInitSettings {
-		&self.init_settings
-	}
-
-	pub fn handle_packet(&mut self, now: Instant, packet: ReceivePacketResult) -> ConnectionResult {
+	pub(crate) fn handle_packet(&mut self, now: Instant, packet: ReceivePacketResult) -> ConnectionResult {
 		use ReceivePacketError::*;
 		match packet {
 			Ok((packet, from)) => match packet {
@@ -96,7 +92,7 @@ impl Listen {
 	}
 
 	/// The connection's clock starts when the conclusion arrived.
-	pub fn handle_access_control_response(&mut self, response: AccessControlResponse) -> ConnectionResult {
+	pub(crate) fn handle_access_control_response(&mut self, response: AccessControlResponse) -> ConnectionResult {
 		match self.state.clone() {
 			// TODO: something other than ExpectedHsReq
 			ConclusionWait(_) => NotHandled(ConnectError::ExpectedHsReq),
@@ -124,7 +120,7 @@ impl Listen {
 				self.wait_for_conclusion(now, from, control.timestamp, state, shake)
 			}
 			(AccessControlRequested(..), _) => NotHandled(ConnectError::ExpectedAccessControlResponse),
-			(ConclusionWait(_), control_type) => NotHandled(ConnectError::HandshakeExpected(control_type)),
+			(ConclusionWait(_), _) => NotHandled(ConnectError::HandshakeExpected),
 		}
 	}
 
@@ -180,7 +176,7 @@ impl Listen {
 				NotHandled(ConnectError::InvalidHandshakeCookie(state.cookie, syn_cookie))
 			}
 			(ShakeType::Conclusion, version, _) => NotHandled(ConnectError::UnsupportedProtocolVersion(version)),
-			(_, _, _) => NotHandled(ConnectError::ConclusionExpected(shake)),
+			(_, _, _) => NotHandled(ConnectError::ConclusionExpected),
 		}
 	}
 
@@ -419,7 +415,7 @@ mod test {
 					conn_addr()
 				)),
 			),
-			NotHandled(ConnectError::HandshakeExpected(pack)) if pack == a2
+			NotHandled(ConnectError::HandshakeExpected)
 		);
 	}
 
@@ -436,7 +432,7 @@ mod test {
 				build_hs_pack(shake.clone()),
 				conn_addr()
 			))),
-			NotHandled(ConnectError::ConclusionExpected(nc)) if nc == shake
+			NotHandled(ConnectError::ConclusionExpected)
 		)
 	}
 

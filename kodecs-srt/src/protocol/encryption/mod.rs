@@ -1,7 +1,7 @@
 //! HaiCrypt, SRT's AES-CTR payload encryption, and the key refreshes that rotate its keys.
 
-pub mod key;
-pub mod stream;
+pub(crate) mod key;
+pub(crate) mod stream;
 
 use std::fmt::Debug;
 
@@ -10,7 +10,7 @@ use crate::{packet::*, settings::*};
 use stream::KeyMaterialError;
 
 #[derive(Debug, Eq, PartialEq)]
-pub enum DecryptionError {
+pub(crate) enum DecryptionError {
 	/// A plaintext packet on an encrypted connection.
 	UnexpectedUnencryptedPacket,
 	/// An encrypted packet on a plaintext connection.
@@ -20,17 +20,17 @@ pub enum DecryptionError {
 }
 
 #[derive(Debug)]
-pub struct Decryption {
+pub(crate) struct Decryption {
 	cipher: Option<CipherSettings>,
 }
 
 impl Decryption {
-	pub fn new(cipher: Option<CipherSettings>) -> Self {
+	pub(crate) fn new(cipher: Option<CipherSettings>) -> Self {
 		Self { cipher }
 	}
 
 	/// Decrypts `packet` in place, returning the bytes it decrypted.
-	pub fn decrypt(&self, packet: &mut DataPacket) -> Result<usize, DecryptionError> {
+	pub(crate) fn decrypt(&self, packet: &mut DataPacket) -> Result<usize, DecryptionError> {
 		use DecryptionError::*;
 		match (packet.encryption, &self.cipher) {
 			(DataEncryption::None, None) => Ok(0),
@@ -51,7 +51,7 @@ impl Decryption {
 
 	/// Takes the keys a peer's key refresh request carries, returning the response that
 	/// acknowledges them.
-	pub fn refresh_key_material(
+	pub(crate) fn refresh_key_material(
 		&mut self,
 		keying_material: KeyingMaterialMessage,
 	) -> Result<KeyingMaterialMessage, KeyMaterialError> {
@@ -62,7 +62,7 @@ impl Decryption {
 }
 
 #[derive(Debug)]
-pub struct Encryption(Option<EncryptionState>);
+pub(crate) struct Encryption(Option<EncryptionState>);
 
 #[derive(Debug)]
 struct EncryptionState {
@@ -83,10 +83,10 @@ enum Rotation {
 
 /// Sending would reuse an AES-CTR packet IV.
 #[derive(Debug, Eq, PartialEq)]
-pub struct KeyExpired;
+pub(crate) struct KeyExpired;
 
 impl Encryption {
-	pub fn new(settings: Option<CipherSettings>) -> Self {
+	pub(crate) fn new(settings: Option<CipherSettings>) -> Self {
 		Self(settings.map(|cipher| EncryptionState {
 			active_sek: cipher.stream_keys.initial_key(),
 			cipher,
@@ -155,7 +155,7 @@ impl Encryption {
 	}
 
 	/// Stops announcing key material once the peer echoes it back.
-	pub fn handle_key_refresh_response(&mut self, km: KeyingMaterialMessage) -> Result<(), KeyMaterialError> {
+	pub(crate) fn handle_key_refresh_response(&mut self, km: KeyingMaterialMessage) -> Result<(), KeyMaterialError> {
 		let state = self.0.as_mut().ok_or(KeyMaterialError::NoKeys)?;
 		if matches!(&state.rotation, Rotation::Announced(expected) if *expected == km) {
 			state.rotation = Rotation::Acknowledged;

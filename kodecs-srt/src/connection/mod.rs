@@ -1,5 +1,5 @@
-pub mod status;
-pub use status::*;
+mod status;
+pub(crate) use status::*;
 
 use std::{
 	convert::TryFrom,
@@ -30,7 +30,7 @@ use crate::{
 #[derive(Debug, Eq, PartialEq)]
 pub struct Connection {
 	pub settings: ConnectionSettings,
-	pub handshake: Handshake,
+	pub(crate) handshake: Handshake,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone)]
@@ -39,30 +39,30 @@ pub struct ConnectionSettings {
 	pub remote: SocketAddr,
 
 	/// The socket id of the UDT entity on the other side
-	pub remote_sockid: SocketId,
+	pub(crate) remote_sockid: SocketId,
 
 	/// The local UDT socket id
-	pub local_sockid: SocketId,
+	pub(crate) local_sockid: SocketId,
 
 	/// The time that this socket started at, used to develop timestamps
 	/// This is precisely the time that the Initiator sends the first packet (or an approximation if not the initiator, assuming symmetrical latency)
-	pub socket_start_time: Instant,
+	pub(crate) socket_start_time: Instant,
 
 	/// the initial RTT, to be used with TSBPD
 	pub rtt: Duration,
 
 	/// The first sequence number that will be sent/received
-	pub init_seq_num: SeqNumber,
+	pub(crate) init_seq_num: SeqNumber,
 
 	/// The largest payload a data packet carries, which splits larger messages
 	pub max_payload_size: PacketSize,
 
 	/// The largest payload the peer may send: the negotiated MSS less the headers. A larger
 	/// data packet is refused before it is decrypted or buffered.
-	pub max_recv_payload_size: PacketSize,
+	pub(crate) max_recv_payload_size: PacketSize,
 
 	/// The maximum flow size
-	pub max_flow_size: PacketCount,
+	pub(crate) max_flow_size: PacketCount,
 
 	/// The TSBPD of the connection--the max of each side's respective latencies
 	pub send_tsbpd_latency: Duration,
@@ -75,7 +75,7 @@ pub struct ConnectionSettings {
 	/// Whether the peer can skip late data we send.
 	pub peer_too_late_packet_drop: bool,
 	/// Last peer activity during connection establishment.
-	pub peer_last_seen: Instant,
+	pub(crate) peer_last_seen: Instant,
 
 	pub peer_idle_timeout: Duration,
 
@@ -84,10 +84,10 @@ pub struct ConnectionSettings {
 	/// Size of the send buffer, in packets
 	pub send_buffer_size: PacketCount,
 	/// The keys, if the connection is encrypted.
-	pub cipher: Option<CipherSettings>,
+	pub(crate) cipher: Option<CipherSettings>,
 	pub stream_id: Option<String>,
-	pub bandwidth: LiveBandwidthMode,
-	pub statistics_interval: Duration,
+	pub(crate) bandwidth: LiveBandwidthMode,
+	pub(crate) statistics_interval: Duration,
 }
 
 #[derive(Debug)]

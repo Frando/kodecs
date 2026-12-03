@@ -1,3 +1,5 @@
+#![warn(unreachable_pub)]
+#![warn(unnameable_types)]
 //! Sans-io [SRT](https://github.com/Haivision/srt) in live mode: the HSv5 caller and
 //! listener handshakes, stream IDs and their access-control syntax, negotiated TSBPD
 //! latency, AES-CTR encryption under a passphrase, ACK/NAK retransmission, too-late packet
@@ -38,10 +40,13 @@ mod instant;
 pub use instant::Instant;
 
 pub mod access;
+pub mod caller;
 pub mod connection;
 pub mod listener;
 pub mod options;
 pub mod packet;
-pub mod protocol;
+mod protocol;
 pub mod settings;
 pub mod statistics;
+#[cfg(test)]
+mod tests;

@@ -45,7 +45,7 @@ use crate::Instant;
 //   of its period, depending on the context. For example, ACK can mean
 //   either the ACK event or the value of ACK period.
 #[derive(Debug)]
-pub struct Timer {
+pub(crate) struct Timer {
 	period: Duration,
 	last: Instant,
 }
@@ -53,30 +53,26 @@ pub struct Timer {
 impl Timer {
 	const MIN_PERIOD: Duration = Duration::from_micros(1);
 
-	pub fn new(now: Instant, period: Duration) -> Timer {
+	pub(crate) fn new(now: Instant, period: Duration) -> Timer {
 		Timer {
 			period: max(period, Self::MIN_PERIOD),
 			last: now,
 		}
 	}
 
-	pub fn period(&mut self) -> Duration {
-		self.period
-	}
-
-	pub fn next_instant(&self) -> Instant {
+	pub(crate) fn next_instant(&self) -> Instant {
 		self.last.saturating_add(self.period)
 	}
 
-	pub fn reset(&mut self, now: Instant) {
+	pub(crate) fn reset(&mut self, now: Instant) {
 		self.last = now;
 	}
 
-	pub fn set_period(&mut self, period: Duration) {
+	pub(crate) fn set_period(&mut self, period: Duration) {
 		self.period = period;
 	}
 
-	pub fn check_expired(&mut self, now: Instant) -> Option<u32> {
+	pub(crate) fn check_expired(&mut self, now: Instant) -> Option<u32> {
 		if self.period.as_nanos() == 0 {
 			return Some(1);
 		}

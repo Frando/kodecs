@@ -19,7 +19,7 @@ use crate::{
 };
 
 #[derive(Debug)]
-pub struct SendBuffer {
+pub(super) struct SendBuffer {
 	pub(super) encryption: Encryption,
 	next_ordinal: u64,
 	latency_window: Option<Duration>,
@@ -54,7 +54,7 @@ type DroppedPackets = (PacketCount, ByteCount);
 type PushDataResult = Result<(), DroppedPackets>;
 
 impl SendBuffer {
-	pub fn new(settings: &ConnectionSettings) -> Self {
+	pub(super) fn new(settings: &ConnectionSettings) -> Self {
 		Self {
 			encryption: Encryption::new(settings.cipher.clone()),
 			next_ordinal: 0,
@@ -77,7 +77,7 @@ impl SendBuffer {
 		}
 	}
 
-	pub fn push_data(&mut self, packet: DataPacket) -> PushDataResult {
+	pub(super) fn push_data(&mut self, packet: DataPacket) -> PushDataResult {
 		let result = if self.buffer.len() < self.max_buffer_size {
 			Ok(())
 		} else if let Some(entry) = self.pop_front() {
@@ -98,7 +98,7 @@ impl SendBuffer {
 		result
 	}
 
-	pub fn is_flushed(&self) -> bool {
+	pub(super) fn is_flushed(&self) -> bool {
 		self.lost_list.is_empty() && self.buffer.is_empty()
 	}
 
@@ -106,13 +106,13 @@ impl SendBuffer {
 	/// the closing retry of the last packet before the sender's drain `deadline`. Behind a full
 	/// window only an ACK or a retransmission timeout changes anything, and the connection's
 	/// other timers wake for those.
-	pub fn has_packets_to_send(&self, deadline: Option<TimeStamp>) -> bool {
+	pub(super) fn has_packets_to_send(&self, deadline: Option<TimeStamp>) -> bool {
 		!self.lost_list.is_empty()
 			|| (self.get(self.next_send).is_some() && !self.flow_window_exceeded())
 			|| deadline.is_some_and(|deadline| self.tail_retry(deadline).is_some())
 	}
 
-	pub fn duration(&self) -> Duration {
+	pub(super) fn duration(&self) -> Duration {
 		match (self.buffer.front(), self.buffer.back()) {
 			(Some(f), Some(l)) => {
 				Duration::from_micros(u64::try_from((l.packet.timestamp - f.packet.timestamp).as_micros()).unwrap_or(0))
@@ -121,11 +121,11 @@ impl SendBuffer {
 		}
 	}
 
-	pub fn len(&self) -> usize {
+	pub(super) fn len(&self) -> usize {
 		self.buffer.len()
 	}
 
-	pub fn len_bytes(&self) -> usize {
+	pub(super) fn len_bytes(&self) -> usize {
 		self.buffer_len_bytes
 	}
 
@@ -133,12 +133,12 @@ impl SendBuffer {
 	/// counted from that ACK, so a later Lite ACK can't spend it again. At least one packet
 	/// stays allowed, so a peer that acknowledged everything while full hears from us again
 	/// once playout frees space, as it never ACKs unprompted.
-	pub fn apply_credit(&mut self, ack_number: SeqNumber, buffer_available: u32) {
+	pub(super) fn apply_credit(&mut self, ack_number: SeqNumber, buffer_available: u32) {
 		let credit = buffer_available.clamp(1, SeqNumber::MAX_DIFF);
 		self.credit_limit = Some(ack_number + credit);
 	}
 
-	pub fn update_largest_acked_seq_number(
+	pub(super) fn update_largest_acked_seq_number(
 		&mut self,
 		ack_number: SeqNumber,
 		full_ack: Option<FullAckSeqNumber>,
@@ -205,7 +205,7 @@ impl SendBuffer {
 	///
 	/// Works range by range, so a peer naming a huge range costs no more than one the size of
 	/// the send buffer.
-	pub fn add_to_loss_list(&mut self, nak: CompressedLossList) -> impl Iterator<Item = (Loss, Range<SeqNumber>)> {
+	pub(super) fn add_to_loss_list(&mut self, nak: CompressedLossList) -> impl Iterator<Item = (Loss, Range<SeqNumber>)> {
 		use Loss::*;
 		// Modular sequence numbers only order transitively within half the space, and a peer's
 		// range can span that. So place everything by its offset from `base`, half the space
@@ -258,7 +258,7 @@ impl SendBuffer {
 		losses.into_iter()
 	}
 
-	pub fn next_snd_actions(
+	pub(super) fn next_snd_actions(
 		&mut self,
 		ts_now: TimeStamp,
 		packets_to_send: u32,
@@ -427,7 +427,7 @@ impl SendBuffer {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub enum AckError {
+pub(super) enum AckError {
 	InvalidFullAck {
 		received_full_ack: FullAckSeqNumber,
 		next_full_ack: FullAckSeqNumber,
@@ -441,21 +441,21 @@ pub enum AckError {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct AckAction {
+pub(super) struct AckAction {
 	pub received: u64,
 	pub recovered: u64,
 	pub send_ack2: Option<FullAckSeqNumber>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Loss {
+pub(super) enum Loss {
 	Added,
 	Dropped,
 	Ignored,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SenderAction {
+pub(super) enum SenderAction {
 	Send(DataPacket, Option<KeyingMaterialMessage>),
 	Close,
 	// Retransmission from RTO
@@ -472,7 +472,7 @@ pub enum SenderAction {
 	},
 }
 
-pub struct SenderAlgorithmIterator<'a> {
+pub(super) struct SenderAlgorithmIterator<'a> {
 	buffer: &'a mut SendBuffer,
 	ts_now: TimeStamp,
 	/// The sender's drain deadline, once the data stream ended: no later packet will reveal a
@@ -483,7 +483,7 @@ pub struct SenderAlgorithmIterator<'a> {
 }
 
 impl<'a> SenderAlgorithmIterator<'a> {
-	pub fn new(
+	pub(super) fn new(
 		buffer: &'a mut SendBuffer,
 		ts_now: TimeStamp,
 		packets_to_send: u32,

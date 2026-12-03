@@ -1,6 +1,6 @@
-pub mod connect;
+pub(crate) mod connect;
 mod hsv5;
-pub mod listen;
+pub(crate) mod listen;
 
 use std::{error::Error, fmt, io, net::SocketAddr};
 
@@ -16,10 +16,13 @@ use crate::{
 pub enum ConnectError {
 	IncompatibleMediaDirection,
 	ControlExpected(DataPacket),
-	HandshakeExpected(ControlTypes),
-	InductionExpected(HandshakeControlInfo),
+	/// A control packet other than a handshake arrived.
+	HandshakeExpected,
+	/// A handshake other than the induction response arrived.
+	InductionExpected,
 	UnexpectedHost(SocketAddr, SocketAddr),
-	ConclusionExpected(HandshakeControlInfo),
+	/// A handshake other than a conclusion arrived.
+	ConclusionExpected,
 	UnsupportedProtocolVersion(u32),
 	InvalidHandshakeCookie(i32, i32),
 	ExpectedHsReq,
@@ -101,14 +104,12 @@ impl fmt::Display for ConnectError {
 		match self {
 			IncompatibleMediaDirection => write!(f, "peer cannot carry the configured encrypted media direction"),
 			ControlExpected(pack) => write!(f, "Expected Control packet, found {pack:?}"),
-			HandshakeExpected(got) => write!(f, "Expected Handshake packet, found: {got:?}"),
-			InductionExpected(got) => write!(f, "Expected Induction (1) packet, found: {got:?}"),
+			HandshakeExpected => write!(f, "expected a handshake packet"),
+			InductionExpected => write!(f, "expected an induction handshake"),
 			UnexpectedHost(host, got) => {
 				write!(f, "Expected packets from different host, expected: {host} found: {got}")
 			}
-			ConclusionExpected(got) => {
-				write!(f, "Expected Conclusion (-1) packet, found: {got:?}")
-			}
+			ConclusionExpected => write!(f, "expected a conclusion handshake"),
 			UnsupportedProtocolVersion(got) => {
 				write!(f, "Unsupported protocol version, expected: v5 found v{got}")
 			}

@@ -28,38 +28,38 @@ pub struct DataPacket {
 
 	/// Represented by a 31 bit unsigned integer, so
 	/// Sequence number is wrapped after it recahed 2^31 - 1
-	pub seq_number: SeqNumber,
+	pub(crate) seq_number: SeqNumber,
 
 	/// Message location and delivery order
 	/// Represented by the first two bits in the second row of 4 bytes
-	pub message_loc: PacketLocation,
+	pub(crate) message_loc: PacketLocation,
 
 	/// In order delivery, the third bit in the second row of 4 bytes
-	pub in_order_delivery: bool,
+	pub(crate) in_order_delivery: bool,
 
 	/// row 2 bits 4+5, which key it's encrypted with, if it is
-	pub encryption: DataEncryption,
+	pub(crate) encryption: DataEncryption,
 
 	// row 2 bit 6, if the packet was retransmitteed
-	pub retransmitted: bool,
+	pub(crate) retransmitted: bool,
 
 	/// The message number, is the ID of the message being passed
 	/// Represented by the final 26 bits of the third row
 	/// It's only 26 bits long, so it's wrapped after 2^26 - 1
-	pub message_number: MsgNumber,
+	pub(crate) message_number: MsgNumber,
 
 	/// The timestamp, relative to when the connection was created.
-	pub timestamp: TimeStamp,
+	pub(crate) timestamp: TimeStamp,
 
 	/// The dest socket id, used for UDP multiplexing
-	pub dest_sockid: SocketId,
+	pub(crate) dest_sockid: SocketId,
 
 	/// The rest of the packet, the payload
-	pub payload: Bytes,
+	pub(crate) payload: Bytes,
 }
 
 impl DataPacket {
-	pub const HEADER_SIZE: usize = super::Packet::HEADER_SIZE.0 as usize;
+	pub(crate) const HEADER_SIZE: usize = super::Packet::HEADER_SIZE.0 as usize;
 }
 
 bitflags! {
@@ -78,14 +78,14 @@ bitflags! {
 }
 
 #[derive(Copy, Debug, Clone, PartialEq, Eq)]
-pub enum DataEncryption {
+pub(crate) enum DataEncryption {
 	None = 0b0000_0000,
 	Even = 0b0000_1000,
 	Odd = 0b0001_0000,
 }
 
 impl DataPacket {
-	pub fn parse(buf: &mut impl Buf) -> Result<DataPacket, PacketParseError> {
+	pub(crate) fn parse(buf: &mut impl Buf) -> Result<DataPacket, PacketParseError> {
 		// get the sequence number, which is the last 31 bits of the header
 		let seq_number = SeqNumber::new_truncate(buf.try_get_u32()?);
 
@@ -117,7 +117,7 @@ impl DataPacket {
 		})
 	}
 
-	pub fn serialize(&self, into: &mut impl BufMut) {
+	pub(crate) fn serialize(&self, into: &mut impl BufMut) {
 		assert!(self.seq_number.as_raw() & (1 << 31) == 0);
 
 		into.put_u32(self.seq_number.as_raw());
@@ -138,7 +138,7 @@ impl DataPacket {
 		into.put(&self.payload[..]);
 	}
 
-	pub fn wire_size(&self) -> usize {
+	pub(crate) fn wire_size(&self) -> usize {
 		// 20 bytes IPv4 + 8 bytes of UDP + 16 bytes SRT header.
 		Self::HEADER_SIZE + self.payload.len()
 	}

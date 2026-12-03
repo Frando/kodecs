@@ -139,6 +139,6 @@ mod tests {
 			..Default::default()
 		};
 
-		assert_eq!(result.try_validate(), Err(FlowControlWindowMin(PacketCount(31))));
+		assert_eq!(result.is_valid(), Err(FlowControlWindowMin(PacketCount(31))));
 	}
 }

@@ -12,18 +12,20 @@ use crate::Instant;
 /// Timestamp in us after creation
 /// These wrap every 2^32 microseconds
 #[derive(Copy, Clone, PartialEq, Eq)]
-pub struct TimeStamp(Wrapping<u32>);
+pub(crate) struct TimeStamp(Wrapping<u32>);
 
 /// Signed duration in us, e.g. RTT
 #[derive(Copy, Clone, PartialEq, Eq, Ord, PartialOrd)]
-pub struct TimeSpan(i32);
+pub(crate) struct TimeSpan(i32);
 
 impl TimeSpan {
-	pub const MAX: TimeSpan = TimeSpan::from_micros(i32::MAX);
-	pub const MIN: TimeSpan = TimeSpan::from_micros(i32::MIN);
-	pub const ZERO: TimeSpan = TimeSpan::from_micros(0);
+	#[cfg(test)]
+	pub(crate) const MAX: TimeSpan = TimeSpan::from_micros(i32::MAX);
+	#[cfg(test)]
+	pub(crate) const MIN: TimeSpan = TimeSpan::from_micros(i32::MIN);
+	pub(crate) const ZERO: TimeSpan = TimeSpan::from_micros(0);
 
-	pub fn from_interval(begin: Instant, end: Instant) -> Self {
+	pub(crate) fn from_interval(begin: Instant, end: Instant) -> Self {
 		if begin <= end {
 			Self::ZERO + (end - begin)
 		} else {
@@ -31,36 +33,33 @@ impl TimeSpan {
 		}
 	}
 
-	pub const fn from_micros(us: i32) -> Self {
+	pub(crate) const fn from_micros(us: i32) -> Self {
 		Self(us)
 	}
 
-	pub const fn from_millis(us: i32) -> Self {
+	pub(crate) const fn from_millis(us: i32) -> Self {
 		Self(us * 1_000)
 	}
 
-	pub const fn as_micros(self) -> i32 {
+	pub(crate) const fn as_micros(self) -> i32 {
 		self.0
 	}
 
-	pub const fn abs(self) -> Self {
-		Self(self.0.abs())
-	}
-
-	pub fn as_secs_f64(self) -> f64 {
+	pub(crate) fn as_secs_f64(self) -> f64 {
 		self.0 as f64 / 1e6
 	}
 }
 
 impl TimeStamp {
-	pub const MAX: TimeStamp = TimeStamp::from_micros(u32::MAX);
-	pub const MIN: TimeStamp = TimeStamp::from_micros(u32::MIN);
+	#[cfg(test)]
+	pub(crate) const MAX: TimeStamp = TimeStamp::from_micros(u32::MAX);
+	pub(crate) const MIN: TimeStamp = TimeStamp::from_micros(u32::MIN);
 
-	pub const fn from_micros(us: u32) -> Self {
+	pub(crate) const fn from_micros(us: u32) -> Self {
 		Self(Wrapping(us))
 	}
 
-	pub const fn as_micros(self) -> u32 {
+	pub(crate) const fn as_micros(self) -> u32 {
 		(self.0).0
 	}
 }

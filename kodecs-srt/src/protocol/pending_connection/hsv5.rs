@@ -72,12 +72,12 @@ fn supports_direction(settings: &KeySettings, peer: SrtShakeFlags) -> bool {
 	clippy::large_enum_variant,
 	reason = "short-lived and one per connection, so boxing buys nothing"
 )]
-pub enum GenHsv5Result {
+pub(super) enum GenHsv5Result {
 	Accept(HandshakeVsInfo, ConnectionSettings),
 	Reject(ConnectionReject),
 }
 
-pub fn gen_access_control_response(
+pub(super) fn gen_access_control_response(
 	now: Instant,
 	settings: &mut ConnInitSettings,
 	from: SocketAddr,
@@ -179,7 +179,7 @@ pub fn gen_access_control_response(
 }
 
 #[derive(Debug, Clone)] // TOOD: make not clone
-pub struct StartedInitiator {
+pub(super) struct StartedInitiator {
 	sent_keys: Option<KeyingMaterialMessage>,
 	cipher: Option<CipherSettings>,
 	settings: ConnInitSettings,
@@ -188,7 +188,7 @@ pub struct StartedInitiator {
 }
 
 // TODO: this could check that the responder returns the same initial sequence number that we send
-pub fn start_hsv5_initiation(
+pub(super) fn start_hsv5_initiation(
 	settings: ConnInitSettings,
 	streamid: Option<String>,
 	now: Instant,
@@ -232,7 +232,7 @@ pub fn start_hsv5_initiation(
 impl StartedInitiator {
 	/// Whether the listener's response keys the connection as this side asked: it echoes the
 	/// key material sent, or carries none when none was.
-	pub fn accepts_key_material(&self, response: &HandshakeVsInfo) -> bool {
+	pub(super) fn accepts_key_material(&self, response: &HandshakeVsInfo) -> bool {
 		let ext_km = match response {
 			HandshakeVsInfo::V5(hs) => hs.ext_km.as_ref(),
 			HandshakeVsInfo::V4(_) => None,
@@ -245,7 +245,7 @@ impl StartedInitiator {
 	}
 
 	#[allow(clippy::result_large_err, reason = "once per handshake")]
-	pub fn finish_hsv5_initiation(
+	pub(super) fn finish_hsv5_initiation(
 		self,
 		response: &HandshakeControlInfo,
 		from: SocketAddr,
