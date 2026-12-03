@@ -47,10 +47,6 @@ Decided 2026-12-02 (maintainer,
 - `moq-dev/moq`'s `quest/m3/release-rs-oidc.md` plans the same switch for
   `moq`'s `release-rs.yml`.
 
-## Required
-
-- [kodecs-h265 trusted publisher](/quest/m1/kodecs-h265-trusted-publisher.md) - `kodecs-h265` must have its first publish and trusted publisher configured before removing `CARGO_REGISTRY_TOKEN`
-
 ## Closes
 
 - [#69](https://github.com/moq-dev/kodecs/issues/69)
