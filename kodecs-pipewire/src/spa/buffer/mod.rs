@@ -81,7 +81,16 @@ impl Data {
 		self.0.fd as RawFd
 	}
 
-	pub fn data(&mut self) -> Option<&mut [u8]> {
+	/// Borrow the mapped bytes of a readable plane.
+	pub fn data(&self) -> Option<&[u8]> {
+		if self.0.data.is_null() || !self.flags().contains(DataFlags::READABLE) {
+			return None;
+		}
+		Some(unsafe { std::slice::from_raw_parts(self.0.data.cast(), self.0.maxsize as usize) })
+	}
+
+	/// Mutably borrow the mapped bytes of a writable plane.
+	pub fn data_mut(&mut self) -> Option<&mut [u8]> {
 		if self.0.data.is_null() || !self.flags().contains(DataFlags::WRITABLE) {
 			None
 		} else {
@@ -214,5 +223,35 @@ impl Buffer {
 			return None;
 		}
 		Some(unsafe { std::slice::from_raw_parts(meta.data.cast(), meta.size as usize) })
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::spa::sys::spa_data;
+
+	#[test]
+	fn mapped_access_follows_plane_permissions() {
+		let mut bytes = [11u8, 22];
+		let mut plane = Data(spa_data {
+			type_: DataType::MemPtr.as_raw(),
+			flags: DataFlags::READABLE.bits(),
+			fd: -1,
+			mapoffset: 0,
+			maxsize: 2,
+			data: bytes.as_mut_ptr().cast(),
+			chunk: std::ptr::null_mut(),
+		});
+		assert_eq!(plane.data(), Some([11, 22].as_slice()));
+		assert!(plane.data_mut().is_none());
+		plane.0.flags = DataFlags::WRITABLE.bits();
+		assert!(plane.data().is_none());
+		plane.data_mut().unwrap()[1] = 33;
+		plane.0.flags = DataFlags::READWRITE.bits();
+		assert_eq!(plane.data(), Some([11, 33].as_slice()));
+		plane.0.data = std::ptr::null_mut();
+		assert!(plane.data().is_none());
+		assert!(plane.data_mut().is_none());
 	}
 }
