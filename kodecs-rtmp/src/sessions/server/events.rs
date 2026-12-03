@@ -20,7 +20,9 @@ pub enum PlayStartValue {
 /// An event that a server session can raise
 #[derive(Debug, PartialEq, Clone)]
 pub enum ServerSessionEvent {
-	/// The client is requesting a connection on the specified RTMP application name.
+	/// The client is requesting a connection on the specified RTMP application name,
+	/// exactly as the `connect` command sent it. A trailing `/` is kept, so
+	/// `rtmp://host/demo//cam` (app `demo/`) differs from `rtmp://host/demo/cam` (app `demo`).
 	/// `tc_url` is the URL the client dialed as it reported it in `tcUrl`, when it
 	/// sent one. `caps_ex` is the enhanced-RTMP `capsEx` capability bitmask the
 	/// client advertised in its `connect` command object (0 if absent). The FourCC
