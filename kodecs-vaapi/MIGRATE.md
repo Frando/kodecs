@@ -1,6 +1,6 @@
 # Migrating kodecs-vaapi
 
-## kodecs-vaapi 0.1 -> 0.2
+## kodecs-vaapi 0.2 -> 0.3
 
 `encode::Config` is `#[non_exhaustive]`, so struct literals and struct
 update syntax no longer compile outside the crate. Build it with

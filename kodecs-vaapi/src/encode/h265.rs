@@ -94,6 +94,12 @@ impl Tools {
 		gpb: false,
 	};
 
+	/// Returns the multiple, across and down, a frame is coded at: whole minimum coding blocks, and the driver's surface `alignment`.
+	fn round(&self, alignment: (u32, u32)) -> (u32, u32) {
+		let min_cb = 1 << self.log2_min_cb;
+		(min_cb.max(alignment.0), min_cb.max(alignment.1))
+	}
+
 	/// Asks `display` what its H.265 Main encoder on `entrypoint` supports.
 	///
 	/// # Errors
@@ -201,10 +207,10 @@ impl Stream {
 
 	/// `alignment` is the driver's surface alignment, in samples across and down.
 	fn with_tools(tools: Tools, alignment: (u32, u32), config: &Config) -> anyhow::Result<Self> {
-		let min_cb = 1 << tools.log2_min_cb;
+		let round = tools.round(alignment);
 		let coded = (
-			config.width.next_multiple_of(min_cb.max(alignment.0)),
-			config.height.next_multiple_of(min_cb.max(alignment.1)),
+			config.width.next_multiple_of(round.0),
+			config.height.next_multiple_of(round.1),
 		);
 		let level_idc = level(coded, config.framerate).ok_or_else(|| {
 			anyhow!(
@@ -663,6 +669,19 @@ fn ordering(w: &mut Rbsp) {
 	w.ue(1); // max_dec_pic_buffering_minus1
 	w.ue(0); // max_num_reorder_pics
 	w.ue(0); // max_latency_increase_plus1
+}
+
+/// Returns the multiple, across and down, the encoder on `display` at `entrypoint`, configured as `va_config`, codes a frame's size at.
+///
+/// # Errors
+///
+/// Fails as [`Tools::query`] does.
+pub(super) fn round(
+	display: &Display,
+	entrypoint: VAEntrypoint::Type,
+	va_config: &mut VaConfig,
+) -> anyhow::Result<(u32, u32)> {
+	Ok(Tools::query(display, entrypoint)?.round(alignment(va_config)))
 }
 
 /// Returns the surface alignment the driver encodes at, in samples across and down: 1 where it names none.

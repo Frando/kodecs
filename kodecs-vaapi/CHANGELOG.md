@@ -12,7 +12,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `encode::Config::qp` sets the quantizers the rate controller picks from, `DEFAULT_MIN_QP..=MAX_QP` (24 to 51, both now public) by default. A ceiling below 51 keeps a still, detailed picture's IDRs sharp by spending past the bitrate. `Encoder::new` refuses a range past 51, an empty one, or one ending at 0, which libva reads as no ceiling.
 - **Breaking:** `encode::Config` is `#[non_exhaustive]`, so the next field won't break callers. Build it with the new `Config::new` and set the public fields after it; see [MIGRATE.md](MIGRATE.md).
 
-## [0.1.0]
+## [0.2.1](https://github.com/moq-dev/kodecs/compare/kodecs-vaapi-v0.2.0...kodecs-vaapi-v0.2.1) - 2026-12-03
+
+### Added
+
+- *(kodecs-vaapi)* move onto kodecs-h264 0.2, dropping interlaced decode
+
+### Fixed
+
+- *(kodecs-vaapi)* keep H.264 framerate 0 encoding, and require kodecs-h264 0.2.1
+- *(kodecs-vaapi)* drop the cached H.264 parameter sets when one is refused, and charge a unit's whole Annex B length
+- *(kodecs-vaapi)* charge each H.264 unit's padding to its SPS budget, and pick a level that admits the frame's shape
+
+### Other
+
+- Share one Annex B splitter between kodecs-h264 and kodecs-h265 ([#104](https://github.com/moq-dev/kodecs/pull/104))
+- Merge remote-tracking branch 'origin/main' into HEAD
+- say the encoder's device auto-pick checks the frame size
+- move the size limits changelog entries under Unreleased
+- Merge remote-tracking branch 'origin/main' into HEAD
+- Merge main: rely on kodecs-h264's per-id parameter set eviction
+- check the size limits on every encoding render node
+- report and enforce the encoder's surface size limits
+
+### Changed
+
+- **Breaking:** `encode::probe` takes an `&Arc<Display>` and returns the driver's encode size `Limits` (minimum and maximum width and height, each `None` where the driver names none) instead of `()`. `Limits::check` compares a frame size against them at the size the frame is coded at.
+- `Encoder::new` refuses a frame outside the driver's size limits with an error naming the limit, instead of the driver's opaque one, and its device auto-pick skips a node whose limits exclude the frame.
+- Parses and writes H.264 with kodecs-h264 0.2, which is MIT OR Apache-2.0. The encoder's headers are unchanged byte for byte, except that a frame too wide or tall for a level's side limit (A.3.1) now picks a higher level, such as 5 instead of 4 for 4352x240. H.264 `Encoder::new` now fails on a frame larger than level 6.2 allows. The H.264 decoder drops its interlaced (field) reference handling: interlaced streams were already refused, and now fail at their SPS, as do streams outside progressive 8-bit 4:2:0 up to High profile and streams beyond their level's limits. A malformed NAL unit fails the access unit instead of silently ending it.
+
+## [0.2.0](https://github.com/moq-dev/kodecs/compare/kodecs-vaapi-v0.1.0...kodecs-vaapi-v0.2.0) - 2026-12-03
+
+### Added
+
+- *(kodecs-h264)* [**breaking**] write the clean syntax, delete the cros-codecs code, relicense
 
 ### Fixed
 

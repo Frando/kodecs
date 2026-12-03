@@ -70,7 +70,9 @@ impl Iterator for DrmDeviceIterator {
 /// # Errors
 ///
 /// Fails when no node passes, naming each node tried and why it was passed over.
-pub(crate) fn open_first(probe: impl Fn(&Display) -> anyhow::Result<()>) -> anyhow::Result<(PathBuf, Arc<Display>)> {
+pub(crate) fn open_first(
+	probe: impl Fn(&Arc<Display>) -> anyhow::Result<()>,
+) -> anyhow::Result<(PathBuf, Arc<Display>)> {
 	let mut refused = Vec::new();
 	for node in DrmDeviceIterator::default() {
 		let opened = Display::open_drm_display(&node)
