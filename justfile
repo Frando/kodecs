@@ -60,7 +60,7 @@ test: fetch
 	cargo test --workspace --all-targets --all-features --locked
 	cargo test --workspace --doc --all-features --locked
 
-# Stream kodecs-v4l's V4L2 capture and output through the kernel's vivid
+# Stream kodecs-v4l's V4L2 capture through the kernel's vivid
 # virtual camera (`sudo modprobe vivid` first); without one the tests fail.
 # One thread: the tests share a vivid node, and a second stream
 # configuring its queue gets EBUSY.
@@ -70,6 +70,37 @@ v4l2:
 	# The crate is empty elsewhere, so the tests would pass by running none.
 	[ "$(uname -s)" = Linux ] || { echo "just v4l2 needs Linux" >&2; exit 1; }
 	cargo test -p kodecs-v4l --lib --locked -- --ignored --test-threads=1 tests::vivid::
+
+# Run the ignored kodecs-nvenc tests against the host NVIDIA driver on Linux.
+nvidia:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	[[ "$(uname -s)" == Linux ]] || { echo "just nvidia needs Linux" >&2; exit 1; }
+	if [[ -e /etc/NIXOS ]]; then
+		host_driver_dir=/run/opengl-driver/lib
+	else
+		host_driver_dir=/usr/lib/x86_64-linux-gnu
+	fi
+
+	# Adding the whole host directory can shadow the dev shell's libc.
+	driver_dir=$(mktemp -d)
+	trap 'rm -rf -- "$driver_dir"' EXIT
+	# CUDA loads the PTX JIT compiler at runtime.
+	for library in libcuda.so.1 libnvidia-encode.so.1 libnvcuvid.so.1 libnvidia-ptxjitcompiler.so.1; do
+		if [[ ! -f "$host_driver_dir/$library" ]]; then
+			echo "just nvidia: missing NVIDIA driver library $host_driver_dir/$library" >&2
+			exit 1
+		fi
+		ln -s "$host_driver_dir/$library" "$driver_dir/$library"
+	done
+	LD_LIBRARY_PATH="$driver_dir" cargo test -p kodecs-nvenc --locked -- --ignored
+
+# Time every bench target with swole: `just bench` alone, `just bench <commit>`
+# beside that commit's, printing each change. Pass swole's options after the commit, and
+# Cargo's after `--`, such as `just bench main -- -p kodecs-rtmp`.
+[positional-arguments]
+bench *args: fetch
+	nix develop .#bench --command swole bench "$@"
 
 # Prove kodecs-h264-spike's parsers and kernel contracts with Verus, in the flake's .#verus
 # shell, whose pinned toolchain the default shell leaves out. Verus releases only for Linux,
@@ -100,8 +131,8 @@ release:
 	release-plz release-pr --git-token "$GITHUB_TOKEN"
 
 # Fuzz a target of any <crate>/fuzz/ by name: `just fuzz amf0 -- -max_total_time=300`.
-# `just fuzz --minimize amf0` shrinks its corpus instead. Needs cargo-fuzz and a nightly
-# toolchain; `just test` replays each crate's committed regressions on stable instead.
+# `just fuzz --minimize amf0` shrinks its corpus. The .#fuzz shell supplies nightly Rust
+# and cargo-fuzz (install both on Windows). `just test` replays regressions on stable.
 [positional-arguments]
 fuzz *args: fetch
 	#!/usr/bin/env bash
@@ -130,13 +161,12 @@ fuzz *args: fetch
 	fi
 	mkdir -p "$dir"/corpus/"$target"
 
-	# Nightly by PATH rather than `cargo +nightly`: the dev shell's cargo comes before the
-	# rustup shim, and cargo-fuzz shells out to a bare `cargo` and `rustc`, which both must
-	# be nightly for the sanitizer flags.
-	sysroot=$(rustup run nightly rustc --print sysroot)
+	# Cargo can find an installed subcommand in CARGO_HOME/bin before searching PATH.
+	fuzz_command=(nix develop .#fuzz --command cargo-fuzz)
 	if command -v cygpath > /dev/null; then
 		# Windows: PATH needs the POSIX form, and MSVC links libFuzzer only against Visual
 		# Studio's AddressSanitizer runtime, even with `-s none`.
+		sysroot=$(rustup run nightly rustc --print sysroot)
 		sysroot=$(cygpath -u "$sysroot")
 		# vswhere's documented fixed location; folder 42 is Program Files (x86), even under WOW64.
 		vswhere="$(cygpath -F 42)/Microsoft Visual Studio/Installer/vswhere.exe"
@@ -149,9 +179,11 @@ fuzz *args: fetch
 		# The fuzzer loads the ASan runtime DLL, which only a Developer prompt puts on PATH.
 		vs=$(cygpath -u "$vs")
 		msvc=$(tr -d '[:space:]' < "$vs/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt")
-		export PATH="$vs/VC/Tools/MSVC/$msvc/bin/Hostx64/x64:$PATH"
+		export PATH="$sysroot/bin:$vs/VC/Tools/MSVC/$msvc/bin/Hostx64/x64:$PATH"
+		# A child finds the rustup proxy beside cargo-fuzz before searching PATH.
+		export RUSTUP_TOOLCHAIN=nightly
+		fuzz_command=(cargo fuzz)
 	fi
-	export PATH="$sysroot/bin:$PATH"
 	# Fat LTO drops sanitizer-coverage globals ASan references; keep symbols for reports.
 	export CARGO_PROFILE_RELEASE_LTO=false
 	export CARGO_PROFILE_RELEASE_STRIP=none
@@ -166,4 +198,4 @@ fuzz *args: fetch
 	if [[ "$action" == run && -d $crate/tests/data ]]; then
 		corpora+=("$crate"/tests/data)
 	fi
-	cargo fuzz "$action" --fuzz-dir "$dir" "$target" "${corpora[@]}" "$@"
+	exec "${fuzz_command[@]}" "$action" --fuzz-dir "$dir" "$target" "${corpora[@]}" "$@"

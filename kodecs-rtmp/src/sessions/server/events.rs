@@ -1,16 +1,7 @@
 use super::PublishMode;
-use crate::sessions::StreamMetadata;
+use crate::sessions::FourCcSupport;
 use crate::time::RtmpTimestamp;
 use bytes::Bytes;
-
-/// The enhanced-RTMP FourCCs a peer advertised for one media kind.
-#[derive(Debug, PartialEq, Clone, Default)]
-pub struct FourCcSupport {
-	/// Whether the peer advertised the `*` wildcard.
-	pub any: bool,
-	/// The explicit FourCC allow-list.
-	pub fourccs: Vec<[u8; 4]>,
-}
 
 /// Represents where RTMP playback should start from
 #[derive(PartialEq, Debug, Clone)]
@@ -65,11 +56,15 @@ pub enum ServerSessionEvent {
 	/// The client is finished publishing on the specified stream key
 	PublishStreamFinished { app_name: String, stream_key: String },
 
-	/// The client is changing metadata properties of the stream being published
-	StreamMetadataChanged {
+	/// The client sent a data message on the stream it publishes, such as
+	/// `@setDataFrame("onMetaData", ...)`, `onCuePoint`, or `onCaptionInfo`. `data` is
+	/// the message payload as received, already validated as AMF0, from a type-18 message
+	/// or a type-15 one carrying AMF0.
+	DataReceived {
 		app_name: String,
 		stream_key: String,
-		metadata: StreamMetadata,
+		data: Bytes,
+		timestamp: RtmpTimestamp,
 	},
 
 	/// Audio data was received from the client
@@ -91,7 +86,7 @@ pub enum ServerSessionEvent {
 	/// The client sent an Amf0 command that was not able to be handled
 	UnhandleableAmf0Command { command_name: String, transaction_id: f64 },
 
-	/// The client sent an Amf0 data message that isn't stream metadata, such as `onCuePoint`
+	/// The client sent an Amf0 data message outside a stream it publishes
 	UnhandleableAmf0Data {},
 
 	/// The client is requesting playback of the specified stream

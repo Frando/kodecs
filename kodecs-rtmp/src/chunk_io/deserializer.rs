@@ -200,7 +200,7 @@ impl ChunkDeserializer {
 	/// This method should almost always be called only in reaction to receiving a `SetChunkSize`
 	/// message from the other end.
 	pub fn set_max_chunk_size(&mut self, new_size: usize) -> Result<(), ChunkDeserializationError> {
-		if new_size == 0 || new_size > 2147483647 {
+		if !(1..=super::MAX_CHUNK_SIZE as usize).contains(&new_size) {
 			return Err(ChunkDeserializationError::InvalidMaxChunkSize { chunk_size: new_size });
 		}
 
@@ -512,6 +512,7 @@ mod tests {
 	use crate::time::RtmpTimestamp;
 	use byteorder::{BigEndian, LittleEndian, WriteBytesExt};
 	use std::io::{Cursor, Write};
+	use std::time::Duration;
 
 	fn interleaved_messages(b_len: usize, chunk_size: usize) {
 		let a = form_type_0_chunk(6, 100, 11, 9, &[0xa1; 300], chunk_size);
@@ -832,8 +833,8 @@ mod tests {
 				data: bytes::Bytes::from(vec![0xb2; 200]),
 			},
 		];
-		let server_results = server.handle_input(&bytes).unwrap();
-		let client_results = client.handle_input(&bytes).unwrap();
+		let server_results = server.handle_input(&bytes, Duration::ZERO).unwrap();
+		let client_results = client.handle_input(&bytes, Duration::ZERO).unwrap();
 		let server_payloads: Vec<_> = server_results
 			.into_iter()
 			.map(|result| match result {
@@ -850,8 +851,8 @@ mod tests {
 			.collect();
 		assert_eq!(server_payloads, expected);
 		assert_eq!(client_payloads, expected);
-		assert!(server.handle_input(&[]).unwrap().is_empty());
-		assert!(client.handle_input(&[]).unwrap().is_empty());
+		assert!(server.handle_input(&[], Duration::ZERO).unwrap().is_empty());
+		assert!(client.handle_input(&[], Duration::ZERO).unwrap().is_empty());
 	}
 
 	#[test]

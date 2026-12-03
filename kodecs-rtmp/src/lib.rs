@@ -1,9 +1,14 @@
 //! Networking-agnostic RTMP: the handshake, the chunk/message codec, AMF0, and the
 //! high-level [`sessions::ServerSession`]/[`sessions::ClientSession`] state machines.
 //! Feed them the bytes read from a socket and write back the bytes they return. The
-//! sessions hand back audio and video payloads unparsed, apply `onMetaData` as
-//! [`sessions::StreamMetadata`], and report other AMF0 script data without its bytes;
-//! read those with [`chunk_io::ChunkDeserializer`] and [`messages::MessagePayload::amf0`].
+//! server session hands back audio, video, and AMF0 script data payloads on the
+//! publishing stream unparsed; read script data with [`amf0::Values::decode`]. The
+//! client session hands back played audio and video unparsed, applies `onMetaData` as
+//! [`sessions::StreamMetadata`], and reports other script data without its bytes.
+//! Pass each session the monotonic time elapsed since its creation. It uses
+//! this duration to timestamp control messages, commands, and metadata in
+//! milliseconds modulo 2^32. The server setup packets and the client's Set
+//! Chunk Size message on connection acceptance use timestamp zero.
 //!
 //! Forked from the unmaintained `rml_rtmp` 0.8.0
 //! (github.com/KallDrexx/rust-media-libs, MIT, Copyright (c) Matthew Shapiro;
@@ -14,10 +19,6 @@
 //! - independent per-CSID message assembly with bounded connection state.
 //! - `sessions::ServerSession::set_connect_response_properties`, so a server
 //!   can advertise enhanced-RTMP capabilities in the connect `_result`.
-//! - a guard against a reachable panic on an empty `onMetaData` array in
-//!   `sessions::server`.
-//! - sessions stamp the messages they originate from [`kio`]'s ambient clock rather
-//!   than the host clock, so a simulated clock drives them in tests.
 //!
 //! # Upstream
 //!

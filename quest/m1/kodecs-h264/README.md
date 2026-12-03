@@ -2,8 +2,7 @@
 
 ## Goal
 
-`kodecs-h264` (planned path `kodecs-h264/`; `k264/` until
-https://github.com/moq-dev/kodecs/pull/15 lands), today H.264 bitstream parsing and writing,
+`kodecs-h264`, today H.264 bitstream parsing and writing,
 grows into an H.264 decoder and real-time encoder in Rust and assembly. What sets
 it apart is latency, encoding above all: the time from a captured frame to its
 last encoded byte, and from a frame's last received byte to the decoded picture,
@@ -42,8 +41,8 @@ kodecs crate is named `kodecs-<codec>`, so `k264` is `kodecs-h264`.
 What changed since #2 planned a standalone repository:
 
 - The crate already exists: `kodecs-h264` 0.1.0 (renamed from `k264`, and
-  its directory from `k264/`, by https://github.com/moq-dev/kodecs/pull/15;
-  until that lands, the crate is `k264/`) parses and writes NAL units,
+  its directory from `k264/`, by https://github.com/moq-dev/kodecs/pull/15,
+  and published on crates.io) parses and writes NAL units,
   SPS (with VUI and HRD), PPS, and slice headers, starting from the
   cros-codecs parser moq-dev/moq's `moq-vaapi` carried, and is fuzzed for
   panics and round trips. It is BSD-3-Clause, the license cros-codecs

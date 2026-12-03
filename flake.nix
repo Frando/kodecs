@@ -27,6 +27,12 @@
       url = "github:kixel-ai/quest";
       inputs.flake-utils.follows = "flake-utils";
     };
+    # Pin the CLI to the 0.1.0 release commit. Update it with the harness in Cargo.lock
+    # so they speak the same protocol. Swole keeps its own nixpkgs for Valgrind.
+    swole = {
+      url = "github:kixel-ai/swole/325c12c84fdf0bfb67b505184e5d72a53a89dabd";
+      inputs.flake-utils.follows = "flake-utils";
+    };
   };
 
   outputs =
@@ -35,6 +41,7 @@
       flake-utils,
       rust-overlay,
       quest,
+      swole,
       ...
     }:
     flake-utils.lib.eachDefaultSystem (
@@ -47,10 +54,47 @@
 
         rust-toolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
         quest-cli = quest.packages.${system}.default;
+
+        dev-shell =
+          extraPackages:
+          pkgs.mkShell {
+            packages = [
+              rust-toolchain
+              quest-cli
+              pkgs.just
+              pkgs.cargo-shear
+              pkgs.cargo-sort
+              pkgs.cargo-semver-checks
+              pkgs.curl
+              pkgs.release-plz
+            ] ++ extraPackages;
+
+            # The pinned toolchain goes on PATH ahead of the Cargo shim `mbx setup`
+            # installs, so put the shim back in front: a bare `cargo` here then
+            # reaches the shared mbx cache, as it does in moq-dev/moq's shell.
+            shellHook = ''
+              status=$(mbx setup --status 2>/dev/null || true)
+              shim=$(printf '%s\n' "$status" | sed -n '1s/.*: //p')
+              if [ -x "$shim" ]; then
+                export PATH="$(dirname "$shim"):$PATH"
+              fi
+
+              # Skills invoke quest directly, so keep it ahead of host installs.
+              export PATH="${quest-cli}/bin:$PATH"
+            '';
+          };
       in
       {
         # The quest CLI alone, to validate the tree without the full shell.
         packages.quest = quest-cli;
+
+        # Keep the toolchain cargo-fuzz needs for sanitizers out of the stable shell.
+        devShells.fuzz = pkgs.mkShell {
+          packages = [
+            pkgs.rust-bin.nightly."2026-11-22".minimal
+            pkgs.cargo-fuzz
+          ];
+        };
 
         # `just verify`'s Verus, on its own pinned toolchain (nix/verus.nix), so the
         # default shell never fetches it. Verus releases only for Linux; elsewhere the
@@ -74,33 +118,8 @@
               '';
             };
 
-        devShells.default = pkgs.mkShell {
-          packages = [
-            rust-toolchain
-            quest-cli
-            pkgs.just
-            pkgs.cargo-shear
-            pkgs.cargo-sort
-            pkgs.cargo-semver-checks
-            pkgs.release-plz
-            # `just fetch` downloads inputs.txt's archives, as it does on every OS.
-            pkgs.curl
-          ];
-
-          # The pinned toolchain goes on PATH ahead of the Cargo shim `mbx setup`
-          # installs, so put the shim back in front: a bare `cargo` here then
-          # reaches the shared mbx cache, as it does in moq-dev/moq's shell.
-          shellHook = ''
-            status=$(mbx setup --status 2>/dev/null || true)
-            shim=$(printf '%s\n' "$status" | sed -n '1s/.*: //p')
-            if [ -x "$shim" ]; then
-              export PATH="$(dirname "$shim"):$PATH"
-            fi
-
-            # Skills invoke quest directly, so keep it ahead of host installs.
-            export PATH="${quest-cli}/bin:$PATH"
-          '';
-        };
+        devShells.default = dev-shell [ ];
+        devShells.bench = dev-shell [ swole.packages.${system}.default ];
       }
     );
 }

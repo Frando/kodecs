@@ -136,7 +136,8 @@ slices extrapolate to a few hours of conversion for the whole decoder, but they 
 rest: the decoder state is one allocation with SILK and CELT states at byte offsets and CELT's
 buffers trailing its struct; concealment, comfort noise, the resampler, and stereo and mode
 transitions run only on paths the loss patterns reach; and the transpiled code aliases
-pointers across modules (`ub-fixes.md` lists three). By path:
+pointers across modules ([moq-dev/kodecs#20](https://github.com/moq-dev/kodecs/pull/20) fixes
+the decoder's). By path:
 
 - **(a)** splits into 3 or 4 L quests that each land with the harness green: CELT's DSP leaves,
   the CELT decoder and its concealment, the SILK decoder with concealment and comfort noise, and

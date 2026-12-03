@@ -2,6 +2,19 @@
 
 How to update your code for each breaking change, newest first.
 
+## kodecs-nvenc 0.1 -> 0.2
+
+The function pointers in `cuvid::Api` return `cuvid::Status`. Convert each
+return value with `CUresult::try_from(status)?` before using cudarc's `.result()`
+or matching on CUDA status variants. Handle `cuvid::UnknownStatus` as an error.
+Its `0` field holds the driver code.
+
+```rust
+let status = unsafe { (api.parse_video_data)(parser, &mut packet) };
+let result = cudarc::driver::sys::CUresult::try_from(status)?;
+result.result()?;
+```
+
 ## moq-nvenc 0.1 -> kodecs-nvenc 0.1
 
 `moq-nvenc` 0.1.2 is now `kodecs-nvenc` 0.1.0. Replace the dependency
