@@ -6,8 +6,8 @@
 //! and resets them as a network does, and [`decode`] plays one through a decoder the way
 //! moq-audio does, so two implementations' output compares sample for sample.
 //!
-//! C libopus loads at runtime from the paths the Nix dev shell exports (see [`libopus`]), so
-//! two versions can share one process. Everything here fails loudly without them.
+//! C libopus loads at runtime from the shared libraries the build script compiles (see
+//! [`libopus`]), so two versions can share one process.
 
 pub mod libopus;
 mod pure;
