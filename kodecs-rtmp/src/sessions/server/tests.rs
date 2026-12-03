@@ -27,45 +27,57 @@ fn a_connection_request_cannot_be_replaced_while_authorization_is_pending() {
 
 #[test]
 fn publish_and_play_require_the_connections_created_stream() {
-	for name in ["publish", "play"] {
+	for (name, code) in [
+		("publish", "NetStream.Publish.Failed"),
+		("play", "NetStream.Play.Failed"),
+	] {
 		let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 		perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
-		let message = RtmpMessage::Amf0Command {
-			command_name: name.to_owned(),
-			transaction_id: 5.0,
-			command_object: Amf0Value::Null,
-			additional_arguments: vec![
-				Amf0Value::Utf8String(TEST_STREAM_KEY.to_owned()),
-				Amf0Value::Utf8String("live".to_owned()),
-			],
-		};
-		let payload = message.into_message_payload(RtmpTimestamp::new(0), 1).unwrap();
-		let packet = serializer.serialize(&payload, true, false).unwrap();
-		let results = session.handle_input(&packet.bytes, Duration::ZERO).unwrap();
-		let (responses, events) = split_results(&mut deserializer, results);
+		let (responses, events) = send_command(name, 1, &mut session, &mut serializer, &mut deserializer);
 		assert!(events.is_empty(), "an invalid stream reached authorization");
-		assert!(matches!(&responses[0].1, RtmpMessage::Amf0Command { command_name, .. } if command_name == "_error"));
+		verify_is_error(
+			&responses,
+			5.0,
+			1,
+			code,
+			"create one stream before requesting publish or play",
+		);
 	}
 }
 
 #[test]
-fn invalid_publish_arguments_report_a_failure_code() {
+fn invalid_stream_arguments_report_a_failure_code() {
 	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
 	perform_connection(TEST_APP_NAME, &mut session, &mut serializer, &mut deserializer);
 	let stream_id = create_active_stream(&mut session, &mut serializer, &mut deserializer);
-	for (arguments, code, description) in [
-		(vec![], "NetStream.Publish.BadName", "Invalid publish arguments"),
+	for (name, arguments, code, description) in [
+		("play", vec![], "NetStream.Play.Failed", "Invalid play arguments"),
 		(
+			"play",
+			vec![Amf0Value::Null],
+			"NetStream.Play.Failed",
+			"Invalid play arguments",
+		),
+		(
+			"publish",
+			vec![],
+			"NetStream.Publish.BadName",
+			"Invalid publish arguments",
+		),
+		(
+			"publish",
 			vec![Amf0Value::Utf8String(TEST_STREAM_KEY.into())],
 			"NetStream.Publish.Failed",
 			"Invalid publish arguments",
 		),
 		(
+			"publish",
 			vec![Amf0Value::Null, Amf0Value::Null],
 			"NetStream.Publish.BadName",
 			"Invalid publish arguments",
 		),
 		(
+			"publish",
 			vec![
 				Amf0Value::Utf8String(TEST_STREAM_KEY.into()),
 				Amf0Value::Utf8String("unknown".into()),
@@ -75,7 +87,7 @@ fn invalid_publish_arguments_report_a_failure_code() {
 		),
 	] {
 		let message = RtmpMessage::Amf0Command {
-			command_name: "publish".into(),
+			command_name: name.into(),
 			transaction_id: 5.0,
 			command_object: Amf0Value::Null,
 			additional_arguments: arguments,
@@ -87,6 +99,20 @@ fn invalid_publish_arguments_report_a_failure_code() {
 		assert!(events.is_empty());
 		verify_is_error(&responses, 5.0, stream_id, code, description);
 	}
+}
+
+#[test]
+fn play_before_connect_reports_a_failure_code() {
+	let (mut deserializer, mut serializer, mut session) = common_basic_setup();
+	let (responses, events) = send_command("play", 7, &mut session, &mut serializer, &mut deserializer);
+	assert!(events.is_empty());
+	verify_is_error(
+		&responses,
+		5.0,
+		7,
+		"NetStream.Play.Failed",
+		"Can't play before connecting",
+	);
 }
 
 #[test]
@@ -1154,10 +1180,12 @@ fn can_accept_play_command_with_no_optional_parameters_to_requested_stream_key()
 			assert_eq!(sid, stream_id, "Unexpected user control stream id");
 		}
 
-		x => println!("Expected stream begin message, instead received: {:?}", x),
+		x => panic!("Expected stream begin message, instead received: {:?}", x),
 	}
 
-	verify_is_onstatus(&responses.remove(0).1, "status", "NetStream.Play.Start");
+	let (payload, start) = responses.remove(0);
+	assert_eq!(payload.message_stream_id, stream_id);
+	verify_is_onstatus(&start, "status", "NetStream.Play.Start");
 
 	match responses.remove(0) {
 		(_, RtmpMessage::Amf0Data { values }) => {
@@ -1984,11 +2012,11 @@ fn amf0_nesting_limit() {
 							assert!(
 								matches!(
 									result,
-									Err(ServerSessionError::MessageDeserializationError(
+									Err(ServerSessionError::Codec(CodecError::MessageDecode(
 										MessageDeserializationError::Amf0DeserializationError(
 											amf0::Amf0DeserializationError::MaxDepthExceeded
 										)
-									))
+									)))
 								),
 								"{case}: expected nesting error, got {result:?}"
 							);

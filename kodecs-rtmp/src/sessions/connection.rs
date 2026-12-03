@@ -1,7 +1,30 @@
 use crate::chunk_io::{ChunkDeserializationError, ChunkDeserializer, ChunkSerializationError, ChunkSerializer, Packet};
-use crate::messages::{MessagePayload, MessageSerializationError, RtmpMessage, UserControlEvent};
+use crate::messages::{
+	MessageDeserializationError, MessagePayload, MessageSerializationError, RtmpMessage, UserControlEvent,
+};
 use crate::time::RtmpTimestamp;
 use std::time::Duration;
+use thiserror::Error;
+
+/// A chunk or message codec failure in an RTMP session.
+#[derive(Debug, Error)]
+pub enum CodecError {
+	/// Decoding an incoming chunk failed.
+	#[error("An error occurred deserializing incoming data: {0}")]
+	ChunkDecode(#[from] ChunkDeserializationError),
+
+	/// Encoding an outgoing chunk failed.
+	#[error("An error occurred serializing outbound messages: {0}")]
+	ChunkEncode(#[from] ChunkSerializationError),
+
+	/// Decoding a message payload failed.
+	#[error("An error occurred while attempting to turn a message payload into an RTMP message: {0}")]
+	MessageDecode(#[from] MessageDeserializationError),
+
+	/// Encoding a message payload failed.
+	#[error("An error occurred while attempting to turn an RTMP message into a message payload: {0}")]
+	MessageEncode(#[from] MessageSerializationError),
+}
 
 #[derive(Default)]
 pub(super) struct Connection {
@@ -12,9 +35,8 @@ pub(super) struct Connection {
 	pub(super) bytes_received_at_last_ack: u64,
 }
 
-// Each session exposes the original message or chunk error to its caller.
 pub(super) trait Session {
-	type Error: From<MessageSerializationError> + From<ChunkSerializationError> + From<ChunkDeserializationError>;
+	type Error: From<CodecError>;
 	type Result;
 	fn connection(&mut self) -> &mut Connection;
 
@@ -29,7 +51,12 @@ pub(super) trait Session {
 		let timestamp = RtmpTimestamp::from_elapsed(elapsed);
 		let mut results = Vec::new();
 		self.connection().bytes_received += bytes.len() as u64;
-		while let Some(payload) = self.connection().deserializer.get_next_message(bytes)? {
+		while let Some(payload) = self
+			.connection()
+			.deserializer
+			.get_next_message(bytes)
+			.map_err(CodecError::from)?
+		{
 			results.extend(self.handle_message(payload, timestamp)?);
 			bytes = &[];
 		}
@@ -48,11 +75,14 @@ pub(super) trait Session {
 		force_uncompressed: bool,
 		can_be_dropped: bool,
 	) -> Result<Packet, Self::Error> {
-		let payload = message.into_message_payload(timestamp, stream_id)?;
+		let payload = message
+			.into_message_payload(timestamp, stream_id)
+			.map_err(CodecError::from)?;
 		Ok(self
 			.connection()
 			.serializer
-			.serialize(&payload, force_uncompressed, can_be_dropped)?)
+			.serialize(&payload, force_uncompressed, can_be_dropped)
+			.map_err(CodecError::from)?)
 	}
 
 	fn acknowledge(&mut self, timestamp: RtmpTimestamp) -> Result<Option<Packet>, Self::Error> {

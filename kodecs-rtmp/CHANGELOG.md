@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ClientSession::new` returns the session directly, and handshake packet generation
   returns bytes directly. Publishing uses `PublishMode` on both sides.
+- Both session error enums wrap chunk and message errors in a `Codec` variant.
+  Match its inner `sessions::CodecError` to identify the failing operation.
 - Removed unused events, error variants, and owned AMF0 getters. See [MIGRATE.md](MIGRATE.md).
 
 - Client and server sessions take caller-supplied elapsed time on methods that
@@ -42,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Malformed or premature play requests return `NetStream.Play.Failed` in `_error`.
 - Invalid publish requests return a failure code in `_error`. Invalid stream names use
   `NetStream.Publish.BadName`. Invalid modes and connection state use `NetStream.Publish.Failed`.
 

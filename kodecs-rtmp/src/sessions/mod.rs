@@ -25,6 +25,7 @@ pub use self::client::ClientSessionEvent;
 pub use self::client::ClientSessionResult;
 pub use self::client::ClientState;
 
+pub use self::connection::CodecError;
 pub use self::server::PlayStartValue;
 pub use self::server::PublishMode;
 pub use self::server::ServerSession;

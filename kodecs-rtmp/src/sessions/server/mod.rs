@@ -22,10 +22,10 @@ use crate::chunk_io::ChunkSerializer;
 use crate::chunk_io::Packet;
 use crate::messages::{Amf0Message, MessagePayload};
 use crate::messages::{PeerBandwidthLimitType, RtmpMessage, UserControlEvent};
-use crate::sessions::StreamMetadata;
 use crate::sessions::capabilities::{
 	FOURCC_CAN_DECODE, merge_fourcc_support, parse_caps_ex, parse_fourcc_info_map, parse_fourcc_list,
 };
+use crate::sessions::{CodecError, StreamMetadata};
 use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 use std::collections::HashMap;
@@ -75,7 +75,7 @@ impl Session for ServerSession {
 		payload: MessagePayload,
 		outbound_timestamp: RtmpTimestamp,
 	) -> Result<Vec<Self::Result>, Self::Error> {
-		if let Some(amf0) = payload.amf0()? {
+		if let Some(amf0) = payload.amf0().map_err(CodecError::from)? {
 			return Ok(match amf0 {
 				Amf0Message::Command {
 					name,
@@ -93,7 +93,7 @@ impl Session for ServerSession {
 				Amf0Message::Data(_) => self.handle_amf0_data(&payload),
 			});
 		}
-		let message = payload.to_rtmp_message()?;
+		let message = payload.to_rtmp_message().map_err(CodecError::from)?;
 
 		Ok(match message {
 			RtmpMessage::Abort { stream_id } => {
@@ -119,7 +119,10 @@ impl Session for ServerSession {
 			}),
 
 			RtmpMessage::SetChunkSize { size } => {
-				self.connection.deserializer.set_max_chunk_size(size as usize)?;
+				self.connection
+					.deserializer
+					.set_max_chunk_size(size as usize)
+					.map_err(CodecError::from)?;
 				Vec::new()
 			}
 
@@ -171,7 +174,8 @@ impl ServerSession {
 		let chunk_size_packet = session
 			.connection
 			.serializer
-			.set_max_chunk_size(config.chunk_size, timestamp)?;
+			.set_max_chunk_size(config.chunk_size, timestamp)
+			.map_err(CodecError::from)?;
 		results.push(ServerSessionResult::OutboundResponse(chunk_size_packet));
 
 		let window_ack_message = RtmpMessage::WindowAcknowledgement {
@@ -620,7 +624,7 @@ impl ServerSession {
 		let invalid_args = if publish {
 			("NetStream.Publish.BadName", "Invalid publish arguments")
 		} else {
-			("NetStream.Play.Start", "Invalid play arguments")
+			("NetStream.Play.Failed", "Invalid play arguments")
 		};
 		let error = |session: &mut Self, (code, description)| {
 			let packet = session.create_error_packet(code, description, transaction_id, stream_id, timestamp)?;
@@ -635,7 +639,7 @@ impl ServerSession {
 				if publish {
 					("NetStream.Publish.Failed", "Can't publish before connecting")
 				} else {
-					("NetStream.Play.Start", "Can't play before connecting")
+					("NetStream.Play.Failed", "Can't play before connecting")
 				},
 			);
 		};

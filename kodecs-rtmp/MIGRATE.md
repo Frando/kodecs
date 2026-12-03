@@ -106,6 +106,22 @@ request ID returns `ServerSessionError::InvalidRequestId`.
 | `Amf0SerializationError` | `BufferWriteError` |
 | `MessageSerializationError`, `ChunkSerializationError`, `ChunkDeserializationError` | `Io` |
 
+Both session errors now wrap chunk and message failures in `sessions::CodecError`.
+For example, change `ServerSessionError::MessageDeserializationError(e)` to
+`ServerSessionError::Codec(CodecError::MessageDecode(e))`. Use
+`ClientSessionError::Codec` for the same match on a client. The inner errors
+keep their original types.
+
+| Former session variant | Inner `CodecError` variant |
+| --- | --- |
+| `ChunkDeserializationError` | `ChunkDecode` |
+| `ChunkSerializationError` | `ChunkEncode` |
+| `MessageDeserializationError` | `MessageDecode` |
+| `MessageSerializationError` | `MessageEncode` |
+
+If you propagate a chunk or message error directly into a session error with
+`?`, convert it to the shared error first with `.map_err(CodecError::from)?`.
+
 Match owned `Amf0Value` variants directly to extract numbers, booleans,
 strings, and object properties. For received messages, `MessagePayload::amf0`
 returns borrowed values with the corresponding getters.

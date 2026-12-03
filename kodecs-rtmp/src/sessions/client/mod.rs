@@ -23,10 +23,10 @@ use crate::chunk_io::ChunkDeserializer;
 use crate::chunk_io::Packet;
 use crate::messages::{Amf0Message, MessagePayload};
 use crate::messages::{RtmpMessage, UserControlEvent};
-use crate::sessions::StreamMetadata;
 use crate::sessions::capabilities::{
 	FOURCC_CAN_DECODE, FOURCC_CAN_FORWARD, parse_caps_ex, parse_fourcc_info_map, parse_fourcc_list,
 };
+use crate::sessions::{CodecError, StreamMetadata};
 use crate::time::RtmpTimestamp;
 use bytes::Bytes;
 use std::collections::HashMap;
@@ -75,10 +75,10 @@ impl Session for ClientSession {
 		payload: MessagePayload,
 		outbound_timestamp: RtmpTimestamp,
 	) -> Result<Vec<Self::Result>, Self::Error> {
-		if let Some(amf0) = payload.amf0()? {
+		if let Some(amf0) = payload.amf0().map_err(CodecError::from)? {
 			return self.handle_amf0_message(amf0, payload.message_stream_id, outbound_timestamp);
 		}
-		let message = payload.to_rtmp_message()?;
+		let message = payload.to_rtmp_message().map_err(CodecError::from)?;
 		Ok(match message {
 			RtmpMessage::Acknowledgement { sequence_number } => self.handle_acknowledgement(sequence_number)?,
 
@@ -585,7 +585,8 @@ impl ClientSession {
 				let chunk_size_packet = self
 					.connection
 					.serializer
-					.set_max_chunk_size(self.config.chunk_size, RtmpTimestamp::new(0))?;
+					.set_max_chunk_size(self.config.chunk_size, RtmpTimestamp::new(0))
+					.map_err(CodecError::from)?;
 
 				Ok(vec![
 					ClientSessionResult::OutboundResponse(packet),
@@ -760,7 +761,10 @@ impl ClientSession {
 	}
 
 	fn handle_set_chunk_size(&mut self, size: u32) -> ClientResult {
-		self.connection.deserializer.set_max_chunk_size(size as usize)?;
+		self.connection
+			.deserializer
+			.set_max_chunk_size(size as usize)
+			.map_err(CodecError::from)?;
 		Ok(Vec::new())
 	}
 
