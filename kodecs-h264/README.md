@@ -17,6 +17,9 @@ The parser reports malformed syntax as an `Error`. The
 exercises parsing and checks round trips for SPS, PPS, and the slice header
 types the writer supports.
 
-The parser and writer started as
+The progressive parser in `syntax` is available alongside these APIs.
+[Migration notes](MIGRATE.md) describe its framing, fields, and bit reader.
+
+The crate-root parser and writer started as
 [discord/cros-codecs](https://github.com/discord/cros-codecs), a fork of
 ChromiumOS's cros-codecs, and keep its [BSD-3-Clause license](LICENSE).

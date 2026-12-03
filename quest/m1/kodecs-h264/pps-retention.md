@@ -41,10 +41,6 @@ before `relicense.md` deletes it).
   `a_failed_parameter_set_replaces_its_id`, and
   `a_unit_of_another_type_replaces_nothing`.
 
-## Required
-
-- [Parsers](/quest/m1/kodecs-h264/parsers.md) - lands `kodecs-h264::syntax::Parser`
-
 ## Closes
 
 - [#66](https://github.com/moq-dev/kodecs/issues/66)

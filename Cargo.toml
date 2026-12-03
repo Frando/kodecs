@@ -9,6 +9,7 @@ members = [
     "kodecs-opus-harness",
     "kodecs-rtmp",
     "kodecs-v4l",
+    "kodecs-vaapi",
 ]
 resolver = "3"
 
@@ -25,7 +26,7 @@ allow_attributes_without_reason = "warn"
 
 [workspace.lints.rust]
 # cargo-fuzz builds with `--cfg fuzzing`.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(verus_keep_ghost)"] }
 
 # kodecs-opus-harness decodes minutes of RFC 8251 test vectors through kodecs-opus's
 # transpiled C, which runs tens of times slower unoptimized.
