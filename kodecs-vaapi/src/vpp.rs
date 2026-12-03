@@ -19,8 +19,8 @@
 //!   `Y_TILED` (`0x100000000000002`), which Mesa does not list.
 //!
 //! ```no_run
-//! # fn example(buffer: moq_vaapi::dmabuf::DmaBuf) -> anyhow::Result<()> {
-//! use moq_vaapi::vpp::Processor;
+//! # fn example(buffer: kodecs_vaapi::dmabuf::DmaBuf) -> anyhow::Result<()> {
+//! use kodecs_vaapi::vpp::Processor;
 //!
 //! let processor = Processor::new("/dev/dri/renderD128")?;
 //! let retiled = processor.retile(buffer)?;
@@ -423,15 +423,10 @@ mod tests {
 	/// modifier the driver picks is hardware policy, so it is printed rather
 	/// than asserted.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn retile_round_trip() {
-		let Some(display) = Display::open() else {
-			eprintln!("skipping: no VA-API display");
-			return;
-		};
-		let Ok(processor) = Processor::with_display(display) else {
-			eprintln!("skipping: device has no video post-processing entrypoint");
-			return;
-		};
+		let display = Display::open().expect("no VA-API display");
+		let processor = Processor::with_display(display).expect("device has no video post-processing entrypoint");
 
 		// A decode-hinted surface, which is the allocation whose tiling is the
 		// problem a re-tile exists for.
@@ -539,15 +534,10 @@ mod tests {
 	/// A surface scaled by the processor exports and reads back at its new
 	/// size, with the picture scaled rather than cropped.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn a_scaled_surface_reads_back_at_its_new_size() {
-		let Some(display) = Display::open() else {
-			eprintln!("skipping: no VA-API display");
-			return;
-		};
-		let Ok(processor) = Processor::with_display(display) else {
-			eprintln!("skipping: device has no video post-processing entrypoint");
-			return;
-		};
+		let display = Display::open().expect("no VA-API display");
+		let processor = Processor::with_display(display).expect("device has no video post-processing entrypoint");
 
 		let source = split_surface(&processor, (640, 480), [40, 200]);
 		let exported = processor
@@ -562,15 +552,10 @@ mod tests {
 	/// A resize writes into the surface of an output that was let go, never
 	/// into one still held, and keeps at most one free surface per size.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn a_released_output_is_written_into_again() {
-		let Some(display) = Display::open() else {
-			eprintln!("skipping: no VA-API display");
-			return;
-		};
-		let Ok(processor) = Processor::with_display(display) else {
-			eprintln!("skipping: device has no video post-processing entrypoint");
-			return;
-		};
+		let display = Display::open().expect("no VA-API display");
+		let processor = Processor::with_display(display).expect("device has no video post-processing entrypoint");
 		let dark_left = split_surface(&processor, (640, 480), [40, 200]);
 		let dark_right = split_surface(&processor, (640, 480), [200, 40]);
 		let size = (320, 240);

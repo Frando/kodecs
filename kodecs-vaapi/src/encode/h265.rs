@@ -859,7 +859,16 @@ mod tests {
 	/// The coded size rounds up to whole minimum coding blocks, and the SPS crops it back.
 	#[test]
 	fn the_coded_size_is_whole_coding_blocks() {
-		let config = Config::new(852, 478, 30, 1_000_000, std::num::NonZeroU32::new(30).unwrap());
+		let config = Config {
+			codec: crate::Codec::H265,
+			width: 852,
+			height: 478,
+			framerate: 30,
+			bitrate: 1_000_000,
+			gop: std::num::NonZeroU32::new(30).unwrap(),
+			color: crate::Color::infer(478),
+			device: None,
+		};
 		let stream = Stream::with_tools(Tools::FALLBACK, (1, 1), &config).unwrap();
 		assert_eq!(stream.coded(), (864, 480));
 		let tools = Tools {

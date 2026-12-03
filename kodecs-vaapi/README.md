@@ -1,4 +1,4 @@
-# moq-vaapi
+# kodecs-vaapi
 
 > **⚠️ AI GENERATED.** This crate was written by an AI agent (Claude), using the
 > repositories below as references. How closely individual files track upstream
@@ -33,8 +33,8 @@ It lived in [moq-dev/vaapi](https://github.com/moq-dev/vaapi) through 0.2.1.
   formats go through the same video processor call untested.
   Checked on Intel Meteor Lake (iHD 26.1.5) by decoding with ffmpeg: luma
   above 35 dB PSNR against the source, and RGB converted to BT.601 and BT.709
-  to within a few code values. These run as tests, for both codecs, wherever
-  ffmpeg and a VA-API device are both present. Both codecs pass them on Intel
+  to within a few code values. Run these tests for both codecs with
+  `cargo test -p kodecs-vaapi --lib -- --ignored` on a VA-API host with FFmpeg. Both codecs pass them on Intel
   Arrow Lake (iHD 26.3.5) and AMD Radeon RX 9070 (radeonsi, Mesa 26.2.5),
   where the stream also holds within a quarter of its bitrate from 2 Mbps down
   to 250 kbps.

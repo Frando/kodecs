@@ -116,22 +116,6 @@ pub struct Config {
 	pub color: Color,
 }
 
-impl Config {
-	/// Returns an H.264 configuration; set [`codec`](Self::codec) for another format.
-	pub fn new(width: u32, height: u32, framerate: u32, bitrate: u32, gop: NonZeroU32) -> Self {
-		Self {
-			codec: Codec::H264,
-			width,
-			height,
-			framerate,
-			bitrate,
-			gop,
-			device: None,
-			color: Color::infer(height),
-		}
-	}
-}
-
 /// The rate control mode that holds a stream to [`Config::bitrate`], picked at
 /// open for the driver.
 ///
@@ -1143,20 +1127,18 @@ mod tests {
 	fn config(codec: Codec) -> Config {
 		Config {
 			codec,
-			..Config::new(WIDTH, HEIGHT, 30, 2_000_000, NonZeroU32::new(30).unwrap())
+			width: WIDTH,
+			height: HEIGHT,
+			framerate: 30,
+			bitrate: 2_000_000,
+			gop: NonZeroU32::new(30).unwrap(),
+			device: None,
+			color: Color::infer(HEIGHT),
 		}
 	}
 
-	/// Opens an encoder, or `None` to skip on a machine without VA-API encode of its codec.
-	fn encoder(config: Config) -> Option<Encoder> {
-		let codec = config.codec;
-		match Encoder::new(config) {
-			Ok(encoder) => Some(encoder),
-			Err(err) => {
-				eprintln!("skipping: no VA-API {codec:?} encoder: {err:#}");
-				None
-			}
-		}
+	fn encoder(config: Config) -> Encoder {
+		Encoder::new(config).expect("open the VA-API encoder")
 	}
 
 	/// The NAL unit types that open an IDR access unit: the IDR slice, then the parameter sets it carries.
@@ -1199,12 +1181,15 @@ mod tests {
 			Codec::H264 => "264",
 			Codec::H265 => "265",
 		};
-		std::env::temp_dir().join(format!("moq-vaapi-{label}-{}-{index}.{extension}", std::process::id()))
+		std::env::temp_dir().join(format!(
+			"kodecs-vaapi-{label}-{}-{index}.{extension}",
+			std::process::id()
+		))
 	}
 
 	/// Decodes an Annex-B stream with ffmpeg's software decoder into NV12
-	/// pictures, or `None` to skip without ffmpeg.
-	fn ffmpeg_decode(codec: Codec, stream: &[u8], name: &str) -> Option<Vec<u8>> {
+	/// pictures.
+	fn ffmpeg_decode(codec: Codec, stream: &[u8], name: &str) -> Vec<u8> {
 		// ffmpeg reads the elementary stream from a file rather than a pipe, so
 		// the test never has to drain its output while still writing its input.
 		let path = temp_path(codec, name);
@@ -1215,14 +1200,13 @@ mod tests {
 			.args(["-pix_fmt", "nv12", "-f", "rawvideo", "-"])
 			.output();
 		let _ = std::fs::remove_file(&path);
-		match output {
-			Ok(output) if output.status.success() => Some(output.stdout),
-			Ok(output) => panic!("ffmpeg refused the stream: {}", String::from_utf8_lossy(&output.stderr)),
-			Err(_) => {
-				eprintln!("skipping: no ffmpeg");
-				None
-			}
-		}
+		let output = output.expect("run ffmpeg");
+		assert!(
+			output.status.success(),
+			"ffmpeg refused the stream: {}",
+			String::from_utf8_lossy(&output.stderr)
+		);
+		output.stdout
 	}
 
 	/// Asks ffprobe for the stream's `color_range,color_space`.
@@ -1348,11 +1332,10 @@ mod tests {
 	/// With no node named, the encoder opens one that encodes its codec and
 	/// records which. A named node is used or refused, never swapped for another.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn the_render_node_is_found_or_named() {
 		for codec in CODECS {
-			let Some(encoder) = encoder(config(codec)) else {
-				continue;
-			};
+			let encoder = encoder(config(codec));
 			let device = encoder.config().device.clone().expect("the picked node is recorded");
 			let display = Display::open_drm_display(&device).expect("reopen the picked node");
 			probe(&display, codec).expect("the picked node encodes the codec");
@@ -1371,16 +1354,15 @@ mod tests {
 	/// CPU NV12 in, a stream out that an independent decoder reads back as the
 	/// same pictures, at a size that is whole coding blocks and at one that is not.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn nv12_round_trips_through_a_software_decoder() {
 		for codec in CODECS {
 			for (width, height) in [(WIDTH, HEIGHT), (852, 478)] {
-				let Some(mut encoder) = encoder(Config {
+				let mut encoder = encoder(Config {
 					width,
 					height,
 					..config(codec)
-				}) else {
-					continue;
-				};
+				});
 				let mut stream = Vec::new();
 				let mut frames = Vec::new();
 				for step in 0..10 {
@@ -1388,9 +1370,7 @@ mod tests {
 					stream.extend(encoder.encode_nv12(&frame, false).expect("encode"));
 					frames.push(frame);
 				}
-				let Some(decoded) = ffmpeg_decode(codec, &stream, "nv12") else {
-					return;
-				};
+				let decoded = ffmpeg_decode(codec, &stream, "nv12");
 				let len = frames[0].len();
 				assert_eq!(
 					decoded.len(),
@@ -1410,19 +1390,15 @@ mod tests {
 
 	/// The SPS names the color space the encoder was configured with.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn the_stream_is_labelled_with_its_color_space() {
 		for codec in CODECS {
 			for (color, expected) in [(Color::BT601, "tv,smpte170m"), (Color::BT709, "tv,bt709")] {
-				let Some(mut encoder) = encoder(Config { color, ..config(codec) }) else {
-					break;
-				};
+				let mut encoder = encoder(Config { color, ..config(codec) });
 				let unit = encoder
 					.encode_nv12(&nv12_frame(WIDTH, HEIGHT, 0), true)
 					.expect("encode");
-				let Some(found) = ffprobe_color(codec, &unit) else {
-					eprintln!("skipping: no ffprobe");
-					return;
-				};
+				let found = ffprobe_color(codec, &unit).expect("run the FFmpeg tools");
 				assert_eq!(found, expected, "{codec:?}");
 			}
 		}
@@ -1455,9 +1431,13 @@ mod tests {
 	#[test]
 	fn an_odd_or_empty_size_is_refused() {
 		for (width, height) in [(641, 480), (640, 479), (0, 480), (640, 0)] {
-			let err = Encoder::new(Config::new(width, height, 30, 1_000_000, NonZeroU32::MIN))
-				.err()
-				.expect("refused");
+			let err = Encoder::new(Config {
+				width,
+				height,
+				..config(Codec::H264)
+			})
+			.err()
+			.expect("refused");
 			assert!(err.to_string().contains("even"), "{width}x{height}: {err:#}");
 		}
 	}
@@ -1465,11 +1445,9 @@ mod tests {
 	/// The write-only upload puts exactly the frame's pixels into the surface,
 	/// as a `vaGetImage` read-back of it sees them.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn an_upload_reads_back_as_the_same_pixels() {
-		let Some(display) = Display::open() else {
-			eprintln!("skipping: no VA-API display");
-			return;
-		};
+		let display = Display::open().expect("no VA-API display");
 		for (width, height) in [(WIDTH, HEIGHT), (852, 478)] {
 			let frame = nv12_frame(width, height, 3);
 			let mut surface = blank_surface(&display, VA_FOURCC_NV12, VA_RT_FORMAT_YUV420, (width, height));
@@ -1492,14 +1470,13 @@ mod tests {
 
 	/// An IDR opens every group, and only there, carrying the parameter sets.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn keyframes_follow_the_group_length() {
 		for codec in CODECS {
-			let Some(mut encoder) = encoder(Config {
+			let mut encoder = encoder(Config {
 				gop: NonZeroU32::new(10).unwrap(),
 				..config(codec)
-			}) else {
-				continue;
-			};
+			});
 			let (idr_type, parameter_sets) = idr_types(codec);
 			for step in 0..25 {
 				let unit = encoder
@@ -1542,14 +1519,10 @@ mod tests {
 	/// A buffer the driver refuses leaves the encoder usable, so the caller's
 	/// CPU fallback can encode the same frame.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn a_refused_import_leaves_the_encoder_usable() {
-		let Some(mut encoder) = encoder(config(Codec::H264)) else {
-			return;
-		};
-		let Some(display) = Display::open() else {
-			eprintln!("skipping: no VA-API display");
-			return;
-		};
+		let mut encoder = encoder(config(Codec::H264));
+		let display = Display::open().expect("no VA-API display");
 		// A format with no mapping, and a real buffer under a modifier no driver has.
 		let unmapped = DmaBuf {
 			drm_format: u32::from_le_bytes(*b"ZZZZ"),
@@ -1565,9 +1538,7 @@ mod tests {
 		let unit = encoder
 			.encode_nv12(&nv12_frame(WIDTH, HEIGHT, 0), true)
 			.expect("the CPU path still encodes");
-		let Some(decoded) = ffmpeg_decode(Codec::H264, &unit, "refused") else {
-			return;
-		};
+		let decoded = ffmpeg_decode(Codec::H264, &unit, "refused");
 		let psnr = luma_psnr(&nv12_frame(WIDTH, HEIGHT, 0), &decoded, WIDTH, HEIGHT);
 		assert!(psnr > 35.0, "decoded at {psnr:.1} dB");
 	}
@@ -1577,24 +1548,21 @@ mod tests {
 	/// the padded input surface. That is 1080 rows for H.264, which reads 1088,
 	/// and 1076 for H.265, whose minimum coding blocks are 8 or 16 rows.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn a_buffer_short_of_whole_coding_blocks_is_blitted() {
 		for (codec, (width, height)) in [(Codec::H264, (1920, 1080)), (Codec::H265, (1920, 1076))] {
-			let Some(mut encoder) = encoder(Config {
-				codec,
-				..Config::new(width, height, 30, 4_000_000, NonZeroU32::new(30).unwrap())
-			}) else {
-				continue;
-			};
-			let Some(display) = Display::open() else {
-				eprintln!("skipping: no VA-API display");
-				return;
-			};
+			let mut encoder = encoder(Config {
+				width,
+				height,
+				bitrate: 4_000_000,
+				color: Color::infer(height),
+				..config(codec)
+			});
+			let display = Display::open().expect("no VA-API display");
 			let unit = encoder
 				.encode_dmabuf(nv12_dmabuf(&display, (width, height), 0), true)
 				.expect("encode the DMA-BUF");
-			let Some(decoded) = ffmpeg_decode(codec, &unit, "short") else {
-				return;
-			};
+			let decoded = ffmpeg_decode(codec, &unit, "short");
 			let frame = nv12_frame(width, height, 0);
 			assert_eq!(decoded.len(), frame.len(), "{codec:?} decoded at another size");
 			let psnr = luma_psnr(&frame, &decoded, width, height);
@@ -1605,6 +1573,7 @@ mod tests {
 	/// A YUV buffer labelled with another color space is converted into the
 	/// stream's, not relabelled.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn a_yuv_dmabuf_in_another_space_is_converted() {
 		for codec in CODECS {
 			yuv_dmabuf_in_another_space_is_converted(codec);
@@ -1612,16 +1581,11 @@ mod tests {
 	}
 
 	fn yuv_dmabuf_in_another_space_is_converted(codec: Codec) {
-		let Some(mut encoder) = encoder(Config {
+		let mut encoder = encoder(Config {
 			color: Color::BT601,
 			..config(codec)
-		}) else {
-			return;
-		};
-		let Some(display) = Display::open() else {
-			eprintln!("skipping: no VA-API display");
-			return;
-		};
+		});
+		let display = Display::open().expect("no VA-API display");
 		// Flat red, written in BT.709.
 		let [y, u, v] = limited([255, 0, 0], Color::BT709).map(|value| value.round() as u8);
 		let surface = surface_with(
@@ -1647,9 +1611,7 @@ mod tests {
 			..DmaBuf::from_prime(surface.export_prime().expect("export")).expect("one object")
 		};
 		let unit = encoder.encode_dmabuf(buffer, true).expect("encode");
-		let Some(decoded) = ffmpeg_decode(codec, &unit, "yuv-color") else {
-			return;
-		};
+		let decoded = ffmpeg_decode(codec, &unit, "yuv-color");
 
 		let (w, h) = (WIDTH as usize, HEIGHT as usize);
 		let (luma, chroma) = decoded.split_at(w * h);
@@ -1669,23 +1631,17 @@ mod tests {
 
 	/// An NV12 DMA-BUF at the encoder's size is encoded from the producer's memory.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn an_nv12_dmabuf_encodes_in_place() {
 		for codec in CODECS {
-			let Some(mut encoder) = encoder(config(codec)) else {
-				continue;
-			};
-			let Some(display) = Display::open() else {
-				eprintln!("skipping: no VA-API display");
-				return;
-			};
+			let mut encoder = encoder(config(codec));
+			let display = Display::open().expect("no VA-API display");
 			let mut stream = Vec::new();
 			for step in 0..5 {
 				let buffer = nv12_dmabuf(&display, (WIDTH, HEIGHT), step);
 				stream.extend(encoder.encode_dmabuf(buffer, false).expect("encode the DMA-BUF"));
 			}
-			let Some(decoded) = ffmpeg_decode(codec, &stream, "dmabuf") else {
-				return;
-			};
+			let decoded = ffmpeg_decode(codec, &stream, "dmabuf");
 			let len = nv12_frame(WIDTH, HEIGHT, 0).len();
 			assert_eq!(decoded.len(), 5 * len, "{codec:?}");
 			for step in 0..5 {
@@ -1702,6 +1658,7 @@ mod tests {
 
 	/// An NV12 DMA-BUF at another size is scaled to the encoder's on the GPU.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn a_dmabuf_at_another_size_is_scaled() {
 		for codec in CODECS {
 			dmabuf_at_another_size_is_scaled(codec);
@@ -1709,21 +1666,14 @@ mod tests {
 	}
 
 	fn dmabuf_at_another_size_is_scaled(codec: Codec) {
-		let Some(mut encoder) = encoder(config(codec)) else {
-			return;
-		};
-		let Some(display) = Display::open() else {
-			eprintln!("skipping: no VA-API display");
-			return;
-		};
+		let mut encoder = encoder(config(codec));
+		let display = Display::open().expect("no VA-API display");
 		let mut stream = Vec::new();
 		for step in 0..3 {
 			let buffer = nv12_dmabuf(&display, (WIDTH * 2, HEIGHT * 2), step);
 			stream.extend(encoder.encode_dmabuf(buffer, false).expect("encode the DMA-BUF"));
 		}
-		let Some(decoded) = ffmpeg_decode(codec, &stream, "scaled") else {
-			return;
-		};
+		let decoded = ffmpeg_decode(codec, &stream, "scaled");
 		let len = nv12_frame(WIDTH, HEIGHT, 0).len();
 		assert_eq!(decoded.len(), 3 * len, "{codec:?}: the output is at the encoder's size");
 		// Compare against the source scaled on the CPU by point sampling, which
@@ -1744,6 +1694,7 @@ mod tests {
 
 	/// A packed RGB DMA-BUF is converted on the GPU into the configured color space.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn an_rgb_dmabuf_is_converted_to_the_configured_space() {
 		// Four flat quadrants, so the check reads colors rather than edges.
 		const QUADRANTS: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
@@ -1751,13 +1702,8 @@ mod tests {
 			.into_iter()
 			.flat_map(|codec| [(codec, Color::BT601), (codec, Color::BT709)])
 		{
-			let Some(mut encoder) = encoder(Config { color, ..config(codec) }) else {
-				continue;
-			};
-			let Some(display) = Display::open() else {
-				eprintln!("skipping: no VA-API display");
-				return;
-			};
+			let mut encoder = encoder(Config { color, ..config(codec) });
+			let display = Display::open().expect("no VA-API display");
 			let surface = surface_with(
 				&display,
 				VA_FOURCC_BGRX,
@@ -1780,9 +1726,7 @@ mod tests {
 			let buffer = DmaBuf::from_prime(exported).expect("one object");
 			assert_eq!(buffer.drm_format, crate::dmabuf::drm::XRGB8888);
 			let unit = encoder.encode_dmabuf(buffer, false).expect("encode the RGB DMA-BUF");
-			let Some(decoded) = ffmpeg_decode(codec, &unit, "rgb") else {
-				return;
-			};
+			let decoded = ffmpeg_decode(codec, &unit, "rgb");
 
 			let (w, h) = (WIDTH as usize, HEIGHT as usize);
 			let (luma, chroma) = decoded.split_at(w * h);
@@ -1842,6 +1786,7 @@ mod tests {
 	/// Lowering the bitrate mid-stream shrinks the pictures without an IDR, and
 	/// the rate controller holds the stream near each target.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn a_bitrate_change_takes_effect_without_a_keyframe() {
 		for codec in CODECS {
 			bitrate_change_takes_effect_without_a_keyframe(codec);
@@ -1849,12 +1794,10 @@ mod tests {
 	}
 
 	fn bitrate_change_takes_effect_without_a_keyframe(codec: Codec) {
-		let Some(mut encoder) = encoder(Config {
-			codec,
-			..Config::new(WIDTH, HEIGHT, 30, 2_000_000, NonZeroU32::new(1_000).unwrap())
-		}) else {
-			return;
-		};
+		let mut encoder = encoder(Config {
+			gop: NonZeroU32::new(1_000).unwrap(),
+			..config(codec)
+		});
 		let (idr_type, _) = idr_types(codec);
 		// A zone plate whose phase moves every picture: detail motion
 		// compensation cannot predict, so 2 Mbps is spent, yet the drivers

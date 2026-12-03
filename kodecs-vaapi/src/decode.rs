@@ -234,7 +234,7 @@ impl std::fmt::Debug for Frame {
 /// # Examples
 ///
 /// ```no_run
-/// use moq_vaapi::decode::{Config, Decoder};
+/// use kodecs_vaapi::decode::{Config, Decoder};
 ///
 /// # fn main() -> anyhow::Result<()> {
 /// # let access_units: Vec<Vec<u8>> = Vec::new();
@@ -2034,7 +2034,16 @@ mod tests {
 	/// Encoder settings shared by the tests that need a stream rather than a
 	/// particular picture.
 	fn encoder_config(width: u32, height: u32) -> crate::encode::Config {
-		crate::encode::Config::new(width, height, 30, 2_000_000, std::num::NonZeroU32::new(30).unwrap())
+		crate::encode::Config {
+			codec: crate::Codec::H264,
+			width,
+			height,
+			framerate: 30,
+			bitrate: 2_000_000,
+			gop: std::num::NonZeroU32::new(30).unwrap(),
+			color: crate::Color::infer(height),
+			device: None,
+		}
 	}
 
 	/// A gray field with a moving block, so a picture that decoded into the
@@ -2060,16 +2069,11 @@ mod tests {
 	/// the same allocation is the bug. The modifier itself is hardware policy,
 	/// so it is printed rather than asserted.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn exported_pictures_do_not_share_a_surface() {
 		let (width, height) = (320u32, 240u32);
-		let Ok(mut encoder) = crate::encode::Encoder::new(encoder_config(width, height)) else {
-			eprintln!("skipping: no VA-API H.264 encoder");
-			return;
-		};
-		let Ok(mut decoder) = Decoder::new(Config::new()) else {
-			eprintln!("skipping: no VA-API H.264 decoder");
-			return;
-		};
+		let mut encoder = crate::encode::Encoder::new(encoder_config(width, height)).expect("no VA-API H.264 encoder");
+		let mut decoder = Decoder::new(Config::new()).expect("no VA-API H.264 decoder");
 
 		let mut exported = Vec::new();
 		for step in 0..8 {
@@ -2113,10 +2117,10 @@ mod tests {
 	/// With no node named, the decoder opens one that decodes H.264. A named
 	/// node is used or refused, never swapped for another.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn the_render_node_is_found_or_named() {
 		if let Err(err) = Decoder::new(Config::new()) {
-			eprintln!("skipping: no VA-API H.264 decoder: {err:#}");
-			return;
+			panic!("no VA-API H.264 decoder: {err:#}");
 		}
 		let named = Config {
 			device: Some(PathBuf::from("/dev/null")),
@@ -2135,17 +2139,12 @@ mod tests {
 	/// The first assertion keeps the test honest, since a decoder that held
 	/// nothing back would satisfy the rest without a flush ever running.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn flush_returns_the_pictures_the_dpb_still_holds() {
 		const PICTURES: usize = 10;
 
-		let Some(stream) = software_encode(Codec::H264, (320, 240), PICTURES, true) else {
-			eprintln!("skipping: no ffmpeg that encodes H.264");
-			return;
-		};
-		let Ok(mut decoder) = Decoder::new(Config::new()) else {
-			eprintln!("skipping: no VA-API H.264 decoder");
-			return;
-		};
+		let stream = software_encode(Codec::H264, (320, 240), PICTURES, true).expect("no ffmpeg that encodes H.264");
+		let mut decoder = Decoder::new(Config::new()).expect("no VA-API H.264 decoder");
 
 		let mut streamed = Vec::new();
 		for (index, unit) in split_access_units(Codec::H264, &stream).iter().enumerate() {
@@ -2183,6 +2182,7 @@ mod tests {
 	/// crate's encoder writes `max_num_reorder_frames` 0 in its VUI, and libx264
 	/// without B-frames derives the order count from `frame_num` (type 2).
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn h264_without_reordering_comes_out_as_it_decodes() {
 		const PICTURES: usize = 10;
 		let (width, height) = (320u32, 240u32);
@@ -2199,18 +2199,15 @@ mod tests {
 					.collect::<Vec<_>>();
 				streams.push(("VA-API", units));
 			}
-			Err(_) => eprintln!("skipping this crate's encoder: no VA-API H.264 encoder"),
+			Err(err) => panic!("open VA-API H.264 encoder: {err:#}"),
 		}
 		match software_encode(Codec::H264, (width, height), PICTURES, false) {
 			Some(stream) => streams.push(("libx264", split_access_units(Codec::H264, &stream))),
-			None => eprintln!("skipping libx264: no ffmpeg that encodes H.264"),
+			None => panic!("FFmpeg with libx264 is required"),
 		}
 
 		for (encoder, units) in streams {
-			let Ok(mut decoder) = Decoder::new(Config::new()) else {
-				eprintln!("skipping: no VA-API H.264 decoder");
-				return;
-			};
+			let mut decoder = Decoder::new(Config::new()).expect("no VA-API H.264 decoder");
 			for (index, unit) in units.iter().enumerate() {
 				let decoded = decoder.decode(unit, index as u64).expect("decode an access unit");
 				let timestamps: Vec<u64> = decoded.iter().map(|picture| picture.timestamp).collect();
@@ -2281,17 +2278,12 @@ mod tests {
 	/// in, the way a renderer that draws a picture and moves on behaves. Without
 	/// recycling this allocated one surface per picture.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn a_dropped_export_is_decoded_into_again() {
 		const PICTURES: u32 = 60;
 		let (width, height) = (320u32, 240u32);
-		let Ok(mut encoder) = crate::encode::Encoder::new(encoder_config(width, height)) else {
-			eprintln!("skipping: no VA-API H.264 encoder");
-			return;
-		};
-		let Ok(mut exporting) = Decoder::new(Config::new()) else {
-			eprintln!("skipping: no VA-API H.264 decoder");
-			return;
-		};
+		let mut encoder = crate::encode::Encoder::new(encoder_config(width, height)).expect("no VA-API H.264 encoder");
+		let mut exporting = Decoder::new(Config::new()).expect("no VA-API H.264 decoder");
 		let mut downloading = Decoder::new(Config::new()).expect("a second decoder");
 
 		let mut compared = 0;
@@ -2325,17 +2317,12 @@ mod tests {
 	/// A consumer that holds many pictures and then lets them all go leaves at
 	/// most the pool's capacity behind, and the next pictures reuse those.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn the_pool_keeps_a_bounded_number_of_free_surfaces() {
 		const HELD: u32 = 40;
 		let (width, height) = (320u32, 240u32);
-		let Ok(mut encoder) = crate::encode::Encoder::new(encoder_config(width, height)) else {
-			eprintln!("skipping: no VA-API H.264 encoder");
-			return;
-		};
-		let Ok(mut decoder) = Decoder::new(Config::new()) else {
-			eprintln!("skipping: no VA-API H.264 decoder");
-			return;
-		};
+		let mut encoder = crate::encode::Encoder::new(encoder_config(width, height)).expect("no VA-API H.264 encoder");
+		let mut decoder = Decoder::new(Config::new()).expect("no VA-API H.264 decoder");
 
 		let mut step = 0;
 		let mut decode = |decoder: &mut Decoder| {
@@ -2396,16 +2383,11 @@ mod tests {
 	/// decoders, so both sides see the same pictures in the same order and the
 	/// comparison is exact rather than approximate.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn an_exported_picture_downloads_to_the_same_pixels() {
 		let (width, height) = (320u32, 240u32);
-		let Ok(mut encoder) = crate::encode::Encoder::new(encoder_config(width, height)) else {
-			eprintln!("skipping: no VA-API H.264 encoder");
-			return;
-		};
-		let Ok(mut exporting) = Decoder::new(Config::new()) else {
-			eprintln!("skipping: no VA-API H.264 decoder");
-			return;
-		};
+		let mut encoder = crate::encode::Encoder::new(encoder_config(width, height)).expect("no VA-API H.264 encoder");
+		let mut exporting = Decoder::new(Config::new()).expect("no VA-API H.264 decoder");
 		let mut downloading = Decoder::new(Config::new()).expect("a second decoder");
 
 		let mut exported = Vec::new();
@@ -2446,17 +2428,16 @@ mod tests {
 	/// reference means the reference lists, the picture order counts, and the
 	/// DPB bumping are all right, not just the surfaces. The second size crops
 	/// on the right and bottom. Half the pictures are taken as descriptors and
-	/// downloaded after, so both ways out are checked. Skips without ffmpeg,
-	/// its encoder, or a device.
+	/// downloaded after, so both ways out are checked.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn decoded_pictures_match_a_software_decoder() {
 		const PICTURES: usize = 30;
 
 		for codec in [Codec::H264, Codec::H265] {
 			for (width, height) in [(320u32, 240u32), (852, 478)] {
 				let Some(stream) = software_encode(codec, (width, height), PICTURES, true) else {
-					eprintln!("skipping: no ffmpeg that encodes {codec:?}");
-					continue;
+					panic!("no ffmpeg that encodes {codec:?}");
 				};
 				let reference = software_decode(codec, &stream);
 
@@ -2468,8 +2449,7 @@ mod tests {
 				);
 
 				let Ok(mut decoder) = Decoder::new(Config { codec, ..Config::new() }) else {
-					eprintln!("skipping: no VA-API {codec:?} decoder");
-					continue;
+					panic!("no VA-API {codec:?} decoder");
 				};
 
 				let units = split_access_units(codec, &stream);
@@ -2516,20 +2496,16 @@ mod tests {
 	/// bumps by the SPS's reorder limit, which is zero, rather than holding
 	/// pictures until the DPB fills the way H.264's C.4.5.3 does.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn h265_without_reordering_comes_out_as_it_decodes() {
 		const PICTURES: usize = 10;
 
-		let Some(stream) = software_encode(Codec::H265, (320, 240), PICTURES, false) else {
-			eprintln!("skipping: no ffmpeg that encodes H.265");
-			return;
-		};
-		let Ok(mut decoder) = Decoder::new(Config {
+		let stream = software_encode(Codec::H265, (320, 240), PICTURES, false).expect("no ffmpeg that encodes H.265");
+		let mut decoder = Decoder::new(Config {
 			codec: Codec::H265,
 			..Config::new()
-		}) else {
-			eprintln!("skipping: no VA-API H.265 decoder");
-			return;
-		};
+		})
+		.expect("no VA-API H.265 decoder");
 
 		for (index, unit) in split_access_units(Codec::H265, &stream).iter().enumerate() {
 			let decoded = decoder.decode(unit, index as u64).expect("decode an access unit");
@@ -2543,21 +2519,17 @@ mod tests {
 	/// an entry point per CTB row: 33 at 64-pixel CTBs, past what a fixed array
 	/// of 32 held.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn a_4k_h265_wavefront_stream_decodes() {
 		const PICTURES: usize = 2;
 		let size = (3840, 2160);
 
-		let Some(stream) = software_encode(Codec::H265, size, PICTURES, false) else {
-			eprintln!("skipping: no ffmpeg that encodes H.265");
-			return;
-		};
-		let Ok(mut decoder) = Decoder::new(Config {
+		let stream = software_encode(Codec::H265, size, PICTURES, false).expect("no ffmpeg that encodes H.265");
+		let mut decoder = Decoder::new(Config {
 			codec: Codec::H265,
 			..Config::new()
-		}) else {
-			eprintln!("skipping: no VA-API H.265 decoder");
-			return;
-		};
+		})
+		.expect("no VA-API H.265 decoder");
 
 		let mut decoded = Vec::new();
 		for (index, unit) in split_access_units(Codec::H265, &stream).iter().enumerate() {
@@ -2571,25 +2543,22 @@ mod tests {
 	/// A second H.265 sequence at another size decodes at that size, and the
 	/// first sequence's tail comes out ahead of it.
 	#[test]
+	#[ignore = "requires a VA-API render node and FFmpeg"]
 	fn a_new_h265_sequence_decodes_at_its_own_size() {
 		const PER_SEQUENCE: usize = 6;
 		let sizes = [(320u32, 240u32), (192u32, 144u32)];
 
 		let mut stream = Vec::new();
 		for &size in &sizes {
-			let Some(sequence) = software_encode(Codec::H265, size, PER_SEQUENCE, true) else {
-				eprintln!("skipping: no ffmpeg that encodes H.265");
-				return;
-			};
+			let sequence =
+				software_encode(Codec::H265, size, PER_SEQUENCE, true).expect("no ffmpeg that encodes H.265");
 			stream.extend(sequence);
 		}
-		let Ok(mut decoder) = Decoder::new(Config {
+		let mut decoder = Decoder::new(Config {
 			codec: Codec::H265,
 			..Config::new()
-		}) else {
-			eprintln!("skipping: no VA-API H.265 decoder");
-			return;
-		};
+		})
+		.expect("no VA-API H.265 decoder");
 
 		let mut decoded = Vec::new();
 		let units = split_access_units(Codec::H265, &stream);
@@ -2622,22 +2591,18 @@ mod tests {
 	/// VA context and the surface pool, and everything decoded against the old
 	/// one is let out first so no picture is read back at the wrong size.
 	#[test]
+	#[ignore = "requires a VA-API render node"]
 	fn a_new_sequence_decodes_at_its_own_size() {
 		const PER_SEQUENCE: u32 = 6;
 		let sizes = [(320u32, 240u32), (192u32, 144u32)];
 
-		let Ok(mut decoder) = Decoder::new(Config::new()) else {
-			eprintln!("skipping: no VA-API H.264 decoder");
-			return;
-		};
+		let mut decoder = Decoder::new(Config::new()).expect("no VA-API H.264 decoder");
 
 		let mut decoded = Vec::new();
 		let mut timestamp = 0u64;
 		for &(width, height) in &sizes {
-			let Ok(mut encoder) = crate::encode::Encoder::new(encoder_config(width, height)) else {
-				eprintln!("skipping: no VA-API H.264 encoder");
-				return;
-			};
+			let mut encoder =
+				crate::encode::Encoder::new(encoder_config(width, height)).expect("no VA-API H.264 encoder");
 			for step in 0..PER_SEQUENCE {
 				let unit = encoder
 					.encode_nv12(&nv12_frame(width, height, step), step == 0)
@@ -2737,7 +2702,10 @@ mod tests {
 			Codec::H264 => "264",
 			Codec::H265 => "265",
 		};
-		let path = std::env::temp_dir().join(format!("moq-vaapi-decode-{}-{count}.{extension}", std::process::id()));
+		let path = std::env::temp_dir().join(format!(
+			"kodecs-vaapi-decode-{}-{count}.{extension}",
+			std::process::id()
+		));
 		std::fs::write(&path, stream).expect("write the elementary stream");
 		let decoded = ffmpeg(&[
 			"-i",
