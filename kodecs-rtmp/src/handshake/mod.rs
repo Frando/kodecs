@@ -253,6 +253,20 @@ impl Handshake {
 		}
 	}
 
+	/// Panics if the handshake holds a whole packet it should have consumed, or input once complete.
+	#[cfg(any(test, feature = "fuzz"))]
+	pub(crate) fn assert_bounded(&self) {
+		let limit = match self.current_stage {
+			Stage::NeedToSendP0AndP1 | Stage::WaitingForPacket0 | Stage::Complete => 0,
+			Stage::WaitingForPacket1 | Stage::WaitingForPacket2 => RTMP_PACKET_SIZE - 1,
+		};
+		assert!(
+			self.input_buffer.len() <= limit,
+			"{} handshake bytes buffered",
+			self.input_buffer.len()
+		);
+	}
+
 	fn parse_p0(&mut self) -> Result<HandshakeProcessResult, HandshakeError> {
 		if self.input_buffer.is_empty() {
 			return Ok(HandshakeProcessResult::InProgress {

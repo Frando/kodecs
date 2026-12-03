@@ -142,6 +142,12 @@ impl ServerSession {
 		self.connect_response_properties = properties;
 	}
 
+	/// The chunk decoder fed by `handle_input`, for the fuzz target's bounds check.
+	#[cfg(any(test, feature = "fuzz"))]
+	pub(crate) fn deserializer(&self) -> &ChunkDeserializer {
+		&self.deserializer
+	}
+
 	/// Takes in bytes that are encoding RTMP chunks and returns any responses or events that can
 	/// be reacted to.
 	///
